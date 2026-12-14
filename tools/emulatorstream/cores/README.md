@@ -46,7 +46,7 @@ needs refreshing.
 |---|---|
 | `puae/0001-emscripten-pthreads-sleep.patch` | On threaded builds, puae's sleep uses `usleep` instead of `emscripten_sleep` (which needs ASYNCIFY). Fixes CD32/CDTV, whose CD code sleeps while it waits for its CD thread. |
 | `puae/0002-chd-open-error-log.patch` | Checks the `chd_open` result (upstream ignored it and read a garbage header) and logs the error. |
-| `RetroArch/0001-nochd-puae.patch` | Adds `puae` to the `noCHD` list in `emulatorjs/build-emulatorjs.sh`. |
+| `RetroArch/0001-nochd-cd-cores.patch` | Adds `puae` and `mednafen_psx_hw` to the `noCHD` list in `emulatorjs/build-emulatorjs.sh`. |
 
 **`noCHD` rule:** RetroArch is built with its own libchdr unless the core is on `noCHD`. That copy has no FLAC,
 and it wins the static link over the core's own libchdr, so CHDs with CD audio (`cdfl`) fail with

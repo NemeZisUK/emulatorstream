@@ -956,6 +956,12 @@ class EmulatorJS {
             this.fileName = isoFile;
         }
 
+        // Images that carry their own track layout must not be wrapped in a generated cue
+        const selfDescribingImages = ["chd", "pbp", "exe"];
+        if (selfDescribingImages.includes(this.fileName.split(".").pop().toLowerCase())) {
+            createCueFile = false;
+        }
+
         // CUE/CCD files take priority if supported, or create a CUE file if needed
         if (cueFile !== null && this.supportsExtension(cueFile.split(".").pop().toLowerCase())) {
             this.fileName = cueFile;
