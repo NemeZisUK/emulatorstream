@@ -1,0 +1,3 @@
+# EmulatorStream.js tools: keep LF on every OS (shell scripts and patches break with CRLF)
+* text=auto eol=lf
+*.data binary

@@ -1,0 +1,54 @@
+#!/bin/bash
+# EmulatorStream.js: build libretro cores with the upstream EmulatorJS/build repo, one at a time.
+# Run on the build host (Debian amd64, set up with ct-setup.sh).
+#
+# Usage: bash build-cores.sh core1 core2 ...   (or "all" for every core in cores.json)
+#
+# Environment (all optional):
+#   WORK     work dir with emsdk/ and build/ (default /work)
+#   PATCHES  patch dir (default: the patches/ folder next to this script)
+#
+# Output: $WORK/build/output/<core>-*wasm.data + reports/<core>.json
+# Per-core log: $WORK/build-<core>.log ; summary: $WORK/build-summary.tsv
+#
+# Patches: $PATCHES/<core>/*.patch are applied to compile/<core> and $PATCHES/RetroArch/*.patch to
+# compile/RetroArch before build.sh runs. Both trees are reset first, so patches never stack. build.sh then
+# does `git pull`; that only fails if upstream changed a patched file -> the log shows it, refresh the patch.
+WORK="${WORK:-/work}"
+PATCHES="${PATCHES:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches}"
+source "$WORK/emsdk/emsdk_env.sh" >/dev/null 2>&1
+cd "$WORK/build" || exit 1
+cores=("$@")
+[ ${#cores[@]} -gt 0 ] || { echo "usage: build-cores.sh core1 [core2 ...] | all"; exit 2; }
+if [ "${cores[0]}" = "all" ]; then
+  mapfile -t cores < <(jq -r '.[].name' cores.json)
+fi
+apply_patches() {
+  local c="$1" dir="$PATCHES/$1" src="$WORK/build/compile/$1"
+  ls "$dir"/*.patch >/dev/null 2>&1 || return 0
+  if [ ! -d "$src" ]; then
+    local repo; repo=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .repo' cores.json)
+    mkdir -p compile && git clone --depth 1 "$repo" "$src" && (cd "$src" && git submodule update --init --recursive) || return 1
+  fi
+  (cd "$src" && git checkout -- . && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done)
+}
+# RetroArch frontend patches (e.g. the noCHD list): reset + re-apply before every core.
+apply_retroarch_patches() {
+  local dir="$PATCHES/RetroArch" src="$WORK/build/compile/RetroArch"
+  ls "$dir"/*.patch >/dev/null 2>&1 || return 0
+  [ -d "$src" ] || { echo "RetroArch not cloned yet: run build.sh once first"; return 1; }
+  (cd "$src" && git checkout -- . && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done)
+}
+fail=0
+for c in "${cores[@]}"; do
+  if ! jq -e --arg n "$c" 'any(.[]; .name==$n)' cores.json >/dev/null; then
+    echo "unknown core: $c (not in cores.json)"; fail=1; continue
+  fi
+  s=$(date +%s)
+  { apply_retroarch_patches && apply_patches "$c" && bash build.sh --core="$c"; } > "$WORK/build-$c.log" 2>&1
+  rc=$?
+  n=$(ls output/"$c"-*wasm.data 2>/dev/null | wc -l)
+  [ "$rc" = 0 ] || fail=1
+  printf '%s\trc=%s\tsecs=%s\tvariants=%s\t%s\n' "$c" "$rc" "$(( $(date +%s) - s ))" "$n" "$(date -Is)" | tee -a "$WORK/build-summary.tsv"
+done
+exit $fail

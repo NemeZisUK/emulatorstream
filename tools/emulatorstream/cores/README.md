@@ -1,0 +1,53 @@
+# Building the cores
+
+EmulatorStream.js builds its libretro cores from source with the upstream
+[EmulatorJS/build](https://github.com/EmulatorJS/build) scripts (emsdk 3.1.74), plus our own patches. The cores
+are not committed: they go in `data/cores/` (gitignored). Don't use `npm ci` without `--omit=optional`, it pulls
+upstream's prebuilt `@emulatorjs/cores`.
+
+| File | What it does |
+|---|---|
+| `ct-setup.sh` | One-time setup of a Debian 12/13 amd64 build host or container (apt deps, emsdk, EmulatorJS/build clone). |
+| `build-cores.sh` | Builds cores one at a time (`bash build-cores.sh puae pcsx_rearmed`, or `all`). Applies `patches/` first. |
+| `build-remote.ps1` | One command from Windows: copy scripts + patches to the build host, build, copy back, install. |
+| `install-cores.mjs` | Copies built cores (4 variants + `reports/<core>.json`) into `data/cores/`, checked against `SHA256SUMS`. |
+| `core-licenses.sh` / `.tsv` | Licence scan of every core in `cores.json` (input for `THIRD_PARTY.md`). |
+| `patches/<core>/` | Patches for a core's source tree. |
+| `patches/RetroArch/` | Patches for the RetroArch frontend that is linked into every core. |
+
+## One command (Windows)
+
+```powershell
+# build host reached over ssh:
+.\tools\emulatorstream\cores\build-remote.ps1 -Ssh root@buildhost mednafen_psx_hw
+# build host is a Proxmox container (ssh to the node, then pct push/exec/pull):
+.\tools\emulatorstream\cores\build-remote.ps1 -Ssh pve -Pct 128 puae
+# no build, just fetch what's already built and install it:
+.\tools\emulatorstream\cores\build-remote.ps1 -Ssh pve -Pct 128 -FetchOnly puae
+```
+
+Logs stay on the build host: `/work/build-<core>.log` (patch + build output) and `/work/build-summary.tsv`.
+The per-variant compiler flags are in `/work/build/output/logs/<core>-emake.log` (appended to, read the end).
+
+## On the build host directly
+
+```bash
+bash ct-setup.sh                       # once
+WORK=/work bash build-cores.sh puae     # output: /work/build/output/
+```
+
+## Patches
+
+Every build resets the core's tree and RetroArch's tree, then applies the patches, so they never stack.
+`build.sh` then runs `git pull`; if upstream changed a patched file the pull fails (see the log) and the patch
+needs refreshing.
+
+| Patch | Why |
+|---|---|
+| `puae/0001-emscripten-pthreads-sleep.patch` | On threaded builds, puae's sleep uses `usleep` instead of `emscripten_sleep` (which needs ASYNCIFY). Fixes CD32/CDTV, whose CD code sleeps while it waits for its CD thread. |
+| `puae/0002-chd-open-error-log.patch` | Checks the `chd_open` result (upstream ignored it and read a garbage header) and logs the error. |
+| `RetroArch/0001-nochd-puae.patch` | Adds `puae` to the `noCHD` list in `emulatorjs/build-emulatorjs.sh`. |
+
+**`noCHD` rule:** RetroArch is built with its own libchdr unless the core is on `noCHD`. That copy has no FLAC,
+and it wins the static link over the core's own libchdr, so CHDs with CD audio (`cdfl`) fail with
+"unsupported format". **Every core that ships its own libchdr must be on `noCHD`.**

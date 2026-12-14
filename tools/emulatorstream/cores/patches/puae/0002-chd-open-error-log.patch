@@ -1,0 +1,35 @@
+diff --git a/sources/src/blkdev_cdimage.c b/sources/src/blkdev_cdimage.c
+index a34d5cf..a12e169 100644
+--- a/sources/src/blkdev_cdimage.c
++++ b/sources/src/blkdev_cdimage.c
+@@ -11,6 +11,8 @@
+ * Copyright 2010-2013 Toni Wilen
+ *
+ */
++#include <sys/stat.h>
++#include <errno.h>
+ #include "sysconfig.h"
+ #include "sysdeps.h"
+ 
+@@ -1450,8 +1452,20 @@ static int parsechd (struct cdunit *cdu, struct zfile *zcue, const TCHAR *img, c
+ 
+ #ifdef __LIBRETRO__
+ 	chd_file *cf;
+-	cf = xmalloc(chd_file, sizeof(chd_file));
++	cf = NULL;
++	errno = 0;
+ 	err = chd_open(img, CHD_OPEN_READ, NULL, &cf);
++	if (err != CHDERR_NONE) {
++		/* EmulatorStream.js 0002: upstream ignored this error and passed garbage to cdrom_open */
++		struct stat chd_st;
++		int chd_errno = errno;
++		int chd_stat = stat(img, &chd_st);
++		write_log (_T("CHD '%s' (img '%s') chd_open err=%d (%s) errno=%d stat=%d size=%lld\n"),
++			zfile_getname (zcue), img, (int)err, chd_error_string (err), chd_errno, chd_stat,
++			chd_stat == 0 ? (long long)chd_st.st_size : -1LL);
++		zfile_fclose (f);
++		return 0;
++	}
+ #else
+ 	chd_file *cf = new chd_file();
+ 	err = cf->open(*f, false, NULL);

@@ -1,0 +1,55 @@
+﻿vice_x64	EmulatorJS/vice-libretro	COPYING	GPL-2.0	-
+vice_x64sc	EmulatorJS/vice-libretro	COPYING	GPL-2.0	-
+vice_x128	EmulatorJS/vice-libretro	COPYING	GPL-2.0	-
+vice_xpet	EmulatorJS/vice-libretro	COPYING	GPL-2.0	-
+vice_xplus4	EmulatorJS/vice-libretro	COPYING	GPL-2.0	-
+vice_xvic	EmulatorJS/vice-libretro	COPYING	GPL-2.0	-
+fceumm	EmulatorJS/libretro-fceumm	Copying	GPL-2.0	-
+nestopia	EmulatorJS/nestopia	COPYING	GPL-2.0	-
+snes9x	EmulatorJS/snes9x	LICENSE	NOASSERTION	CHECK: /or distribute Snes9x in both binary   and source form, for non-commercial purposes, is hereby granted without   f
+bsnes	EmulatorJS/bsnes-libretro	LICENSE.txt	NOASSERTION	-
+gambatte	EmulatorJS/gambatte-libretro	COPYING	GPL-2.0	-
+mgba	EmulatorJS/mgba	LICENSE	MPL-2.0	-
+beetle_vb	EmulatorJS/beetle-vb-libretro	COPYING	GPL-2.0	-
+mupen64plus_next	EmulatorJS/mupen64plus-libretro-nx	LICENSE	GPL-2.0	-
+melonds	EmulatorJS/melonDS	LICENSE	GPL-3.0	CHECK: rce.  This     alternative is allowed only occasionally and noncommercially, and     only if you received the obj
+desmume2015	EmulatorJS/desmume2015	-	?	no-licence-file-found
+desmume	EmulatorJS/desmume	license.txt	GPL-2.0	-
+a5200	EmulatorJS/a5200	License.txt	GPL-2.0	-
+fbalpha2012_cps1	EmulatorJS/fbalpha2012_cps1	-	?	no-licence-file-found
+fbalpha2012_cps2	EmulatorJS/fbalpha2012_cps2	-	?	no-licence-file-found
+prosystem	EmulatorJS/prosystem-libretro	License.txt	GPL-2.0	-
+stella2014	EmulatorJS/stella2014-libretro	-	?	no-licence-file-found
+opera	EmulatorJS/opera-libretro	-	?	no-licence-file-found
+genesis_plus_gx	EmulatorJS/Genesis-Plus-GX	LICENSE.txt	NOASSERTION	CHECK: d that the following conditions are met:  * Redistributions may not be sold, nor may they be used in a commercial p
+genesis_plus_gx_wide	EmulatorJS/Genesis-Plus-GX-Wide	LICENSE.txt	NOASSERTION	CHECK: d that the following conditions are met:  * Redistributions may not be sold, nor may they be used in a commercial p
+yabause	EmulatorJS/yabause	-	?	no-licence-file-found
+handy	EmulatorJS/libretro-handy	-	?	no-licence-file-found
+virtualjaguar	EmulatorJS/virtualjaguar-libretro	-	?	no-licence-file-found
+pcsx_rearmed	EmulatorJS/pcsx_rearmed	COPYING	GPL-2.0	-
+picodrive	EmulatorJS/picodrive	COPYING	NOASSERTION	CHECK:  that the following conditions are met:   * Redistributions may not be sold, nor may they be used in a commercial  
+fbneo	EmulatorJS/FBNeo	src/license.txt	NOASSERTION	CHECK: d that the following conditions are met:  * Redistributions may not be sold, nor may they be used in a commercial p
+mednafen_psx_hw	EmulatorJS/beetle-psx-libretro	COPYING	GPL-2.0	-
+mednafen_pce	EmulatorJS/beetle-pce-libretro	COPYING	GPL-2.0	-
+mednafen_pcfx	EmulatorJS/beetle-pcfx-libretro	COPYING	GPL-2.0	-
+mednafen_ngp	EmulatorJS/beetle-ngp-libretro	COPYING	GPL-2.0	-
+mednafen_wswan	EmulatorJS/beetle-wswan-libretro	COPYING	GPL-2.0	-
+gearcoleco	EmulatorJS/Gearcoleco	LICENSE	GPL-3.0	CHECK: rce.  This     alternative is allowed only occasionally and noncommercially, and     only if you received the obj
+parallel_n64	EmulatorJS/parallel-n64	-	?	no-licence-file-found
+mame2003	EmulatorJS/mame2003-libretro	LICENSE.md	NOASSERTION	CHECK: y omission.
+ 
+ MAME 2003 is licensed under the classic MAME Non-Commercial license and specifically the license of
+mame2003_plus	EmulatorJS/mame2003-plus-libretro	LICENSE.md	NOASSERTION	CHECK: mission.  MAME 2003-Plus is licensed under the classic MAME Non-Commercial license and specifically the license of
+puae	EmulatorJS/libretro-uae	COPYING	GPL-2.0	-
+smsplus	EmulatorJS/smsplus-gx	-	?	no-licence-file-found
+81	EmulatorJS/81-libretro	LICENSE	GPL-3.0	CHECK: rce.  This     alternative is allowed only occasionally and noncommercially, and     only if you received the obj
+fuse	EmulatorJS/fuse-libretro	LICENSE	GPL-3.0	CHECK: rce.  This     alternative is allowed only occasionally and noncommercially, and     only if you received the obj
+cap32	EmulatorJS/libretro-cap32	-	?	no-licence-file-found
+crocods	EmulatorJS/libretro-crocods	LICENSE	MIT	-
+prboom	EmulatorJS/libretro-prboom	COPYING	GPL-2.0	-
+ppsspp	EmulatorJS/ppsspp	LICENSE.TXT	NOASSERTION	-
+same_cdi	EmulatorJS/same_cdi	COPYING	NOASSERTION	CHECK: orm or as a compiled binary, for any purpose, commercial or non-commercial, and by any means.  LZMA SDK code is co
+dosbox_pure	EmulatorJS/dosbox-pure	LICENSE	GPL-2.0	-
+freeintv	EmulatorJS/FreeIntv	LICENSE	NOASSERTION	-
+azahar	EmulatorJS/azahar	license.txt	GPL-2.0	-
+bluemsx	EmulatorJS/blueMSX-libretro	license.txt	NOASSERTION	-

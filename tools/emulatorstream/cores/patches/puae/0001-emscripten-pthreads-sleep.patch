@@ -1,0 +1,19 @@
+diff --git a/sources/src/include/sleep.h b/sources/src/include/sleep.h
+index 9f73acc..718d7e3 100644
+--- a/sources/src/include/sleep.h
++++ b/sources/src/include/sleep.h
+@@ -24,8 +24,14 @@
+ 
+ #ifdef __LIBRETRO__
+ #include "retro_timers.h"
++#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
++/* Blocking sleep; retro_sleep() is emscripten_sleep(), which needs ASYNCIFY */
++#include <unistd.h>
++#define uae_msleep(ms) usleep(1000 * (ms))
++#else
+ #define uae_msleep retro_sleep
+ #endif
++#endif
+ 
+ #define ONE_THOUSAND	1000
+ #define ONE_MILLION	(1000 * 1000)
