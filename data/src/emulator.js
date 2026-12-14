@@ -164,7 +164,7 @@ class EmulatorJS {
             let result = await attempt(fullPath);
 
             const typeConfig = Object.values(this.downloadType).find((t) => t.name === type);
-            if (result === -1 && !notWithPath && typeConfig && typeConfig.cdnFallback) {
+            if (result === -1 && !notWithPath && typeConfig && typeConfig.cdnFallback && this.cdnFallback) {
                 console.log("[EJS " + type + "] " + path + " not found locally, attempting to fetch from the emulatorjs cdn.");
                 console.error("**THIS METHOD IS A FAILSAFE, AND NOT OFFICIALLY SUPPORTED. USE AT YOUR OWN RISK**");
                 const version = this.ejs_version.endsWith("-beta") ? "nightly" : this.ejs_version;
@@ -222,11 +222,16 @@ class EmulatorJS {
     }
     constructor(element, config) {
         this.ejs_version = CONSTS.version;
+        this.es_name = CONSTS.streamName;
+        this.es_version = CONSTS.streamVersion;
+        this.es_home = CONSTS.streamHome;
         this.extensions = [];
         this.allSettings = {};
         this.initControlVars();
         this.debug = config.debug;
-        if (this.debug || (window.location && ["localhost", "127.0.0.1"].includes(location.hostname))) {
+        // EmulatorStream.js: no calls to the upstream CDN unless the host opts in (privacy + version pinning).
+        this.cdnFallback = config.cdnFallback === true;
+        if (config.upstreamUpdateCheck === true && (this.debug || (window.location && ["localhost", "127.0.0.1"].includes(location.hostname)))) {
             this.checkForUpdates();
         }
         this.netplayEnabled = true;

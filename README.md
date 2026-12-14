@@ -1,3 +1,18 @@
+# EmulatorStream.js
+
+**EmulatorStream.js is a fork of [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPLv3).** The emulator runs in
+the player's browser, but the game is **read from the server only as it's needed** (HTTP `Range`). Nothing downloads up
+front and **no copy of the game is kept on the device** (no IndexedDB / Cache Storage copy). It works with any plain HTTP
+server that supports `Range`; server helpers are optional.
+
+- Status: early development (0.1.0-dev). Fork-specific docs are in [`docs/emulatorstream/`](docs/emulatorstream/).
+- Ships no games, BIOS files or ROMs.
+- Differences from upstream so far: own name in the UI; **no requests to `cdn.emulatorjs.org`** unless the host sets
+  `EJS_cdnFallback = true` (core fallback) or `EJS_upstreamUpdateCheck = true` (version check). Self-host the cores.
+- Core licences: see [`THIRD_PARTY.md`](THIRD_PARTY.md). Several cores are **non-commercial only**.
+- All credit for EmulatorJS goes to its authors; the upstream README follows below, unchanged.
+
+---
 <div align="center">
 
 <img width="300" src="docs/Logo-light.png#gh-dark-mode-only" alt="EmulatorJS Dark Mode Logo">

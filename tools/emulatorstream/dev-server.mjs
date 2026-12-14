@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// EmulatorStream.js local test server: static files with HTTP Range, optional COOP/COEP, request log.
+// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--isolate] [--no-store]
+//   --games DIR   serve DIR read-only under /games/ (e.g. a test-game folder; never written to)
+//   --isolate     send COOP/COEP so SharedArrayBuffer works (threaded cores)
+//   --no-store    send Cache-Control: no-store on everything under /games/
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+
+const args = process.argv.slice(2);
+const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
+const flag = (name) => args.includes(name);
+const port = Number(opt("--port", "8080"));
+const root = path.resolve(opt("--root", "."));
+const games = opt("--games", null) ? path.resolve(opt("--games")) : null;
+const isolate = flag("--isolate");
+const noStore = flag("--no-store");
+
+const types = {
+    ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".wasm": "application/wasm",
+    ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".map": "application/json"
+};
+
+function resolveSafe(base, rel) {
+    const p = path.resolve(base, "." + path.posix.normalize("/" + rel));
+    return p === base || p.startsWith(base + path.sep) ? p : null;
+}
+
+const server = http.createServer((req, res) => {
+    const started = Date.now();
+    let urlPath;
+    try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400).end(); return; }
+    const isGame = games && urlPath.startsWith("/games/");
+    const file = isGame ? resolveSafe(games, urlPath.slice("/games".length)) : resolveSafe(root, urlPath);
+    const log = (status, bytes, range) => console.log(`${new Date().toISOString()} ${req.method} ${urlPath} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
+
+    const headers = { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Last-Modified" };
+    if (isolate) { headers["Cross-Origin-Opener-Policy"] = "same-origin"; headers["Cross-Origin-Embedder-Policy"] = "require-corp"; headers["Cross-Origin-Resource-Policy"] = "cross-origin"; }
+    if (isGame && noStore) headers["Cache-Control"] = "no-store";
+    if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range", "Access-Control-Allow-Methods": "GET, HEAD" }).end(); log(204, 0); return; }
+    if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); log(405, 0); return; }
+
+    let target = file;
+    if (target && fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, "index.html");
+    if (!target || !fs.existsSync(target)) { res.writeHead(404, headers).end("not found"); log(404, 0); return; }
+    const st = fs.statSync(target);
+    headers["Content-Type"] = types[path.extname(target).toLowerCase()] || "application/octet-stream";
+    headers["Last-Modified"] = st.mtime.toUTCString();
+
+    const range = req.headers.range;
+    let start = 0, end = st.size - 1, status = 200;
+    if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (!m || (m[1] === "" && m[2] === "")) { res.writeHead(416, { ...headers, "Content-Range": `bytes */${st.size}` }).end(); log(416, 0, range); return; }
+        if (m[1] === "") { start = Math.max(0, st.size - Number(m[2])); } else { start = Number(m[1]); if (m[2] !== "") end = Math.min(Number(m[2]), st.size - 1); }
+        if (start > end || start >= st.size) { res.writeHead(416, { ...headers, "Content-Range": `bytes */${st.size}` }).end(); log(416, 0, range); return; }
+        status = 206; headers["Content-Range"] = `bytes ${start}-${end}/${st.size}`;
+    }
+    headers["Content-Length"] = end - start + 1;
+    res.writeHead(status, headers);
+    if (req.method === "HEAD") { res.end(); log(status, 0, range); return; }
+    fs.createReadStream(target, { start, end }).on("end", () => log(status, end - start + 1, range)).pipe(res);
+});
+
+server.listen(port, "127.0.0.1", () => {
+    console.log(`EmulatorStream.js dev server: http://127.0.0.1:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${isolate ? "  COOP/COEP on" : ""}${noStore ? "  no-store on /games/" : ""}`);
+});

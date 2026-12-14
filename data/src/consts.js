@@ -1,4 +1,11 @@
+// Upstream EmulatorJS version this fork is based on. Kept as-is: core packs check it (minimumEJSVersion).
 export const version = "4.3.0-pre";
+
+// EmulatorStream.js (fork of EmulatorJS, GPLv3)
+export const streamName = "EmulatorStream.js";
+export const streamVersion = "0.1.0-dev";
+// Project home page. Empty until there's a public repo (decided at release, step 15).
+export const streamHome = "";
 
 export const cores = {
     "atari5200": ["a5200"],

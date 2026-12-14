@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EmulatorStream.js test page</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px sans-serif; }
+  #bar { padding: 6px 10px; }
+  #game { width: 100%; height: calc(100% - 34px); }
+</style>
+</head>
+<body>
+<div id="bar">EmulatorStream.js test. Params: <code>?core=segaMD&amp;game=/games/megadrive/x.zip&amp;debug=1&amp;threads=1</code></div>
+<div id="game"></div>
+<script>
+  // Test harness only. Ships no games: the game URL comes from the query string.
+  const q = new URLSearchParams(location.search);
+  window.EJS_player = "#game";
+  window.EJS_core = q.get("core") || "segaMD";
+  window.EJS_gameUrl = q.get("game") || "";
+  window.EJS_pathtodata = "/data/";
+  window.EJS_startOnLoaded = true;
+  window.EJS_DEBUG_XX = q.get("debug") === "1";
+  if (q.get("threads") === "1") window.EJS_threads = true;
+  if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
+</script>
+<script src="/data/loader.js"></script>
+</body>
+</html>

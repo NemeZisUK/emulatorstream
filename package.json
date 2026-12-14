@@ -1,8 +1,8 @@
 {
-    "name": "@emulatorjs/emulatorjs",
+    "name": "emulatorstream.js",
     "version": "4.2.4",
     "type": "module",
-    "description": "EmulatorJS is a frontend for RetroArch in the web browser.",
+    "description": "EmulatorStream.js: a fork of EmulatorJS that streams games from any HTTP server instead of downloading and caching them.",
     "homepage": "https://emulatorjs.org",
     "license": "GPL-3.0",
     "sideEffects": true,

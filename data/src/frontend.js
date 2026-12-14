@@ -37,7 +37,7 @@ class EJS_Frontend {
     localization(text, log) {
         if (typeof text === "undefined" || text.length === 0) return;
         text = text.toString();
-        if (text.includes("EmulatorJS v")) return text;
+        if (text.includes("EmulatorJS v") || text.includes(this.ejs.es_name + " v")) return text;
         if (this.ejs.config.langJson) {
             if (typeof log === "undefined") log = true;
             if (!this.ejs.config.langJson[text] && log) {
@@ -577,9 +577,9 @@ class EJS_Frontend {
             save: qSave,
             load: qLoad
         }
-        addButton("EmulatorJS v" + this.ejs.ejs_version, false, () => {
+        addButton(this.ejs.es_name + " v" + this.ejs.es_version, false, () => {
             hideMenu();
-            const body = this.createPopup("EmulatorJS", {
+            const body = this.createPopup(this.ejs.es_name, {
                 "Close": () => {
                     this.closePopup();
                 }
@@ -622,20 +622,26 @@ class EJS_Frontend {
             body.appendChild(retroarch);
             body.appendChild(coreLicense);
 
-            home.innerText = "EmulatorJS v" + this.ejs.ejs_version;
+            home.innerText = this.ejs.es_name + " v" + this.ejs.es_version + " (based on EmulatorJS v" + this.ejs.ejs_version + ")";
             home.appendChild(this.ejs.createElement("br"));
             home.appendChild(this.ejs.createElement("br"));
+            if (this.ejs.es_home) {
+                this.createLink(home, this.ejs.es_home, this.ejs.es_name, true);
+            }
 
             home.classList.add("ejs_context_menu_tab");
             license.classList.add("ejs_context_menu_tab");
             retroarch.classList.add("ejs_context_menu_tab");
             coreLicense.classList.add("ejs_context_menu_tab");
 
-            this.createLink(home, "https://github.com/EmulatorJS/EmulatorJS", "View on GitHub", true);
+            this.createLink(home, "https://github.com/EmulatorJS/EmulatorJS", "Upstream EmulatorJS on GitHub", true);
 
             this.createLink(home, "https://discord.gg/6akryGkETU", "Join the discord", true);
 
             const info = this.ejs.createElement("div");
+            info.appendChild(document.createTextNode(this.ejs.es_name + " is a fork of "));
+            this.createLink(info, "https://emulatorjs.org", "EmulatorJS");
+            info.appendChild(document.createTextNode(" (GPLv3). "));
 
             this.createLink(info, "https://emulatorjs.org", "EmulatorJS");
             // I do not like using innerHTML, though this should be "safe"
@@ -1266,14 +1272,14 @@ class EJS_Frontend {
 
                 this.ejs.addEventListener(submit, "click", (e) => {
                     popups[0].remove();
-                    const body = this.createPopup("EmulatorJS has exited", {});
+                    const body = this.createPopup(this.ejs.es_name + " has exited", {});
                     setTimeout(() => {
                         this.ejs.callEvent("exit");
                     }, 20);
                 })
                 setTimeout(this.menu.close.bind(this), 20);
             } else {
-                const body = this.createPopup("EmulatorJS has exited", {});
+                const body = this.createPopup(this.ejs.es_name + " has exited", {});
                 setTimeout(() => {
                     this.ejs.callEvent("exit");
                 }, 20);

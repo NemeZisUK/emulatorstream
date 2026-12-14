@@ -166,6 +166,8 @@ const config = {
     loadState: window.EJS_loadStateURL,
     cacheLimit: window.EJS_CacheLimit,
     cacheConfig: window.EJS_cacheConfig,
+    cdnFallback: window.EJS_cdnFallback,
+    upstreamUpdateCheck: window.EJS_upstreamUpdateCheck,
     cheats: window.EJS_cheats,
     cheatPath: window.EJS_cheatPath,
     defaultOptions: window.EJS_defaultOptions,
