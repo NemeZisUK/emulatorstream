@@ -43,7 +43,8 @@ const server = http.createServer((req, res) => {
     const headers = { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*",
         "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Last-Modified" };
     if (isolate) { headers["Cross-Origin-Opener-Policy"] = "same-origin"; headers["Cross-Origin-Embedder-Policy"] = "require-corp"; headers["Cross-Origin-Resource-Policy"] = "cross-origin"; }
-    if (isGame && noStore) headers["Cache-Control"] = "no-store";
+    // Code and cores are revalidated on every load so a rebuilt core is picked up straight away
+    headers["Cache-Control"] = isGame && noStore ? "no-store" : "no-cache";
     if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range", "Access-Control-Allow-Methods": "GET, HEAD" }).end(); log(204, 0); return; }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); log(405, 0); return; }
 

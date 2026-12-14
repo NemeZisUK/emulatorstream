@@ -15,6 +15,13 @@
 <script>
   // Test harness only. Ships no games: the game URL comes from the query string.
   const q = new URLSearchParams(location.search);
+  // Keep every console line in window.__log for test tools that only see the last few
+  window.__log = [];
+  for (const k of ["log", "info", "warn", "error"]) {
+    const orig = console[k].bind(console);
+    console[k] = (...a) => { window.__log.push(k + ": " + a.map(String).join(" ")); orig(...a); };
+  }
+  addEventListener("error", e => window.__log.push("uncaught: " + e.message));
   window.EJS_player = "#game";
   window.EJS_core = q.get("core") || "segaMD";
   window.EJS_gameUrl = q.get("game") || "";
