@@ -10,7 +10,7 @@
 </style>
 </head>
 <body>
-<div id="bar">EmulatorStream.js test. Params: <code>?core=segaMD&amp;game=/games/megadrive/x.zip&amp;debug=1&amp;threads=1</code></div>
+<div id="bar">EmulatorStream.js test. Params: <code>?core=segaMD&amp;game=/games/megadrive/x.zip&amp;debug=1&amp;threads=1&amp;bios=/bios/x.zip&amp;opt=key=value</code></div>
 <div id="game"></div>
 <script>
   // Test harness only. Ships no games: the game URL comes from the query string.
@@ -30,6 +30,13 @@
   window.EJS_DEBUG_XX = q.get("debug") === "1";
   if (q.get("threads") === "1") window.EJS_threads = true;
   if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
+  // Core options, repeatable: &opt=puae_model_cd=CDTV
+  const opts = {};
+  for (const o of q.getAll("opt")) {
+    const i = o.indexOf("=");
+    if (i > 0) opts[o.slice(0, i)] = o.slice(i + 1);
+  }
+  if (Object.keys(opts).length) window.EJS_defaultOptions = opts;
 </script>
 <script src="/data/loader.js"></script>
 </body>

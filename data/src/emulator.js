@@ -1857,7 +1857,7 @@ class EmulatorJS {
         return null;
     }
     getCoreSettings() {
-        if (!window.localStorage || this.config.disableLocalStorage) {
+        if (!window.localStorage || this.config.disableLocalStorage || !localStorage.getItem(this.getLocalStorageKey())) {
             if (this.config.defaultOptions) {
                 let rv = "";
                 for (const k in this.config.defaultOptions) {
