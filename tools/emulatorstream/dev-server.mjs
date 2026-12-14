@@ -2,6 +2,7 @@
 // EmulatorStream.js local test server: static files with HTTP Range, optional COOP/COEP, request log.
 // Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--isolate] [--no-store]
 //   --games DIR   serve DIR read-only under /games/ (e.g. a test-game folder; never written to)
+//   --bios DIR    serve DIR read-only under /bios/ (the tester's own BIOS files; never written to)
 //   --isolate     send COOP/COEP so SharedArrayBuffer works (threaded cores)
 //   --no-store    send Cache-Control: no-store on everything under /games/
 import http from "node:http";
@@ -14,6 +15,7 @@ const flag = (name) => args.includes(name);
 const port = Number(opt("--port", "8080"));
 const root = path.resolve(opt("--root", "."));
 const games = opt("--games", null) ? path.resolve(opt("--games")) : null;
+const bios = opt("--bios", null) ? path.resolve(opt("--bios")) : null;
 const isolate = flag("--isolate");
 const noStore = flag("--no-store");
 
@@ -32,8 +34,10 @@ const server = http.createServer((req, res) => {
     const started = Date.now();
     let urlPath;
     try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400).end(); return; }
-    const isGame = games && urlPath.startsWith("/games/");
-    const file = isGame ? resolveSafe(games, urlPath.slice("/games".length)) : resolveSafe(root, urlPath);
+    const isBios = bios && urlPath.startsWith("/bios/");
+    const isGame = (games && urlPath.startsWith("/games/")) || isBios;
+    const file = isBios ? resolveSafe(bios, urlPath.slice("/bios".length))
+        : isGame ? resolveSafe(games, urlPath.slice("/games".length)) : resolveSafe(root, urlPath);
     const log = (status, bytes, range) => console.log(`${new Date().toISOString()} ${req.method} ${urlPath} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
 
     const headers = { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*",
@@ -66,5 +70,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-    console.log(`EmulatorStream.js dev server: http://127.0.0.1:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${isolate ? "  COOP/COEP on" : ""}${noStore ? "  no-store on /games/" : ""}`);
+    console.log(`EmulatorStream.js dev server: http://127.0.0.1:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP on" : ""}${noStore ? "  no-store on /games/" : ""}`);
 });
