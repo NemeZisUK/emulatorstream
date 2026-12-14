@@ -1,0 +1,93 @@
+# Third-party components and licences
+
+EmulatorStream.js is a fork of [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) and is licensed under the
+**GNU GPL v3** (see `LICENSE`). It ships **no games, ROMs or commercial BIOS files**.
+
+This file lists everything we ship or build that was written by someone else. Last checked: 2026-12-14.
+
+> ⚠ **Non-commercial cores.** Some emulator cores do **not** allow commercial use (selling, renting, or using them
+> in a paid or ad-funded service). They are marked **NC** below. If you host EmulatorStream.js commercially, leave
+> those cores out or get permission from their authors.
+
+## Frontend
+
+| Component | Source | Licence |
+|---|---|---|
+| EmulatorJS (the code this fork is based on) | https://github.com/EmulatorJS/EmulatorJS | GPL-3.0 |
+| nipplejs (on-screen joystick) | `data/src/vendor/nipplejs.js`, https://github.com/yoannmoinet/nipplejs | MIT |
+| Socket.IO client 4.8.1 (netplay) | `data/src/vendor/socket.io.min.js` | MIT |
+| libunrar.js (RAR extraction) | `data/compression/libunrar.*`, https://github.com/tnikolai2/libunrar-js | RARLab unRAR licence (freeware; may not be used to recreate the RAR compression algorithm) |
+| extract7z.js, extractzip.js | `data/compression/` (Emscripten builds inherited from EmulatorJS) | **TODO:** trace where these came from and what licence they use |
+
+## Emulator cores
+
+Each core is a libretro core **statically linked with RetroArch** (EmulatorJS fork,
+https://github.com/EmulatorJS/RetroArch, GPL-3.0) and built with Emscripten (MIT / University of Illinois NCSA).
+Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos are the EmulatorJS forks
+(`github.com/EmulatorJS/<repo>`), which mirror the libretro originals.
+
+"Built" = we built it from source in our own build container (see `docs/` in the project folder).
+
+| Core | System | Repo (EmulatorJS/…) | Licence | Notes |
+|---|---|---|---|---|
+| vice_x64, vice_x64sc, vice_x128, vice_xpet, vice_xplus4, vice_xvic | Commodore 8-bit | vice-libretro | GPL-2.0 | |
+| fceumm | NES | libretro-fceumm | GPL-2.0 | |
+| nestopia | NES | nestopia | GPL-2.0 | |
+| snes9x | SNES | snes9x | **NC** (Snes9x licence) | |
+| bsnes | SNES | bsnes-libretro | GPL-3.0-or-later | |
+| gambatte | GB/GBC | gambatte-libretro | GPL-2.0 | |
+| mgba | GBA | mgba | MPL-2.0 | |
+| beetle_vb | Virtual Boy | beetle-vb-libretro | GPL-2.0 | |
+| mupen64plus_next | N64 | mupen64plus-libretro-nx | GPL-2.0 | |
+| parallel_n64 | N64 | parallel-n64 | GPL-2.0 (mupen64plus core) + LGPL-3.0 (gles2n64) + MIT (paraLLEl RSP/RDP) | no top-level licence file; per-component files |
+| melonds | NDS | melonDS | GPL-3.0 | |
+| desmume | NDS | desmume | GPL-2.0 | |
+| desmume2015 | NDS | desmume2015 | GPL-2.0 | licence at `desmume/COPYING` |
+| a5200 | Atari 5200 | a5200 | GPL-2.0 | |
+| prosystem | Atari 7800 | prosystem-libretro | GPL-2.0 | |
+| stella2014 | Atari 2600 | stella2014-libretro | GPL-2.0 | licence at `stella/license.txt` |
+| handy | Atari Lynx | libretro-handy | zlib-style (Handy, © K. Wilkins) | licence at `lynx/license.txt` |
+| virtualjaguar | Atari Jaguar | virtualjaguar-libretro | GPL-3.0 | licence at `docs/GPLv3` |
+| genesis_plus_gx, genesis_plus_gx_wide | Mega Drive, **Mega CD**, SMS, GG | Genesis-Plus-GX(-Wide) | **NC** (Genesis Plus GX licence) | genesis_plus_gx **built** |
+| picodrive | Mega Drive, **Mega CD**, 32X | picodrive | **NC** (PicoDrive licence) | |
+| smsplus | SMS/GG | smsplus-gx | GPL-2.0-or-later | licence at `docs/license` |
+| pcsx_rearmed | **PS1** | pcsx_rearmed | GPL-2.0 | **built** |
+| mednafen_psx_hw | **PS1** | beetle-psx-libretro | GPL-2.0 | |
+| mednafen_pce | PC Engine / **PCE CD** | beetle-pce-libretro | GPL-2.0 | |
+| mednafen_pcfx | **PC-FX** | beetle-pcfx-libretro | GPL-2.0 | |
+| mednafen_ngp | Neo Geo Pocket | beetle-ngp-libretro | GPL-2.0 | |
+| mednafen_wswan | WonderSwan | beetle-wswan-libretro | GPL-2.0 | |
+| yabause | **Saturn** | yabause | GPL-2.0-or-later | licence at `yabause/COPYING` |
+| opera | **3DO** | opera-libretro | **NC** (FreeDO "modified LGPL": commercial use forbidden without the owners' approval; credits required) | no licence file; terms are in the `libopera/*.c` headers |
+| same_cdi | **CD-i** | same_cdi | GPL-2.0-or-later (MAME-based; BSD-3 parts) | |
+| ppsspp | **PSP** | ppsspp | GPL-2.0-or-later (+ BSD PSPSDK parts) | |
+| puae | Amiga, **CD32**, **CDTV** | libretro-uae | GPL-2.0 | **built + patched** (see below) |
+| fbneo | Arcade | FBNeo | **NC** (FBNeo licence) | |
+| fbalpha2012_cps1, fbalpha2012_cps2 | Arcade CPS1/CPS2 | fbalpha2012_cps1/2 | **NC** (FB Alpha licence: no monetary profit, changes must be published) | licence at `src/license.txt` |
+| mame2003, mame2003_plus | Arcade | mame2003(-plus)-libretro | **NC** (classic MAME licence) | |
+| gearcoleco | ColecoVision | Gearcoleco | GPL-3.0 | |
+| freeintv | Intellivision | FreeIntv | GPL-2.0-or-later | |
+| 81 | ZX81 | 81-libretro | GPL-3.0 | |
+| fuse | ZX Spectrum | fuse-libretro | GPL-3.0 | |
+| cap32 | Amstrad CPC | libretro-cap32 | GPL-2.0 | licence at `cap32/COPYING.txt` |
+| crocods | Amstrad CPC | libretro-crocods | MIT | |
+| bluemsx | MSX | blueMSX-libretro | blueMSX licence (BSD-style, some files GPL/freeware) | |
+| prboom | Doom engine | libretro-prboom | GPL-2.0 | |
+| dosbox_pure | DOS | dosbox-pure | GPL-2.0 | |
+| azahar | 3DS | azahar | GPL-2.0 | |
+
+**NC (non-commercial) cores:** snes9x, genesis_plus_gx(+_wide), picodrive, fbneo, fbalpha2012_cps1/2, mame2003(+_plus),
+opera. Three of them are CD cores: genesis_plus_gx and picodrive (Mega CD) and opera (3DO). No other core in the
+pack runs Mega CD or 3DO, so hosting those systems is non-commercial only.
+
+### Our patches to third-party code
+Kept in the project's `build/patches/` (same licence as the code they patch):
+- `puae/0001-emscripten-pthreads-sleep.patch`: CD32/CDTV work on threaded web builds (no ASYNCIFY needed).
+- `puae/0002-chd-open-error-log.patch`: checks and logs `chd_open` errors instead of reading garbage.
+- `RetroArch/0001-nochd-puae.patch`: builds RetroArch without its own CHD code for puae, so puae's libchdr (with
+  FLAC for CD audio) is used.
+
+## BIOS files
+None shipped yet. The plan is to bundle **only** free, open-source BIOS replacements (e.g. C-BIOS for MSX,
+PCSX-Redux OpenBIOS for PS1), each listed here with its licence and pinned hash. Commercial BIOS files are never
+shipped; users supply their own.
