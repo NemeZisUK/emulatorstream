@@ -15,7 +15,7 @@ index 3c05ecf..e120239 100755
 -largeThreads=("ppsspp" "azahar")
 +largeThreads=("ppsspp" "azahar" "yabasanshiro")
 -noCHD=("mame2003" "mame2003_plus" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "azahar")
-+noCHD=("mame2003" "mame2003_plus" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "azahar" "puae" "mednafen_psx_hw" "picodrive" "mednafen_pce" "mednafen_pcfx" "yabause" "yabasanshiro")
++noCHD=("mame2003" "mame2003_plus" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "azahar" "puae" "mednafen_psx_hw" "picodrive" "mednafen_pce" "mednafen_pcfx" "yabause" "yabasanshiro" "opera")
  no7Zip=("bsnes")
  needsAsync=("mupen64plus_next" "dosbox_pure" "ppsspp" "azahar" "bsnes" "bluemsx" "scummvm")
  

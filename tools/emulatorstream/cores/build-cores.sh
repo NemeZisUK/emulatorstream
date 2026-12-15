@@ -14,6 +14,8 @@
 # Patches: $PATCHES/<core>/*.patch are applied to compile/<core> and $PATCHES/RetroArch/*.patch to
 # compile/RetroArch before build.sh runs. Both trees are reset first, so patches never stack. build.sh then
 # does `git pull`; that only fails if upstream changed a patched file -> the log shows it, refresh the patch.
+# If $PATCHES/<core>/deps.sh exists it runs after the patches (bash deps.sh <core src dir>) to add pinned
+# third-party sources that a patch builds against.
 #
 # Extra cores: entries in extra-cores.json (next to this script) are added to upstream cores.json, so cores
 # that EmulatorJS doesn't list yet build the same way. cores.json is reset to upstream first.
@@ -44,7 +46,8 @@ apply_patches() {
   fi
   ls "$dir"/*.patch >/dev/null 2>&1 || return 0
   # reset --hard + clean also drops files that a previous run's patches added
-  (cd "$src" && git reset -q --hard && git clean -fdq && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done)
+  (cd "$src" && git reset -q --hard && git clean -fdq && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done) || return 1
+  if [ -f "$dir/deps.sh" ]; then WORK="$WORK" bash "$dir/deps.sh" "$src" || return 1; fi
 }
 # RetroArch frontend patches (e.g. the noCHD list): reset + re-apply before every core.
 apply_retroarch_patches() {

@@ -1,0 +1,103 @@
+diff --git a/Makefile b/Makefile
+index 62a19b7..a8f8aa5 100644
+--- a/Makefile
++++ b/Makefile
+@@ -309,6 +309,26 @@ else ifeq ($(platform), emscripten)
+    TARGET := $(TARGET_NAME)_libretro_$(platform).bc
+    HAVE_CHD = 1
+    STATIC_LINKING = 1
++   # Keep the core's own CHD-capable intfstream when RetroArch is linked statically without CHD
++   CFLAGS += -Dintfstream_internal=intfstream_internal_core \
++             -Dintfstream_internal_t=intfstream_internal_t_core \
++             -Dintfstream_init=intfstream_init_core \
++             -Dintfstream_resize=intfstream_resize_core \
++             -Dintfstream_open=intfstream_open_core \
++             -Dintfstream_read=intfstream_read_core \
++             -Dintfstream_write=intfstream_write_core \
++             -Dintfstream_gets=intfstream_gets_core \
++             -Dintfstream_getc=intfstream_getc_core \
++             -Dintfstream_seek=intfstream_seek_core \
++             -Dintfstream_rewind=intfstream_rewind_core \
++             -Dintfstream_tell=intfstream_tell_core \
++             -Dintfstream_putc=intfstream_putc_core \
++             -Dintfstream_close=intfstream_close_core \
++             -Dintfstream_get_size=intfstream_get_size_core \
++             -Dintfstream_flush=intfstream_flush_core \
++             -Dintfstream_open_file=intfstream_open_file_core \
++             -Dintfstream_open_memory=intfstream_open_memory_core \
++             -Dintfstream_open_chd_track=intfstream_open_chd_track_core
+    ifeq ($(EMULATORJS_THREADS), 1)
+       SHARED := -pthread
+       CFLAGS += -pthread
+diff --git a/Makefile.common b/Makefile.common
+index 70bd727..a658cae 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -58,6 +58,12 @@ ifeq ($(HAVE_LIBNX), 1)
+ 		$(LIBRETRO_COMM_DIR)/streams/chd_stream.c
+ endif
+ 
++ifeq ($(platform), emscripten)
++	SOURCES_C += \
++		$(LIBRETRO_COMM_DIR)/streams/interface_stream.c \
++		$(LIBRETRO_COMM_DIR)/streams/chd_stream.c
++endif
++
+ ifneq ($(STATIC_LINKING), 1)
+ SOURCES_C += \
+ 	$(LIBRETRO_COMM_DIR)/streams/file_stream.c \
+@@ -115,6 +121,14 @@ FLAGS += -DTHREADED_DSP
+     endif
+ endif
+ 
++LIBCHDR_DIR := $(DEPS_DIR)/libchdr
++ZSTD_DIR :=
++ifeq ($(platform), emscripten)
++# libchdr with zstd support, put in deps/es-chd by EmulatorStream.js patches/opera/deps.sh
++LIBCHDR_DIR := $(DEPS_DIR)/es-chd/libchdr
++ZSTD_DIR := $(DEPS_DIR)/es-chd/zstd
++endif
++
+ ifeq ($(HAVE_CHD), 1)
+ FLAGS += \
+ 	-DHAVE_CHD \
+@@ -123,7 +137,7 @@ FLAGS += \
+ 
+ INCFLAGS += \
+ 	-I$(DEPS_DIR)/lzma-19.00/include \
+-	-I$(DEPS_DIR)/libchdr/include \
++	-I$(LIBCHDR_DIR)/include \
+ 	-I$(DEPS_DIR)/zlib-1.2.11
+ 
+ SOURCES_C += \
+@@ -138,11 +152,25 @@ SOURCES_C += \
+         $(DEPS_DIR)/lzma-19.00/src/LzmaDec.c \
+         $(DEPS_DIR)/lzma-19.00/src/LzmaEnc.c \
+         $(DEPS_DIR)/lzma-19.00/src/Sort.c \
+-        $(DEPS_DIR)/libchdr/src/libchdr_bitstream.c \
+-        $(DEPS_DIR)/libchdr/src/libchdr_cdrom.c \
+-        $(DEPS_DIR)/libchdr/src/libchdr_chd.c \
+-        $(DEPS_DIR)/libchdr/src/libchdr_flac.c \
+-        $(DEPS_DIR)/libchdr/src/libchdr_huffman.c
++        $(LIBCHDR_DIR)/src/libchdr_bitstream.c \
++        $(LIBCHDR_DIR)/src/libchdr_cdrom.c \
++        $(LIBCHDR_DIR)/src/libchdr_chd.c \
++        $(LIBCHDR_DIR)/src/libchdr_flac.c \
++        $(LIBCHDR_DIR)/src/libchdr_huffman.c
++ifneq ($(ZSTD_DIR),)
++FLAGS += -DZSTD_DISABLE_ASM
++INCFLAGS += -I$(ZSTD_DIR)/lib
++SOURCES_C += \
++        $(ZSTD_DIR)/lib/common/entropy_common.c \
++        $(ZSTD_DIR)/lib/common/error_private.c \
++        $(ZSTD_DIR)/lib/common/fse_decompress.c \
++        $(ZSTD_DIR)/lib/common/zstd_common.c \
++        $(ZSTD_DIR)/lib/common/xxhash.c \
++        $(ZSTD_DIR)/lib/decompress/huf_decompress.c \
++        $(ZSTD_DIR)/lib/decompress/zstd_ddict.c \
++        $(ZSTD_DIR)/lib/decompress/zstd_decompress.c \
++        $(ZSTD_DIR)/lib/decompress/zstd_decompress_block.c
++endif
+ endif
+ 
+ ifneq ($(STATIC_LINKING), 1)

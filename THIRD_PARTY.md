@@ -82,11 +82,15 @@ opera. Three of them are CD cores: genesis_plus_gx and picodrive (Mega CD) and o
 pack runs Mega CD or 3DO, so hosting those systems is non-commercial only.
 
 ### Our patches to third-party code
-Kept in the project's `build/patches/` (same licence as the code they patch):
+Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they patch):
 - `puae/0001-emscripten-pthreads-sleep.patch`: CD32/CDTV work on threaded web builds (no ASYNCIFY needed).
 - `puae/0002-chd-open-error-log.patch`: checks and logs `chd_open` errors instead of reading garbage.
-- `RetroArch/0001-nochd-puae.patch`: builds RetroArch without its own CHD code for puae, so puae's libchdr (with
-  FLAC for CD audio) is used.
+- `RetroArch/0001-core-lists.patch`: RetroArch core lists. CD cores with their own libchdr (with FLAC for CD audio)
+  are built without RetroArch's CHD code (`noCHD`); YabaSanshiro gets GLES3 + threads.
+- `yabasanshiro/0001-emscripten-gles3-pthreads.patch`: WebGL2 + pthreads build of YabaSanshiro.
+- `opera/0001-emscripten-static-chd.patch`: opera builds its own CHD stream code on the web build and uses a
+  zstd-capable libchdr. `opera/deps.sh` copies that libchdr (BSD-3-Clause) and zstd (BSD-3-Clause / GPL-2.0 dual)
+  from EmulatorJS/beetle-pce-libretro at a pinned commit, the same copies the mednafen_pce core already builds.
 
 ## BIOS files
 None shipped yet. The plan is to bundle **only** free, open-source BIOS replacements (e.g. C-BIOS for MSX,
