@@ -1,0 +1,15 @@
+diff --git a/Makefile b/Makefile
+index 07fa8d0..3de11ff 100644
+--- a/Makefile
++++ b/Makefile
+@@ -152,6 +152,10 @@ else ifeq ($(platform), emscripten)
+    CFLAGS += -DSYNC_CDROM=1
+    CXXFLAGS += -DSYNC_CDROM=1
+    STATIC_LINKING = 1
++   ifeq ($(EMULATORJS_THREADS), 1)
++      CFLAGS += -pthread
++      CXXFLAGS += -pthread
++   endif
+ # DOS
+ else ifeq ($(platform), dos)
+ 	TARGET := $(TARGET_NAME)_libretro_$(platform).a

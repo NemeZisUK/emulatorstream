@@ -853,8 +853,10 @@ class EmulatorJS {
 
             // extract to the file system
             if (returnData && returnData.files) {
+                const subdir = (type === this.downloadType.bios) ? CONSTS.biosSubdir[this.getCore()] : null;
                 for (let i = 0; i < returnData.files.length; i++) {
-                    writeFilesToFS(returnData.files[i].filename, returnData.files[i].bytes)
+                    const name = returnData.files[i].filename;
+                    writeFilesToFS(subdir ? `${subdir}/${name}` : name, returnData.files[i].bytes)
                 }
             }
 

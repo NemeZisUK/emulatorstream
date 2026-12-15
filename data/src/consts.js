@@ -31,6 +31,7 @@ export const cores = {
     "gba": ["mgba"],
     "n64": ["mupen64plus_next", "parallel_n64"],
     "3do": ["opera"],
+    "neogeocd": ["neocd"],
     "psp": ["ppsspp"],
     "atari7800": ["prosystem"],
     "snes": ["snes9x", "bsnes"],
@@ -51,3 +52,8 @@ export const cores = {
 export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro"];
 
 export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
+
+// Cores that only look for BIOS files in a subfolder of the system directory ("/")
+export const biosSubdir = {
+    "neocd": "neocd"
+};

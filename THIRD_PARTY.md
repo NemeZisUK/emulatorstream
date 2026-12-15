@@ -60,6 +60,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | yabause | **Saturn** | yabause | GPL-2.0-or-later | licence at `yabause/COPYING` |
 | yabasanshiro | **Saturn** | *libretro/yabause*, branch `yabasanshiro` (not an EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0-or-later | licence at `LICENSE`; our build patch in `tools/emulatorstream/cores/patches/yabasanshiro/` |
 | opera | **3DO** | opera-libretro | **NC** (FreeDO "modified LGPL": commercial use forbidden without the owners' approval; credits required) | no licence file; terms are in the `libopera/*.c` headers |
+| neocd | **Neo Geo CD** | neocd_libretro (EmulatorJS fork, not in upstream `cores.json`; see `tools/emulatorstream/cores/extra-cores.json`) | LGPL-3.0 | licence at `LICENSE.md`; bundled code in `deps/` (libchdr, zstd, zlib, LZMA, libogg/libvorbis, minizip) and `src/3rdparty/` (Musashi 68k, Z80, YM2610) not yet checked file by file; our build patch in `tools/emulatorstream/cores/patches/neocd/` |
 | same_cdi | **CD-i** | same_cdi | GPL-2.0-or-later (MAME-based; BSD-3 parts) | |
 | ppsspp | **PSP** | ppsspp | GPL-2.0-or-later (+ BSD PSPSDK parts) | |
 | puae | Amiga, **CD32**, **CDTV** | libretro-uae | GPL-2.0 | **built + patched** (see below) |
@@ -91,6 +92,7 @@ Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they pat
 - `opera/0001-emscripten-static-chd.patch`: opera builds its own CHD stream code on the web build and uses a
   zstd-capable libchdr. `opera/deps.sh` copies that libchdr (BSD-3-Clause) and zstd (BSD-3-Clause / GPL-2.0 dual)
   from EmulatorJS/beetle-pce-libretro at a pinned commit, the same copies the mednafen_pce core already builds.
+- `neocd/0001-emscripten-pthreads.patch`: compiles neocd with `-pthread` for the threaded web variants.
 
 ## BIOS files
 None shipped yet. The plan is to bundle **only** free, open-source BIOS replacements (e.g. C-BIOS for MSX,
