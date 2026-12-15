@@ -1,0 +1,55 @@
+diff --git a/Core/FileSystems/BlockDevices.cpp b/Core/FileSystems/BlockDevices.cpp
+index 00940ce..babcf69 100644
+--- a/Core/FileSystems/BlockDevices.cpp
++++ b/Core/FileSystems/BlockDevices.cpp
+@@ -33,9 +33,7 @@
+ #include "Core/FileSystems/ISOFileSystem.h"
+ #include "Core/Util/PathUtil.h"
+ 
+-#ifndef __EMSCRIPTEN__
+ #include "libchdr/chd.h"
+-#endif
+ 
+ extern "C"
+ {
+@@ -949,8 +947,6 @@ bool NPDRMDemoBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached)
+ 	return true;
+ }
+ 
+-#ifndef __EMSCRIPTEN__
+-
+ // static const UINT8 nullsha1[CHD_SHA1_BYTES] = { 0 };
+ 
+ struct CHDImpl {
+@@ -1123,4 +1119,3 @@ bool CHDFileBlockDevice::ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
+ 	return true;
+ }
+ 
+-#endif //ifndef __EMSCRIPTEN__
+diff --git a/libretro/Makefile.common b/libretro/Makefile.common
+index 338eea7..a573ab6 100644
+--- a/libretro/Makefile.common
++++ b/libretro/Makefile.common
+@@ -270,9 +270,11 @@ SOURCES_C += \
+ COREFLAGS += -DSTACK_LINE_READER_BUFFER_SIZE=1024
+ COREFLAGS += -DHTTPS_NOT_AVAILABLE
+ 
+-ifneq ($(platform), emscripten)
+-
+ COREFLAGS += -DZ7_ST
++ifeq ($(platform), emscripten)
++# CPUFLAGS has -D_M_IX86 on wasm; LZMA and dr_flac would emit x86 cpuid asm for it
++$(EXTDIR)/libchdr/%.o: CFLAGS += -U_M_IX86
++endif
+ INCFLAGS += -I$(EXTDIR)/libchdr/deps/lzma-24.05/include
+ 
+ SOURCES_C += \
+@@ -297,8 +299,6 @@ SOURCES_C += \
+ 	$(EXTDIR)/libchdr/src/libchdr_flac.c \
+ 	$(EXTDIR)/libchdr/src/libchdr_huffman.c
+ 
+-endif
+-
+ INCFLAGS += -I$(EXTDIR)/at3_standalone
+ 
+ SOURCES_CXX += \

@@ -10,7 +10,7 @@ upstream's prebuilt `@emulatorjs/cores`.
 | `ct-setup.sh` | One-time setup of a Debian 12/13 amd64 build host or container (apt deps, emsdk, EmulatorJS/build clone). |
 | `build-cores.sh` | Builds cores one at a time (`bash build-cores.sh puae pcsx_rearmed`, or `all`). Applies `patches/` first. |
 | `build-remote.ps1` | One command from Windows: copy scripts + patches to the build host, build, copy back, install. |
-| `install-cores.mjs` | Copies built cores (4 variants + `reports/<core>.json`) into `data/cores/`, checked against `SHA256SUMS`. |
+| `install-cores.mjs` | Copies built cores (variants + `reports/<core>.json` + optional `<core>-assets.zip`) into `data/cores/`, checked against `SHA256SUMS`. |
 | `core-licenses.sh` / `.tsv` | Licence scan of every core in `cores.json` (input for `THIRD_PARTY.md`). |
 | `patches/<core>/` | Patches for a core's source tree. |
 | `patches/RetroArch/` | Patches for the RetroArch frontend that is linked into every core. |
@@ -46,7 +46,15 @@ needs refreshing.
 |---|---|
 | `puae/0001-emscripten-pthreads-sleep.patch` | On threaded builds, puae's sleep uses `usleep` instead of `emscripten_sleep` (which needs ASYNCIFY). Fixes CD32/CDTV, whose CD code sleeps while it waits for its CD thread. |
 | `puae/0002-chd-open-error-log.patch` | Checks the `chd_open` result (upstream ignored it and read a garbage header) and logs the error. |
-| `RetroArch/0001-nochd-cd-cores.patch` | Adds `puae` and `mednafen_psx_hw` to the `noCHD` list in `emulatorjs/build-emulatorjs.sh`. |
+| `opera/0001-emscripten-static-chd.patch` + `opera/deps.sh` | opera compiles its own `intfstream`/`chd_stream` (renamed `*_core`) and a zstd-capable libchdr copied from beetle-pce by `deps.sh`, so zstd (`cdzs`) 3DO CHDs open. |
+| `yabasanshiro/0001-emscripten-gles3-pthreads.patch` | GLES3/WebGL2 + pthreads build, `glMapBufferRange` shim, SCSP audio through a ring buffer. |
+| `ppsspp/0001-emscripten-chd.patch` | Builds libchdr and `CHDFileBlockDevice` on emscripten (the fork left both out), with `-U_M_IX86` for libchdr because PPSSPP's wasm flags define it. |
+| `RetroArch/0001-core-lists.patch` | `noCHD` additions (puae, mednafen_psx_hw, picodrive, mednafen_pce, mednafen_pcfx, yabause, yabasanshiro, opera, ppsspp) and yabasanshiro's thread/GLES3/heap lists in `emulatorjs/build-emulatorjs.sh`. |
+
+`build-cores.sh` also rewrites `zip -r <out> *` in `cores.json` build commands to `zip -r <out> .`, because
+`build.sh` glob-expands the `*` too early (ppsspp's assets zip came out empty). It marks a build failed when the
+log has a `make: ***` line, since `build.sh` returns success for a failed custom build command. Cores with an extra
+`<core>-assets.zip` (ppsspp) get it fetched and installed too.
 
 **`noCHD` rule:** RetroArch is built with its own libchdr unless the core is on `noCHD`. That copy has no FLAC,
 and it wins the static link over the core's own libchdr, so CHDs with CD audio (`cdfl`) fail with

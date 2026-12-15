@@ -52,7 +52,8 @@ function Pull-File([string] $remote, [string] $local) {
 
 try {
     $list = $Cores -join " "
-    $files = ($Cores | ForEach-Object { "$_-*wasm.data reports/$_.json" }) -join " "
+    # <core>-assets.zip is optional (only some cores, e.g. ppsspp, have one); nullglob drops it when absent
+    $files = ($Cores | ForEach-Object { "$_-*wasm.data reports/$_.json $_-assets.zi[p]" }) -join " "
     $build = if ($FetchOnly) { "" } else { "bash `"`$W/es-cores/build-cores.sh`" $list || { echo BUILD_FAILED; exit 1; }" }
     $script = @"
 #!/bin/bash
@@ -62,6 +63,7 @@ rm -rf "`$W/es-cores" && mkdir -p "`$W/es-cores" && tar -xf /tmp/es-cores-tools.
 export WORK="`$W"
 $build
 cd "`$W/build/output" || exit 1
+shopt -s nullglob
 sha256sum $files > SHA256SUMS || { echo "missing output files"; exit 1; }
 tar -cf /tmp/es-cores-out.tar SHA256SUMS $files
 echo REMOTE_DONE

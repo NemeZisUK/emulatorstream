@@ -29,6 +29,10 @@ if [ -f "$HERE/extra-cores.json" ]; then
   jq -s '.[0] as $up | $up + [.[1][] | select(.name as $n | ($up | map(.name) | index($n)) == null)]' cores.json "$HERE/extra-cores.json" > cores.json.new \
     && mv cores.json.new cores.json || exit 1
 fi
+# build.sh reads build_command through an unquoted `echo $(...)`, which glob-expands a bare `*` in the
+# current dir; zip "." instead (same entry names) so ppsspp-assets.zip gets the assets.
+jq '(.[] | select(.makeoptions.build_command? != null) | .makeoptions.build_command) |= gsub("(?<z>zip -r [^ ]+) \\*"; "\(.z) .")' \
+  cores.json > cores.json.new && mv cores.json.new cores.json || exit 1
 cores=("$@")
 [ ${#cores[@]} -gt 0 ] || { echo "usage: build-cores.sh core1 [core2 ...] | all"; exit 2; }
 if [ "${cores[0]}" = "all" ]; then
@@ -64,6 +68,10 @@ for c in "${cores[@]}"; do
   s=$(date +%s)
   { apply_retroarch_patches && apply_patches "$c" && bash build.sh --core="$c"; } > "$WORK/build-$c.log" 2>&1
   rc=$?
+  # build.sh ignores a failing custom build_command and links the previous objects; catch that here
+  if [ "$rc" = 0 ] && grep -qE 'make(\[[0-9]+\])?: \*\*\*' "$WORK/build-$c.log"; then
+    echo "make failed (see $WORK/build-$c.log)"; rc=1
+  fi
   n=$(ls output/"$c"-*wasm.data 2>/dev/null | wc -l)
   [ "$rc" = 0 ] || fail=1
   printf '%s\trc=%s\tsecs=%s\tvariants=%s\t%s\n' "$c" "$rc" "$(( $(date +%s) - s ))" "$n" "$(date -Is)" | tee -a "$WORK/build-summary.tsv"

@@ -2,7 +2,8 @@
 // EmulatorStream.js: copy self-built cores into data/cores/.
 //
 // Usage: node tools/emulatorstream/cores/install-cores.mjs --from DIR core1 [core2 ...]
-//   DIR = a copy of the build host's $WORK/build/output (needs <core>-*wasm.data + reports/<core>.json).
+//   DIR = a copy of the build host's $WORK/build/output (needs <core>-*wasm.data + reports/<core>.json,
+//   plus <core>-assets.zip for cores that have one).
 //   If DIR/SHA256SUMS exists (sha256sum format, written on the build host), every file is checked against it,
 //   so a broken transfer is caught. Copies are checked again after writing.
 import { createHash } from "node:crypto";
@@ -44,7 +45,10 @@ for (const core of cores) {
         .filter((f) => /^-(thread-)?(legacy-)?wasm\.data$/.test(f.slice(core.length)))
         .map((f) => [f, f]);
     files.push([join("reports", core + ".json"), join("reports", core + ".json")]);
-    if (files.length < 2) {
+    const variants = files.length - 1;
+    // Optional extra file some cores load at start (e.g. cores/ppsspp-assets.zip)
+    if (existsSync(join(from, core + "-assets.zip"))) files.push([core + "-assets.zip", core + "-assets.zip"]);
+    if (variants < 1) {
         console.error(`${core}: no wasm.data files in ${from}`);
         bad++;
         continue;
