@@ -1,0 +1,19 @@
+[
+    {
+        "name": "yabasanshiro",
+        "extensions": ["cue", "iso", "ccd", "mds", "chd", "zip", "m3u"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./yabause/src/libretro",
+            "makescript": "Makefile"
+        },
+        "options": {
+            "requireThreads": true,
+            "requiresWebgl2": true
+        },
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/yabause",
+        "branch": "yabasanshiro"
+    }
+]

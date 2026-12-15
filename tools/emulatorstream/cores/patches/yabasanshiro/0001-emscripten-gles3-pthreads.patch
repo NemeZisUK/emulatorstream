@@ -1,0 +1,313 @@
+diff --git a/yabause/src/libretro/Makefile b/yabause/src/libretro/Makefile
+index 1b3cc8d..a1cd8d6 100644
+--- a/yabause/src/libretro/Makefile
++++ b/yabause/src/libretro/Makefile
+@@ -384,10 +384,14 @@ else ifeq ($(platform), switch)
+ 	include $(LIBTRANSISTOR_HOME)/libtransistor.mk
+ 	STATIC_LINKING=1
+ 
+-# Emscripten
++# Emscripten (WebGL2 = GLES 3.0, pthreads build only)
+ else ifeq ($(platform), emscripten)
+ 	TARGET := $(TARGET_NAME)_libretro_$(platform).bc
+ 	STATIC_LINKING = 1
++	FORCE_GLES = 1
++	HAVE_SSE = 0
++	FLAGS += -DEMSCRIPTEN -pthread
++	LDFLAGS += -pthread
+ 
+ # GCW0
+ else ifeq ($(platform), gcw0)
+diff --git a/yabause/src/libretro/Makefile.common b/yabause/src/libretro/Makefile.common
+index 55153b4..570db95 100644
+--- a/yabause/src/libretro/Makefile.common
++++ b/yabause/src/libretro/Makefile.common
+@@ -162,6 +162,10 @@ ifeq ($(ARCH_IS_WINDOWS), 1)
+ 	SOURCES_C += $(FLAC_DIR)/src/windows_unicode_filenames.c
+ endif
+ 
++ifeq ($(platform), emscripten)
++	SOURCES_C += $(CORE_DIR)/emscripten_glmap.c
++endif
++
+ ifeq ($(FORCE_GLEW), 1)
+ 	SOURCES_C += $(SOURCE_DIR)/gllibs/glew/glew.c
+ 	INCLUDE_DIRS += $(SOURCE_DIR)/gllibs/include
+diff --git a/yabause/src/libretro/emscripten_glmap.c b/yabause/src/libretro/emscripten_glmap.c
+new file mode 100644
+index 0000000..ced5b89
+--- /dev/null
++++ b/yabause/src/libretro/emscripten_glmap.c
+@@ -0,0 +1,127 @@
++#include <stdlib.h>
++#include <string.h>
++#include <GLES3/gl3.h>
++#include "emscripten_glmap.h"
++
++#undef glMapBufferRange
++#undef glUnmapBuffer
++
++/* Provided by emscripten's WebGL2 library (maps to getBufferSubData) */
++extern void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void *data);
++
++typedef struct
++{
++   GLuint id;
++   GLsizeiptr size;
++   unsigned char *mem;
++} shadow_t;
++
++typedef struct
++{
++   GLenum target;
++   GLintptr offset;
++   GLsizeiptr length;
++   GLbitfield access;
++   unsigned char *mem;
++} mapping_t;
++
++static shadow_t *shadows;
++static int shadow_count, shadow_cap;
++static mapping_t mappings[8];
++
++static GLenum binding_of(GLenum target)
++{
++   switch (target)
++   {
++      case GL_ARRAY_BUFFER:              return GL_ARRAY_BUFFER_BINDING;
++      case GL_ELEMENT_ARRAY_BUFFER:      return GL_ELEMENT_ARRAY_BUFFER_BINDING;
++      case GL_PIXEL_PACK_BUFFER:         return GL_PIXEL_PACK_BUFFER_BINDING;
++      case GL_PIXEL_UNPACK_BUFFER:       return GL_PIXEL_UNPACK_BUFFER_BINDING;
++      case GL_UNIFORM_BUFFER:            return GL_UNIFORM_BUFFER_BINDING;
++      case GL_COPY_READ_BUFFER:          return GL_COPY_READ_BUFFER_BINDING;
++      case GL_COPY_WRITE_BUFFER:         return GL_COPY_WRITE_BUFFER_BINDING;
++      case GL_TRANSFORM_FEEDBACK_BUFFER: return GL_TRANSFORM_FEEDBACK_BUFFER_BINDING;
++   }
++   return 0;
++}
++
++/* The shadow of a buffer keeps its address unless it has to grow */
++static shadow_t *shadow_get(GLuint id, GLsizeiptr size)
++{
++   int i;
++   shadow_t *s = NULL;
++   for (i = 0; i < shadow_count; i++)
++      if (shadows[i].id == id) { s = &shadows[i]; break; }
++   if (!s)
++   {
++      if (shadow_count == shadow_cap)
++      {
++         int cap = shadow_cap ? shadow_cap * 2 : 32;
++         shadow_t *n = (shadow_t*)realloc(shadows, cap * sizeof(shadow_t));
++         if (!n) return NULL;
++         shadows = n;
++         shadow_cap = cap;
++      }
++      s = &shadows[shadow_count++];
++      s->id = id;
++      s->size = 0;
++      s->mem = NULL;
++   }
++   if (s->size < size)
++   {
++      unsigned char *m = (unsigned char*)realloc(s->mem, size);
++      if (!m) return NULL;
++      memset(m + s->size, 0, size - s->size);
++      s->mem = m;
++      s->size = size;
++   }
++   return s;
++}
++
++void *yab_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access)
++{
++   GLint id = 0;
++   int i, slot = -1;
++   shadow_t *s;
++   GLenum binding = binding_of(target);
++
++   if (!binding || offset < 0 || length <= 0 || !(access & (GL_MAP_READ_BIT | GL_MAP_WRITE_BIT)))
++      return NULL;
++   glGetIntegerv(binding, &id);
++   if (!id)
++      return NULL;
++   for (i = 0; i < 8; i++)
++   {
++      if (mappings[i].mem && mappings[i].target == target)
++         return NULL; /* already mapped */
++      if (!mappings[i].mem && slot < 0)
++         slot = i;
++   }
++   if (slot < 0 || !(s = shadow_get((GLuint)id, offset + length)))
++      return NULL;
++   if (access & GL_MAP_READ_BIT)
++      glGetBufferSubData(target, offset, length, s->mem + offset);
++
++   mappings[slot].target = target;
++   mappings[slot].offset = offset;
++   mappings[slot].length = length;
++   mappings[slot].access = access;
++   mappings[slot].mem = s->mem + offset;
++   return mappings[slot].mem;
++}
++
++GLboolean yab_glUnmapBuffer(GLenum target)
++{
++   int i;
++   for (i = 0; i < 8; i++)
++   {
++      mapping_t *m = &mappings[i];
++      if (!m->mem || m->target != target)
++         continue;
++      if ((m->access & GL_MAP_WRITE_BIT) && !(m->access & GL_MAP_FLUSH_EXPLICIT_BIT))
++         glBufferSubData(target, m->offset, m->length, m->mem);
++      m->mem = NULL;
++      return GL_TRUE;
++   }
++   return GL_FALSE;
++}
+diff --git a/yabause/src/libretro/emscripten_glmap.h b/yabause/src/libretro/emscripten_glmap.h
+new file mode 100644
+index 0000000..8b49a3c
+--- /dev/null
++++ b/yabause/src/libretro/emscripten_glmap.h
+@@ -0,0 +1,20 @@
++#ifndef EMSCRIPTEN_GLMAP_H
++#define EMSCRIPTEN_GLMAP_H
++
++/* WebGL2 can't map buffers, so mappings go to a shadow copy per buffer that is uploaded on unmap. */
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void *yab_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
++GLboolean yab_glUnmapBuffer(GLenum target);
++
++#ifdef __cplusplus
++}
++#endif
++
++#define glMapBufferRange yab_glMapBufferRange
++#define glUnmapBuffer yab_glUnmapBuffer
++
++#endif
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index bf18f1f..620f93f 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -419,10 +419,65 @@ static void sdlConvert32uto16s(int32_t *srcL, int32_t *srcR, int16_t *dst, size_
+    }
+ }
+ 
++#ifdef EMSCRIPTEN
++#include <pthread.h>
++
++/* The SCSP thread can't call into the frontend (audio only works on the main thread),
++ * so it queues samples here and retro_run hands them over. */
++#define AUDIO_RING_FRAMES 8192
++static int16_t audio_ring[AUDIO_RING_FRAMES * 2];
++static unsigned audio_ring_read, audio_ring_write;
++static pthread_mutex_t audio_ring_lock = PTHREAD_MUTEX_INITIALIZER;
++
++static void audio_ring_push(const int16_t *buf, unsigned frames)
++{
++   unsigned i;
++   pthread_mutex_lock(&audio_ring_lock);
++   for (i = 0; i < frames; i++)
++   {
++      unsigned w = audio_ring_write % AUDIO_RING_FRAMES;
++      if (audio_ring_write - audio_ring_read >= AUDIO_RING_FRAMES)
++         audio_ring_read++; /* full: drop the oldest frame */
++      audio_ring[w * 2]     = buf[i * 2];
++      audio_ring[w * 2 + 1] = buf[i * 2 + 1];
++      audio_ring_write++;
++   }
++   pthread_mutex_unlock(&audio_ring_lock);
++}
++
++static void audio_ring_flush(void)
++{
++   int16_t out[1024 * 2];
++   for (;;)
++   {
++      unsigned i, n;
++      pthread_mutex_lock(&audio_ring_lock);
++      n = audio_ring_write - audio_ring_read;
++      if (n > 1024)
++         n = 1024;
++      for (i = 0; i < n; i++)
++      {
++         unsigned r = (audio_ring_read + i) % AUDIO_RING_FRAMES;
++         out[i * 2]     = audio_ring[r * 2];
++         out[i * 2 + 1] = audio_ring[r * 2 + 1];
++      }
++      audio_ring_read += n;
++      pthread_mutex_unlock(&audio_ring_lock);
++      if (!n)
++         break;
++      audio_batch_cb(out, n);
++   }
++}
++#endif
++
+ static void SNDLIBRETROUpdateAudio(u32 *leftchanbuffer, u32 *rightchanbuffer, u32 num_samples)
+ {
+    sdlConvert32uto16s((int32_t*)leftchanbuffer, (int32_t*)rightchanbuffer, sound_buf, num_samples);
++#ifdef EMSCRIPTEN
++   audio_ring_push(sound_buf, num_samples);
++#else
+    audio_batch_cb(sound_buf, num_samples);
++#endif
+ 
+    audio_size -= num_samples;
+ }
+@@ -649,7 +704,11 @@ static bool retro_init_hw_context(void)
+ #ifdef _OGLES3_
+    params.context_type = RETRO_HW_CONTEXT_OPENGLES_VERSION;
+    params.major = 3;
++#ifdef EMSCRIPTEN
++   params.minor = 0;
++#else
+    params.minor = 1;
++#endif
+    if (!glsm_ctl(GLSM_CTL_STATE_CONTEXT_INIT, &params))
+       return false;
+ #else
+@@ -1425,6 +1484,9 @@ void retro_run(void)
+    //YabauseExec(); runs from handle events
+    if(PERCore)
+       PERCore->HandleEvents();
++#ifdef EMSCRIPTEN
++   audio_ring_flush();
++#endif
+ 
+    // If no frame rendered, dupe
+    if(!one_frame_rendered)
+diff --git a/yabause/src/thr-rthreads.c b/yabause/src/thr-rthreads.c
+index c3fb020..88afece 100644
+--- a/yabause/src/thr-rthreads.c
++++ b/yabause/src/thr-rthreads.c
+@@ -187,7 +187,7 @@ void YabThreadSetCurrentThreadAffinityMask(int mask)
+ {
+ #if defined(_WIN32)
+ 	SetThreadIdealProcessor(GetCurrentThread(), mask);
+-#elif !defined(ANDROID) && !defined(__APPLE__) // it needs more than android-21
++#elif !defined(ANDROID) && !defined(__APPLE__) && !defined(EMSCRIPTEN) // it needs more than android-21
+ 	int err, syscallres;
+ 	pid_t pid = syscall(SYS_gettid);
+ 	mask = 1 << mask;
+diff --git a/yabause/src/ygl.h b/yabause/src/ygl.h
+index fc28530..72be592 100644
+--- a/yabause/src/ygl.h
++++ b/yabause/src/ygl.h
+@@ -48,6 +48,9 @@ extern "C" {
+ #if defined(__LIBRETRO__) && !defined(_USEGLEW_)
+     #include <glsym/glsym.h>
+     #include <glsm/glsm.h>
++    #ifdef EMSCRIPTEN
++    #include "emscripten_glmap.h"
++    #endif
+ #elif defined(__ANDROID__)
+     #include <GLES3/gl31.h>
+     #include <GLES3/gl3ext.h>

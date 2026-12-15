@@ -14,10 +14,19 @@
 # Patches: $PATCHES/<core>/*.patch are applied to compile/<core> and $PATCHES/RetroArch/*.patch to
 # compile/RetroArch before build.sh runs. Both trees are reset first, so patches never stack. build.sh then
 # does `git pull`; that only fails if upstream changed a patched file -> the log shows it, refresh the patch.
+#
+# Extra cores: entries in extra-cores.json (next to this script) are added to upstream cores.json, so cores
+# that EmulatorJS doesn't list yet build the same way. cores.json is reset to upstream first.
 WORK="${WORK:-/work}"
-PATCHES="${PATCHES:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PATCHES="${PATCHES:-$HERE/patches}"
 source "$WORK/emsdk/emsdk_env.sh" >/dev/null 2>&1
 cd "$WORK/build" || exit 1
+git checkout -- cores.json || exit 1
+if [ -f "$HERE/extra-cores.json" ]; then
+  jq -s '.[0] as $up | $up + [.[1][] | select(.name as $n | ($up | map(.name) | index($n)) == null)]' cores.json "$HERE/extra-cores.json" > cores.json.new \
+    && mv cores.json.new cores.json || exit 1
+fi
 cores=("$@")
 [ ${#cores[@]} -gt 0 ] || { echo "usage: build-cores.sh core1 [core2 ...] | all"; exit 2; }
 if [ "${cores[0]}" = "all" ]; then
@@ -25,12 +34,17 @@ if [ "${cores[0]}" = "all" ]; then
 fi
 apply_patches() {
   local c="$1" dir="$PATCHES/$1" src="$WORK/build/compile/$1"
-  ls "$dir"/*.patch >/dev/null 2>&1 || return 0
-  if [ ! -d "$src" ]; then
-    local repo; repo=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .repo' cores.json)
-    mkdir -p compile && git clone --depth 1 "$repo" "$src" && (cd "$src" && git submodule update --init --recursive) || return 1
+  local repo branch
+  repo=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .repo' cores.json)
+  branch=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .branch // empty' cores.json)
+  # build.sh clones --depth 1 before checking out the branch, so clone non-default branches here
+  if [ ! -d "$src" ] && { [ -n "$branch" ] || ls "$dir"/*.patch >/dev/null 2>&1; }; then
+    mkdir -p compile && git clone --depth 1 ${branch:+-b "$branch"} "$repo" "$src" \
+      && (cd "$src" && git submodule update --init --recursive) || return 1
   fi
-  (cd "$src" && git checkout -- . && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done)
+  ls "$dir"/*.patch >/dev/null 2>&1 || return 0
+  # reset --hard + clean also drops files that a previous run's patches added
+  (cd "$src" && git reset -q --hard && git clean -fdq && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done)
 }
 # RetroArch frontend patches (e.g. the noCHD list): reset + re-apply before every core.
 apply_retroarch_patches() {

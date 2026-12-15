@@ -58,6 +58,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | mednafen_ngp | Neo Geo Pocket | beetle-ngp-libretro | GPL-2.0 | |
 | mednafen_wswan | WonderSwan | beetle-wswan-libretro | GPL-2.0 | |
 | yabause | **Saturn** | yabause | GPL-2.0-or-later | licence at `yabause/COPYING` |
+| yabasanshiro | **Saturn** | *libretro/yabause*, branch `yabasanshiro` (not an EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0-or-later | licence at `LICENSE`; our build patch in `tools/emulatorstream/cores/patches/yabasanshiro/` |
 | opera | **3DO** | opera-libretro | **NC** (FreeDO "modified LGPL": commercial use forbidden without the owners' approval; credits required) | no licence file; terms are in the `libopera/*.c` headers |
 | same_cdi | **CD-i** | same_cdi | GPL-2.0-or-later (MAME-based; BSD-3 parts) | |
 | ppsspp | **PSP** | ppsspp | GPL-2.0-or-later (+ BSD PSPSDK parts) | |

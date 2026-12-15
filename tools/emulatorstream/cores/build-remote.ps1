@@ -69,7 +69,7 @@ echo REMOTE_DONE
     $sh = Join-Path $tmp "es-cores-run.sh"
     [IO.File]::WriteAllText($sh, $script.Replace("`r`n", "`n"))
     $toolsTar = Join-Path $tmp "es-cores-tools.tar"
-    Invoke-Native tar @("-cf", $toolsTar, "-C", $here, "build-cores.sh", "ct-setup.sh", "core-licenses.sh", "patches")
+    Invoke-Native tar @("-cf", $toolsTar, "-C", $here, "build-cores.sh", "extra-cores.json", "ct-setup.sh", "core-licenses.sh", "patches")
 
     Push-File $toolsTar "/tmp/es-cores-tools.tar"
     Push-File $sh "/tmp/es-cores-run.sh"
