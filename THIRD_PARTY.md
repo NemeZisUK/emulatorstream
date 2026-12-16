@@ -3,7 +3,7 @@
 EmulatorStream.js is a fork of [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) and is licensed under the
 **GNU GPL v3** (see `LICENSE`). It ships **no games, ROMs or commercial BIOS files**.
 
-This file lists everything we ship or build that was written by someone else. Last checked: 2026-12-14.
+This file lists everything we ship or build that was written by someone else. Last checked: 2026-12-16.
 
 > ⚠ **Non-commercial cores.** Some emulator cores do **not** allow commercial use (selling, renting, or using them
 > in a paid or ad-funded service). They are marked **NC** below. If you host EmulatorStream.js commercially, leave
@@ -17,7 +17,8 @@ This file lists everything we ship or build that was written by someone else. La
 | nipplejs (on-screen joystick) | `data/src/vendor/nipplejs.js`, https://github.com/yoannmoinet/nipplejs | MIT |
 | Socket.IO client 4.8.1 (netplay) | `data/src/vendor/socket.io.min.js` | MIT |
 | libunrar.js (RAR extraction) | `data/compression/libunrar.*`, https://github.com/tnikolai2/libunrar-js | RARLab unRAR licence (freeware; may not be used to recreate the RAR compression algorithm) |
-| extract7z.js, extractzip.js | `data/compression/` (Emscripten builds inherited from EmulatorJS) | **TODO:** trace where these came from and what licence they use |
+| LZMA SDK 26.06 7z decoder (Igor Pavlov), inside `data/compression/extract7z.js` | https://github.com/ip7z/7zip `C/` @ `d3296e3`; our wrapper + build: `tools/emulatorstream/compression/` | Public domain (wrapper: GPL-3.0-or-later) |
+| `data/compression/extractzip.js` | our own code (uses the browser's `DecompressionStream`) | GPL-3.0-or-later |
 
 ## Emulator cores
 
