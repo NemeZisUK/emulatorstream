@@ -10,6 +10,7 @@
 //   --token T       require "Authorization: Bearer T" under /games/ and /bios/ (401 otherwise), to test bearer auth
 //   --no-expose     leave out Access-Control-Expose-Headers, so cross-origin pages can't read Content-Range/ETag
 //   --sw-allowed    send "Service-Worker-Allowed: /" with coi-sw.js, so /data/coi-sw.js can control pages outside /data/
+//   --host H        address to listen on (default 127.0.0.1; e.g. a LAN IP to test from other devices)
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -29,6 +30,7 @@ const noRange = flag("--no-range");
 const token = opt("--token", null);
 const noExpose = flag("--no-expose");
 const swAllowed = flag("--sw-allowed");
+const host = opt("--host", "127.0.0.1");
 
 // Strong validator from size + mtime, so If-Range can use it
 const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
@@ -98,6 +100,6 @@ const server = http.createServer((req, res) => {
     fs.createReadStream(target, { start, end }).on("end", () => log(status, end - start + 1, range)).pipe(res);
 });
 
-server.listen(port, "127.0.0.1", () => {
-    console.log(`EmulatorStream.js dev server: http://127.0.0.1:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}`);
+server.listen(port, host, () => {
+    console.log(`EmulatorStream.js dev server: http://${host}:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}`);
 });

@@ -54,6 +54,68 @@ EJS_coiServiceWorker = false;                  // remove a previously installed 
 - `Cross-Origin-Opener-Policy: same-origin` cuts the link to popups/openers (e.g. OAuth popups) on that page. That
   applies to the header and service worker alike.
 
+## Server examples
+
+Send the two headers on the HTML page that runs the emulator. Same-origin cores, scripts and game files need nothing
+extra. The examples put them on one folder (`/play/`); use `/` for the whole site.
+
+**nginx**
+
+```nginx
+location /play/ {
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Embedder-Policy "require-corp" always;
+}
+```
+
+`add_header` inside a `location` replaces every `add_header` inherited from `server`/`http`, so repeat any others
+there. Static files get `Range` support out of the box. Older `mime.types` files lack
+`application/wasm  wasm;`, so add it if `.wasm` comes back as `application/octet-stream`.
+
+**Caddy**
+
+```caddy
+example.com {
+    root * /srv/site
+    file_server
+    @play path /play/*
+    header @play Cross-Origin-Opener-Policy "same-origin"
+    header @play Cross-Origin-Embedder-Policy "require-corp"
+}
+```
+
+**Apache** (needs `mod_headers`)
+
+```apache
+<Location "/play/">
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Cross-Origin-Embedder-Policy "require-corp"
+</Location>
+```
+
+In a `.htaccess` file in the page's folder, use the two `Header always set` lines on their own.
+
+**Single-page apps behind a reverse proxy.** When the app opens the player with client-side routing, the browser
+never loads a new document for the player, so the headers have to be on **every** page of the app, not just the
+player route. If the app shows images from other sites that send no CORS/CORP headers, use `credentialless`
+instead of `require-corp` (not supported in Safari), or those images stop loading.
+
+```caddy
+app.example.com {
+    reverse_proxy 127.0.0.1:8080
+    header Cross-Origin-Opener-Policy "same-origin"
+    header Cross-Origin-Embedder-Policy "credentialless"
+}
+```
+
+## Secure context
+
+`SharedArrayBuffer` only exists in a secure context: `https://…`, or `http://localhost` / `http://127.0.0.1`.
+**A plain `http://192.168.x.x` (LAN IP) page is never isolated, even with both headers**, and service workers
+can't register there either. Single-thread games still play on such a page; thread-only games show the message
+above. To test from other devices, serve over HTTPS (your own certificate, a reverse proxy such as Caddy, or a
+tunnel/VPN that provides HTTPS such as `tailscale serve`).
+
 ## Game files on another origin
 
 The client loads game files with CORS `fetch`, so under `require-corp` a game server on another origin needs only
@@ -72,3 +134,5 @@ node tools/emulatorstream/dev-server.mjs --isolate --coep credentialless
 Service worker: `node tools/emulatorstream/dev-server.mjs --sw-allowed` (no `--isolate`) and
 `test.html?...&coi=/data/coi-sw.js` (`&coi=off` removes it).
 In the console, `crossOriginIsolated` must be `true`.
+Other devices: `--host <LAN IP>` listens on the LAN (plain HTTP, so no threads, see above); for HTTPS put a proxy in
+front, e.g. `tailscale serve --bg --https=8443 http://127.0.0.1:8080`.
