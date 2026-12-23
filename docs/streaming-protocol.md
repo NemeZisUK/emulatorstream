@@ -86,8 +86,8 @@ Without `Expose-Headers`, the browser hides `Content-Range` and the client can't
 With cookie auth (2.6), `Access-Control-Allow-Origin` MUST be the exact page origin (not `*`) and the server MUST
 send `Access-Control-Allow-Credentials: true`.
 
-Cross-origin isolation (COOP/COEP, needed by threaded cores) adds one more header on game files when they are on
-another origin: `Cross-Origin-Resource-Policy: cross-origin` (or CORS as above). Details in step 5's doc.
+Cross-origin isolation (COOP/COEP, needed by threaded cores) adds nothing for game files: they are fetched with
+CORS, so the headers above are enough. Details: [cross-origin-isolation.md](cross-origin-isolation.md).
 
 Example configs: appendix A.
 

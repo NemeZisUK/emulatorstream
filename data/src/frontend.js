@@ -3464,11 +3464,11 @@ class EJS_Frontend {
         if (core && core.length > 1) {
             addToMenu(this.localization("Core" + " (" + this.localization("Requires restart") + ")"), "retroarch_core", core, this.ejs.getCore(), home);
         }
-        if (typeof window.SharedArrayBuffer === "function" && !this.ejs.requiresThreads(this.ejs.getCore())) {
+        if (this.ejs.isCrossOriginIsolated() && !this.ejs.needsThreads(this.ejs.getCore())) {
             addToMenu(this.localization("Threads"), "ejs_threads", {
                 "enabled": this.localization("Enabled"),
                 "disabled": this.localization("Disabled")
-            }, this.ejs.config.threads ? "enabled" : "disabled", home);
+            }, this.ejs.config.threads === true ? "enabled" : "disabled", home);
         }
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // EmulatorStream.js local test server: static files with HTTP Range, ETag/If-Range, optional COOP/COEP, request log.
-// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--allow-cache] [--no-range] [--token T] [--no-expose]
+// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--coep V] [--allow-cache] [--no-range] [--token T] [--no-expose]
 //   --games DIR     serve DIR read-only under /games/ (e.g. a test-game folder; never written to)
 //   --bios DIR      serve DIR read-only under /bios/ (the tester's own BIOS files; never written to)
 //   --isolate       send COOP/COEP so SharedArrayBuffer works (threaded cores)
+//   --coep V        COEP value with --isolate: require-corp (default) or credentialless
 //   --allow-cache   send no-cache instead of no-store under /games/ and /bios/ (no-store is the default)
 //   --no-range      ignore Range under /games/ and /bios/ (answers 200), to test the client's memory-only fallback
 //   --token T       require "Authorization: Bearer T" under /games/ and /bios/ (401 otherwise), to test bearer auth
@@ -20,6 +21,8 @@ const root = path.resolve(opt("--root", "."));
 const games = opt("--games", null) ? path.resolve(opt("--games")) : null;
 const bios = opt("--bios", null) ? path.resolve(opt("--bios")) : null;
 const isolate = flag("--isolate");
+const coep = opt("--coep", "require-corp");
+if (!["require-corp", "credentialless"].includes(coep)) { console.error("--coep must be require-corp or credentialless"); process.exit(2); }
 const noStore = !flag("--allow-cache");
 const noRange = flag("--no-range");
 const token = opt("--token", null);
@@ -60,7 +63,7 @@ const server = http.createServer((req, res) => {
     if (!noExpose) headers["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified";
     const rangeOn = !(noRange && isGame);
     if (rangeOn) headers["Accept-Ranges"] = "bytes";
-    if (isolate) { headers["Cross-Origin-Opener-Policy"] = "same-origin"; headers["Cross-Origin-Embedder-Policy"] = "require-corp"; headers["Cross-Origin-Resource-Policy"] = "cross-origin"; }
+    if (isolate) { headers["Cross-Origin-Opener-Policy"] = "same-origin"; headers["Cross-Origin-Embedder-Policy"] = coep; headers["Cross-Origin-Resource-Policy"] = "cross-origin"; }
     // Game data is never stored; code and cores are revalidated on every load so a rebuilt core is picked up
     headers["Cache-Control"] = isGame && noStore ? "no-store" : "no-cache";
     if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range, If-Range, Authorization", "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Max-Age": "86400" }).end(); log(204, 0); return; }
@@ -93,5 +96,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-    console.log(`EmulatorStream.js dev server: http://127.0.0.1:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}`);
+    console.log(`EmulatorStream.js dev server: http://127.0.0.1:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}`);
 });

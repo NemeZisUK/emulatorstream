@@ -28,7 +28,9 @@
   window.EJS_pathtodata = "/data/";
   window.EJS_startOnLoaded = true;
   window.EJS_DEBUG_XX = q.get("debug") === "1";
+  // threads=1 / threads=0 = host forces threads on/off; no param = auto
   if (q.get("threads") === "1") window.EJS_threads = true;
+  if (q.get("threads") === "0") window.EJS_threads = false;
   if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
   // Manifest mode: &manifest=/games/x/manifest.json (&core= optional, the manifest's system is used otherwise)
   if (q.get("manifest")) {

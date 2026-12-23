@@ -26,6 +26,41 @@ class EmulatorJS {
     requiresWebGL2(core) {
         return CONSTS.requiresWebGL2.includes(core);
     }
+    // True when threaded cores can run: SharedArrayBuffer present and the page is cross-origin isolated
+    isCrossOriginIsolated() {
+        if (typeof window.SharedArrayBuffer !== "function") return false;
+        return window.crossOriginIsolated !== false;
+    }
+    // Threads needed by the core, or by this game on a core that only needs them for some content
+    needsThreads(core) {
+        if (this.requiresThreads(core)) return true;
+        if (core === "puae") {
+            const model = String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "");
+            if (/CD32|CDTV/i.test(model)) return true;
+            const name = String((this.stream && this.stream.boot) || this.config.gameUrl || "").split(/[?#]/)[0];
+            return /cd32|cdtv/i.test(name) || /\.(chd|cue|ccd|iso|nrg|mds)$/i.test(name);
+        }
+        return false;
+    }
+    // EJS_threads: true/false from the host, anything else = auto (threads only when the game needs them)
+    chooseThreads(core) {
+        const host = this.config.threads;
+        if (this.needsThreads(core)) return host !== false;
+        if (!this.isCrossOriginIsolated()) return false;
+        const opt = this.preGetSetting("ejs_threads");
+        if (opt) return opt === "enabled";
+        return host === true;
+    }
+    threadsError(core, hostOff) {
+        if (hostOff) {
+            console.warn(`[EmulatorStream] ${core} needs threads for this game, but the host set EJS_threads = false.`);
+        } else {
+            console.warn(`[EmulatorStream] ${core} needs threads for this game (SharedArrayBuffer), but this page is not cross-origin isolated. ` +
+                "Serve the page over HTTPS (or localhost) with the headers 'Cross-Origin-Opener-Policy: same-origin' and " +
+                "'Cross-Origin-Embedder-Policy: require-corp'. See docs/cross-origin-isolation.md.");
+        }
+        this.startGameError(["This game needs threads, which this page can't use", "Site owner: see console"]);
+    }
     getCore(generic) {
         const cores = this.getCores();
         const core = this.config.system;
@@ -520,18 +555,24 @@ class EmulatorJS {
             return;
         }
         this.frontend.setLoadingText("Download Game Core");
-        if (!this.config.threads && this.requiresThreads(this.getCore())) {
-            this.startGameError(["Error for site owner", "Check console"]);
-            console.warn("This core requires threads, but EJS_threads is not set!");
+        const coreName = this.getCore();
+        let threads = this.chooseThreads(coreName);
+        if (this.needsThreads(coreName) && !threads) {
+            this.threadsError(coreName, true);
             return;
         }
-        if (!this.supportsWebgl2 && this.requiresWebGL2(this.getCore())) {
+        if (threads && !this.isCrossOriginIsolated()) {
+            if (this.needsThreads(coreName)) {
+                this.threadsError(coreName, false);
+                return;
+            }
+            console.warn("[EmulatorStream] EJS_threads is true, but this page is not cross-origin isolated, so the single-thread core is used. See docs/cross-origin-isolation.md.");
+            threads = false;
+        }
+        if (this.debug) console.log("[EmulatorStream] threads:", threads, "isolated:", this.isCrossOriginIsolated(), "needed:", this.needsThreads(coreName));
+        this.threadsInUse = threads;
+        if (!this.supportsWebgl2 && this.requiresWebGL2(coreName)) {
             this.startGameError("Outdated graphics driver");
-            return;
-        }
-        if (this.config.threads && typeof window.SharedArrayBuffer !== "function") {
-            this.startGameError(["Error for site owner", "Check console"]);
-            console.warn("Threads is set to true, but the SharedArrayBuffer function is not exposed. Threads requires 2 headers to be set when sending you html page. See https://stackoverflow.com/a/68630724");
             return;
         }
         const gotCore = (data) => {
@@ -650,16 +691,6 @@ class EmulatorJS {
             if (this.requiresWebGL2(this.getCore())) {
                 this.webgl2Enabled = true;
             }
-            let threads = false;
-            if (typeof window.SharedArrayBuffer === "function") {
-                const opt = this.preGetSetting("ejs_threads");
-                if (opt) {
-                    threads = (opt === "enabled");
-                } else {
-                    threads = this.config.threads;
-                }
-            }
-
             let legacy = (this.supportsWebgl2 && this.webgl2Enabled ? "" : "-legacy");
             let filename = this.getCore() + (threads ? "-thread" : "") + legacy + "-wasm.data";
 
