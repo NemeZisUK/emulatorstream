@@ -1089,7 +1089,7 @@ class EmulatorJS {
      * Totals for every streamed file: bytes fetched (sync + read-ahead), requests, time blocked on misses, cache counters
      */
     streamStats() {
-        const files = (this.streamFiles || []).map((sf) => Object.assign({ path: sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null }, sf.stats));
+        const files = (this.streamFiles || []).map((sf) => Object.assign({ path: sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null, mbit: +((sf.bytesPerMs * 8) / 1000).toFixed(1), rttMs: Math.round(sf.rttMs) }, sf.stats));
         const c = this.streamCache;
         return {
             files,

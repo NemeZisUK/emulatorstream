@@ -92,7 +92,7 @@ const readAt = (sf, pos, len) => { const out = new Uint8Array(len); const n = sf
 await withServer(8793, [], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
     const cache = new EJS_BlockCache(64 * 1024 * 1024);
-    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange, pageSize: BS });
     ok(sf !== null, "open with Range server");
     eq([sf.blocks, sf.stats.aheadBytes, cache.has(sf.key(0))], [41, BS, true], "probe block cached");
 
@@ -122,7 +122,7 @@ await withServer(8793, [], async (base) => {
 await withServer(8794, [], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
     const cache = new EJS_BlockCache(64 * 1024 * 1024);
-    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange, pageSize: BS });
     syncCalls = [];
     const chunk = 2352 * 8;
     let pos = 0, good = true;
@@ -138,14 +138,49 @@ await withServer(8794, [], async (base) => {
     eq(sf.inflight.size, 0, "no read-ahead left in flight");
 });
 
+// ---------- miss size follows the measured link (small pages) ----------
+await withServer(8801, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const P = 8192;
+    const open = () => EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: P });
+    const at = (sf, pos, len) => same(readAt(sf, pos, len), big.subarray(pos, pos + len));
+    const fast = await open();
+    eq([fast.blocks, fast.cache.has(fast.key(7)), fast.cache.has(fast.key(8))], [Math.ceil(big.length / P), true, false], "probe block split into pages");
+    ok(fast.bytesPerMs > 0, "bandwidth measured from the probe", String(fast.bytesPerMs));
+    fast.bytesPerMs = 1e6;
+    fast.rttMs = 1;
+    syncCalls = [];
+    ok(at(fast, BS * 20 + 5, 10), "fast link: random read matches");
+    eq(syncCalls, [`bytes=${BS * 20}-${BS * 21 - 1}`], "fast link: random miss = one whole block");
+
+    const slow = await open();
+    slow.bytesPerMs = 100; // 0.8 Mbit/s
+    slow.rttMs = 50;
+    syncCalls = [];
+    ok(at(slow, BS * 20 + 5, 10), "slow link: random read matches");
+    eq(syncCalls, [`bytes=${BS * 20}-${BS * 20 + P - 1}`], "slow link: random miss = one page");
+    await wait(300);
+    syncCalls = [];
+    ok(at(slow, BS * 20 + P + 3, 10) && at(slow, BS * 21 - 20, 20), "slow link: rest of the block read");
+    eq(syncCalls.length, 0, "slow link: rest of the block came in the background");
+
+    slow.bytesPerMs = 100;
+    readAt(slow, BS * 30, 10);
+    syncCalls = [];
+    ok(at(slow, BS * 30 + 10, P), "slow link: sequential read matches");
+    eq(syncCalls, [`bytes=${BS * 30 + P}-${BS * 30 + 4 * P - 1}`], "slow link: sequential miss = 250 ms of transfer (3 pages)");
+    await wait(300);
+    eq(slow.inflight.size, 0, "nothing left in flight");
+});
+
 // ---------- one read of the whole file (cores that load the file into memory) ----------
 await withServer(8800, [], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
-    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: BS });
     syncCalls = [];
     ok(same(readAt(sf, 0, big.length), big), "whole-file read matches");
     eq(syncCalls, [`bytes=${BS}-${BS * 41 - 1}`].map((r) => r.replace(`${BS * 41 - 1}`, `${big.length - 1}`)), "whole-file read = one big request");
-    const small = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 8), { syncGet: syncGetWithRange });
+    const small = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 8), { syncGet: syncGetWithRange, pageSize: BS });
     syncCalls = [];
     ok(same(readAt(small, 0, big.length), big), "whole-file read with a small cache matches");
     ok(syncCalls.length >= 10 && syncCalls.every((r) => { const [a, b] = r.slice(6).split("-").map(Number); return b - a + 1 <= BS * 4; }), "runs capped to half the cache", syncCalls.length + " requests");
@@ -155,7 +190,7 @@ await withServer(8800, [], async (base) => {
 await withServer(8795, [], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
     const cache = new EJS_BlockCache(BS * 3);
-    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange, pageSize: BS });
     let good = true;
     for (let k = 0; k < 100; k++) {
         const pos = Math.floor(Math.random() * big.length), len = 1 + Math.floor(Math.random() * BS * 2);
@@ -165,14 +200,14 @@ await withServer(8795, [], async (base) => {
     ok(cache.bytes <= BS * 5 && cache.evicted > 0, "cache stays bounded", `${cache.bytes} bytes, ${cache.evicted} evicted`);
 
     // Two files share one cache without mixing blocks
-    const sf2 = await EJS_StreamFile.open(s, s.files[1], cache, { syncGet: syncGetWithRange });
+    const sf2 = await EJS_StreamFile.open(s, s.files[1], cache, { syncGet: syncGetWithRange, pageSize: BS });
     ok(sf2.id !== sf.id && same(readAt(sf2, BS * 2, 10), big.subarray(BS * 2, BS * 2 + 10)), "second file, own keys");
 });
 
 // ---------- errors ----------
 await withServer(8796, [], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
-    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS });
     const t = new Date(Date.now() + 5000);
     fs.utimesSync(path.join(tmp, "g/disc.bin"), t, t);
     eq(kindOf(() => readAt(sf, BS * 20, 10)), "changed", "file changed (If-Range → 200) = changed");
@@ -180,14 +215,14 @@ await withServer(8796, [], async (base) => {
 });
 {
     const s = await EJS_Stream.open(manifest("http://127.0.0.1:8797/games/g/"));
-    const sf = new EJS_StreamFile(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange });
+    const sf = new EJS_StreamFile(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS });
     syncCalls = [];
     eq(kindOf(() => readAt(sf, 0, 10)), "network", "server gone = network error");
     eq(syncCalls.length, 4, "1 try + 3 retries");
 }
 await withServer(8798, ["--token", "sekrit"], async (base) => {
     const s = await EJS_Stream.open(manifest(base), { type: "bearer", token: "sekrit" });
-    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS });
     ok(same(readAt(sf, BS * 9, 10), big.subarray(BS * 9, BS * 9 + 10)), "bearer token sent on sync reads");
     s.token = "wrong";
     let refreshed = false;
@@ -197,14 +232,14 @@ await withServer(8798, ["--token", "sekrit"], async (base) => {
 });
 await withServer(8799, ["--no-range"], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
-    eq(await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange }), null, "no Range server = null (load whole)");
+    eq(await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS }), null, "no Range server = null (load whole)");
 });
 
 // ---------- FS node ----------
 await withServer(8800, [], async (base) => {
     fs.writeFileSync(path.join(tmp, "g/disc.bin"), big);
     const s = await EJS_Stream.open(manifest(base));
-    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 8), { syncGet: syncGetWithRange });
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 8), { syncGet: syncGetWithRange, pageSize: BS });
     class ErrnoError extends Error { constructor(errno) { super("errno " + errno); this.errno = errno; } }
     const created = [];
     const FS = {
