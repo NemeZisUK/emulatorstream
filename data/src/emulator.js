@@ -1086,7 +1086,7 @@ class EmulatorJS {
         this.frontend.displayMessage(e.name === "EJS_StreamError" ? e.message : "Network Error", 3600000, undefined, "error");
     }
     /**
-     * Totals for every streamed file: bytes fetched (sync + read-ahead), requests and cache counters
+     * Totals for every streamed file: bytes fetched (sync + read-ahead), requests, time blocked on misses, cache counters
      */
     streamStats() {
         const files = (this.streamFiles || []).map((sf) => Object.assign({ path: sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null }, sf.stats));
@@ -1094,6 +1094,9 @@ class EmulatorJS {
         return {
             files,
             fetchedBytes: files.reduce((n, f) => n + f.syncBytes + f.aheadBytes, 0),
+            syncMs: Math.round(files.reduce((n, f) => n + f.syncMs, 0)),
+            syncMaxMs: Math.round(files.reduce((n, f) => Math.max(n, f.syncMaxMs), 0)),
+            syncSlow: files.reduce((n, f) => n + f.syncSlow, 0),
             cache: c ? { limit: c.limit, bytes: c.bytes, blocks: c.map.size, hits: c.hits, misses: c.misses, evicted: c.evicted } : null
         };
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // EmulatorStream.js local test server: static files with HTTP Range, ETag/If-Range, optional COOP/COEP, request log.
-// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--coep V] [--allow-cache] [--no-range] [--token T] [--no-expose]
+// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--coep V] [--allow-cache] [--no-range] [--token T] [--no-expose] [--throttle MBIT] [--latency MS]
 //   --games DIR     serve DIR read-only under /games/ (e.g. a test-game folder; never written to)
 //   --bios DIR      serve DIR read-only under /bios/ (the tester's own BIOS files; never written to)
 //   --isolate       send COOP/COEP so SharedArrayBuffer works (threaded cores)
@@ -11,6 +11,8 @@
 //   --no-expose     leave out Access-Control-Expose-Headers, so cross-origin pages can't read Content-Range/ETag
 //   --sw-allowed    send "Service-Worker-Allowed: /" with coi-sw.js, so /data/coi-sw.js can control pages outside /data/
 //   --host H        address to listen on (default 127.0.0.1; e.g. a LAN IP to test from other devices)
+//   --throttle MBIT limit /games/ and /bios/ to MBIT megabits/s in total (one shared link), to test slow networks
+//   --latency MS    wait MS before answering each /games/ and /bios/ request (added round-trip time)
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,6 +33,33 @@ const token = opt("--token", null);
 const noExpose = flag("--no-expose");
 const swAllowed = flag("--sw-allowed");
 const host = opt("--host", "127.0.0.1");
+const throttle = Number(opt("--throttle", "0"));
+const latency = Number(opt("--latency", "0"));
+if (!(throttle >= 0) || !(latency >= 0)) { console.error("--throttle and --latency must be numbers >= 0"); process.exit(2); }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One shared link: each chunk is sent when the link has finished the previous ones at `throttle` Mbit/s
+let linkFree = 0;
+const CHUNK = 16384;
+async function sendThrottled(target, start, end, res) {
+    const msPerByte = 8 / (throttle * 1000);
+    let closed = false;
+    res.on("close", () => { closed = true; });
+    for await (const data of fs.createReadStream(target, { start, end, highWaterMark: CHUNK })) {
+        for (let o = 0; o < data.length && !closed; o += CHUNK) {
+            const part = data.subarray(o, o + CHUNK);
+            const now = Date.now();
+            // Keep the schedule through late timer wake-ups; restart it only after the link was idle
+            linkFree = (now - linkFree > 50 ? now : linkFree) + part.length * msPerByte;
+            if (linkFree - now >= 1) await sleep(linkFree - now);
+            if (!res.write(part)) await new Promise((r) => { res.once("drain", r); res.once("close", r); });
+        }
+        if (closed) return false;
+    }
+    res.end();
+    return true;
+}
 
 // Strong validator from size + mtime, so If-Range can use it
 const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
@@ -53,7 +82,7 @@ function resolveSafe(base, rel) {
     return p === base || p.startsWith(base + path.sep) ? p : null;
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
     const started = Date.now();
     let urlPath;
     try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400).end(); return; }
@@ -62,6 +91,7 @@ const server = http.createServer((req, res) => {
     const file = isBios ? resolveSafe(bios, urlPath.slice("/bios".length))
         : isGame ? resolveSafe(games, urlPath.slice("/games".length)) : resolveSafe(root, urlPath);
     const log = (status, bytes, range) => console.log(`${new Date().toISOString()} ${req.method} ${urlPath} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
+    if (isGame && latency) await sleep(latency);
 
     const headers = { "Access-Control-Allow-Origin": "*" };
     if (!noExpose) headers["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified";
@@ -97,9 +127,13 @@ const server = http.createServer((req, res) => {
     headers["Content-Length"] = end - start + 1;
     res.writeHead(status, headers);
     if (req.method === "HEAD") { res.end(); log(status, 0, range); return; }
+    if (isGame && throttle) {
+        sendThrottled(target, start, end, res).then((full) => log(status, full ? end - start + 1 : "aborted ", range), () => res.destroy());
+        return;
+    }
     fs.createReadStream(target, { start, end }).on("end", () => log(status, end - start + 1, range)).pipe(res);
 });
 
 server.listen(port, host, () => {
-    console.log(`EmulatorStream.js dev server: http://${host}:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}`);
+    console.log(`EmulatorStream.js dev server: http://${host}:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}${throttle ? "  throttle " + throttle + " Mbit/s" : ""}${latency ? "  latency " + latency + " ms" : ""}`);
 });

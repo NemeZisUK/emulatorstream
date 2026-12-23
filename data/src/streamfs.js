@@ -10,6 +10,10 @@ const SYNC_MAX = 64;
 const AHEAD_MIN = 8;
 const AHEAD_MAX = 32;
 const AHEAD_PARALLEL = 2;
+const AHEAD_REQUEST = 8;
+const SLOW_MS = 50;
+const SYNC_TARGET_MS = 250;
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 // Emscripten (WASI) errno values
 const EACCES = 2;
@@ -118,9 +122,12 @@ class EJS_StreamFile {
         this.nextPos = -1;
         this.ahead = AHEAD_MIN;
         this.inflight = new Set();
+        this.prefetches = new Set();
         this.aheadRunning = 0;
         this.error = null;
-        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, aheadRequests: 0, aheadBytes: 0 };
+        this.bytesPerMs = 0;
+        // syncMs = time the core was blocked on cache misses; syncSlow = misses that blocked >= SLOW_MS
+        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0 };
     }
 
     key(i) {
@@ -145,7 +152,11 @@ class EJS_StreamFile {
             const i = Math.floor(p / this.blockSize);
             const off = p - i * this.blockSize;
             const want = Math.floor((pos + n - 1) / this.blockSize) - i + 1;
-            const b = this.cache.get(this.key(i)) || this.fetchSync(i, Math.min(SYNC_MAX, Math.max(want, sequential ? SYNC_RUN : 1)));
+            let b = this.cache.get(this.key(i));
+            if (!b) {
+                this.cancelAhead(i);
+                b = this.fetchSync(i, Math.min(SYNC_MAX, Math.max(want, sequential ? this.syncRun() : 1)));
+            }
             const take = Math.min(b.length - off, n - done);
             out.set(b.subarray(off, off + take), done);
             done += take;
@@ -157,6 +168,12 @@ class EJS_StreamFile {
             this.ahead = AHEAD_MIN;
         }
         return n;
+    }
+
+    // Blocks a sequential miss fetches: about SYNC_TARGET_MS of transfer at the measured speed, 1 to SYNC_RUN
+    syncRun() {
+        if (!this.bytesPerMs) return SYNC_RUN;
+        return Math.max(1, Math.min(SYNC_RUN, Math.floor((this.bytesPerMs * SYNC_TARGET_MS) / this.blockSize)));
     }
 
     syncHeaders(range) {
@@ -180,10 +197,40 @@ class EJS_StreamFile {
         let end = i + 1;
         const fit = Math.max(1, Math.floor(this.cache.limit / this.blockSize / 2));
         const limit = Math.min(this.blocks, i + Math.min(run, fit));
-        while (end < limit && !this.cache.has(this.key(end))) end++;
+        while (end < limit && !this.cache.has(this.key(end)) && !this.inflight.has(end)) end++;
         const start = i * this.blockSize;
         const last = Math.min(this.size, end * this.blockSize) - 1;
         const range = "bytes=" + start + "-" + last;
+        let res = null;
+        const t0 = now();
+        try {
+            res = this.syncFetch(range);
+        } finally {
+            const ms = now() - t0;
+            this.stats.syncMs += ms;
+            if (ms > this.stats.syncMaxMs) this.stats.syncMaxMs = ms;
+            if (ms >= SLOW_MS) this.stats.syncSlow++;
+        }
+        const cr = parseContentRange(res.header("Content-Range"));
+        if (!cr || cr.start !== start || cr.end !== last || (cr.total !== null && cr.total !== this.size) || res.bytes.length !== last - start + 1) {
+            this.fail(CHANGED, "changed");
+        }
+        this.stats.syncBytes += res.bytes.length;
+        const rate = res.bytes.length / Math.max(1, now() - t0);
+        this.bytesPerMs = this.bytesPerMs ? this.bytesPerMs * 0.5 + rate * 0.5 : rate;
+        if (this.debug) console.log("[EJS STREAM] sync " + this.file.path + " " + range + " " + Math.round(now() - t0) + "ms, read-ahead in flight " + this.inflight.size);
+        let first = null;
+        for (let b = i; b < end; b++) {
+            const o = (b - i) * this.blockSize;
+            const block = res.bytes.slice(o, o + this.blockLength(b));
+            this.cache.put(this.key(b), block);
+            if (b === i) first = block;
+        }
+        return first;
+    }
+
+    // One blocking Range request with retries; returns the 206 response or throws a sticky error
+    syncFetch(range) {
         let res = null;
         for (let attempt = 0; attempt <= SYNC_RETRIES; attempt++) {
             res = this.syncGet(this.url(), this.syncHeaders(range), this.stream.authType === "cookie");
@@ -199,20 +246,7 @@ class EJS_StreamFile {
         if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) this.fail(NETWORK, "network");
         if (res.status === 200) this.fail(CHANGED, "changed");
         if (res.status !== 206) this.fail("The game server answered " + res.status + " for " + this.file.path, "http");
-        const cr = parseContentRange(res.header("Content-Range"));
-        if (!cr || cr.start !== start || cr.end !== last || (cr.total !== null && cr.total !== this.size) || res.bytes.length !== last - start + 1) {
-            this.fail(CHANGED, "changed");
-        }
-        this.stats.syncBytes += res.bytes.length;
-        if (this.debug) console.log("[EJS STREAM] sync " + this.file.path + " " + range);
-        let first = null;
-        for (let b = i; b < end; b++) {
-            const o = (b - i) * this.blockSize;
-            const block = res.bytes.slice(o, o + this.blockLength(b));
-            this.cache.put(this.key(b), block);
-            if (b === i) first = block;
-        }
-        return first;
+        return res;
     }
 
     // Async prefetch of the next `ahead` blocks from `from`, in contiguous runs; failures are left to fetchSync
@@ -223,6 +257,11 @@ class EJS_StreamFile {
         for (let i = from; i <= last; i++) {
             const busy = i === last || this.cache.has(this.key(i)) || this.inflight.has(i);
             if (!busy && runStart < 0) runStart = i;
+            if (!busy && runStart >= 0 && i - runStart === AHEAD_REQUEST) {
+                if (this.aheadRunning >= AHEAD_PARALLEL) return;
+                this.prefetch(runStart, i);
+                runStart = i;
+            }
             if (busy && runStart >= 0) {
                 if (this.aheadRunning >= AHEAD_PARALLEL) return;
                 this.prefetch(runStart, i);
@@ -231,32 +270,55 @@ class EJS_StreamFile {
         }
     }
 
+    // Before a blocking miss on block i: drop read-ahead that would duplicate it or that's for another position,
+    // so the sync request gets the bandwidth. Read-ahead just past i is kept.
+    cancelAhead(i) {
+        for (const p of this.prefetches) {
+            if (p.a > i && p.a <= i + AHEAD_MAX) continue;
+            p.ctrl.abort();
+            for (let b = p.next; b < p.b; b++) this.inflight.delete(b);
+            this.prefetches.delete(p);
+            this.aheadRunning--;
+            this.stats.aheadCancelled++;
+        }
+    }
+
+    // Async fetch of blocks [a, b); each block goes into the cache as soon as its bytes have arrived
     async prefetch(a, b) {
         for (let i = a; i < b; i++) this.inflight.add(i);
+        const p = { a, b, next: a, ctrl: new AbortController() };
+        this.prefetches.add(p);
         this.aheadRunning++;
         const start = a * this.blockSize;
         const last = Math.min(this.size, b * this.blockSize) - 1;
         try {
-            const res = await this.stream.request(this.file, "bytes=" + start + "-" + last, this.validator);
+            const res = await this.stream.request(this.file, "bytes=" + start + "-" + last, this.validator, p.ctrl.signal);
             const cr = parseContentRange(res.headers.get("Content-Range"));
             if (res.status !== 206 || !cr || cr.start !== start || cr.end !== last) {
                 res.body?.cancel();
                 return;
             }
             const buf = new Uint8Array(last - start + 1);
-            await this.stream.readInto(res, buf, 0, buf.length, null);
+            let got = 0;
             this.stats.aheadRequests++;
-            this.stats.aheadBytes += buf.length;
-            for (let i = a; i < b; i++) {
-                if (this.cache.has(this.key(i))) continue;
-                const o = (i - a) * this.blockSize;
-                this.cache.put(this.key(i), buf.slice(o, o + this.blockLength(i)));
-            }
+            await this.stream.readInto(res, buf, 0, buf.length, (n) => {
+                got += n;
+                this.stats.aheadBytes += n;
+                while (p.next < b && got >= Math.min(buf.length, (p.next - a + 1) * this.blockSize)) {
+                    const i = p.next++;
+                    this.inflight.delete(i);
+                    if (this.cache.has(this.key(i))) continue;
+                    const o = (i - a) * this.blockSize;
+                    this.cache.put(this.key(i), buf.slice(o, o + this.blockLength(i)));
+                }
+            });
         } catch (e) {
-            if (this.debug) console.warn("[EJS STREAM] read-ahead failed for " + this.file.path, e);
+            if (this.debug && !p.ctrl.signal.aborted) console.warn("[EJS STREAM] read-ahead failed for " + this.file.path, e);
         } finally {
-            for (let i = a; i < b; i++) this.inflight.delete(i);
-            this.aheadRunning--;
+            if (this.prefetches.delete(p)) {
+                for (let i = p.next; i < b; i++) this.inflight.delete(i);
+                this.aheadRunning--;
+            }
         }
     }
 }

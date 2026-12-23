@@ -215,9 +215,9 @@ class EJS_Stream {
 
     /**
      * One GET with auth, no-store, retries on network errors / 5xx and one auth refresh on 401/403.
-     * Returns the Response; the caller reads the body.
+     * Returns the Response; the caller reads the body. An aborted `signal` throws its AbortError without retrying.
      */
-    async request(file, range, ifRange) {
+    async request(file, range, ifRange, signal) {
         let refreshed = false;
         let lastError = null;
         for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
@@ -230,9 +230,11 @@ class EJS_Stream {
                 res = await fetch(url, {
                     headers: await this.requestHeaders(extra),
                     credentials: this.authType === "cookie" ? "include" : "same-origin",
-                    cache: "no-store"
+                    cache: "no-store",
+                    signal
                 });
             } catch (e) {
+                if (signal && signal.aborted) throw e;
                 lastError = new EJS_StreamError(MESSAGES.cors, "cors");
                 if (attempt < RETRY_DELAYS.length) { await sleep(RETRY_DELAYS[attempt]); continue; }
                 throw lastError;
