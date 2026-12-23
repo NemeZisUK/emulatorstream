@@ -1,0 +1,497 @@
+#!/usr/bin/env node
+// EmulatorStream.js manifest tool: generate and validate streaming manifests (docs/streaming-protocol.md).
+// Game files are only read, never written.
+//
+// node tools/emulatorstream/manifest.mjs generate <file|dir> [file...] [options]
+//   --out FILE        write the manifest here (default: stdout)
+//   --base URL        set "base" (default: none, the client uses the manifest's own directory)
+//   --boot PATH       boot file when it can't be guessed
+//   --system S --core C --title T --id ID   copied into the manifest
+//   --no-hash         skip sha1/crc32 (fast on big discs)
+//   --no-zip-index    don't add zip indexes
+//   --no-siblings     a single "(Disc N)" file doesn't pull in its other discs
+//
+// node tools/emulatorstream/manifest.mjs validate <manifest.json> [options]
+//   --dir DIR         check every file exists in DIR with the listed size
+//   --hash            with --dir: recompute sha1/crc32 and compare
+//   --probe [URL]     probe each file over HTTP (Range, ETag/If-Range); URL defaults to the manifest's base
+//   --origin ORIGIN   with --probe: send Origin and check the CORS headers
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const PROTOCOL_VERSION = 1;
+export const BLOCK_SIZES = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304];
+const ROLES = ["rom", "bios", "parent", "patch", "support"];
+const AUTH_TYPES = ["none", "cookie", "bearer", "signed"];
+const KNOWN_TOP = new Set(["emulatorstream", "id", "title", "system", "core", "base", "boot", "files", "discs",
+    "generated", "auth", "expires", "blockSize"]);
+const KNOWN_FILE = new Set(["path", "url", "size", "role", "sha1", "crc32", "md5", "etag", "stream", "zip"]);
+const DISC_EXT = new Set([".chd", ".cue", ".iso", ".pbp", ".cso", ".ccd", ".gdi", ".mds", ".img", ".adf", ".ipf",
+    ".dsk", ".d64", ".g64", ".fdi", ".d88", ".hdm", ".xdf", ".st", ".msa", ".stx", ".zip", ".7z"]);
+const BOOT_ORDER = [".m3u", ".cue", ".gdi", ".ccd", ".chd", ".pbp", ".cso", ".iso"];
+
+export function isValidPath(p) {
+    return typeof p === "string" && p.length > 0 && !p.startsWith("/") && !p.includes("\\")
+        && !p.split("/").includes("..");
+}
+
+const toPosix = (p) => p.split(path.sep).join("/");
+const discNumber = (name) => { const m = /\((?:Disc|Disk|CD)\s*(\d+)/i.exec(name); return m ? Number(m[1]) : null; };
+// Set title = everything before the disc tag, so "(Disc 1) (Allies)" and "(Disc 2) (Soviet)" share one title
+const discTitle = (name) => {
+    const base = path.basename(name, path.extname(name));
+    const m = /\s*\((?:Disc|Disk|CD)\s*\d+/i.exec(base);
+    return (m ? base.slice(0, m.index) : base).trim();
+};
+// "X (Disc 2) (Soviet).chd" → "Disc 2 (Soviet)"
+const discName = (p, i) => {
+    const base = path.basename(p, path.extname(p));
+    const m = /\((?:Disc|Disk|CD)\s*(\d+)[^)]*\)(.*)$/i.exec(base);
+    return m ? `Disc ${Number(m[1])}${m[2] ? " " + m[2].trim() : ""}` : `Disc ${i + 1}`;
+};
+const naturalSort = (a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
+
+// ---------- hashing ----------
+
+export async function hashFile(file) {
+    const sha1 = crypto.createHash("sha1");
+    let crc = 0;
+    for await (const chunk of fs.createReadStream(file, { highWaterMark: 4 << 20 })) {
+        sha1.update(chunk);
+        crc = zlib.crc32(chunk, crc);
+    }
+    return { sha1: sha1.digest("hex"), crc32: (crc >>> 0).toString(16).padStart(8, "0") };
+}
+
+// ---------- zip index ----------
+
+function readAt(fd, pos, len) {
+    const buf = Buffer.alloc(len);
+    const n = fs.readSync(fd, buf, 0, len, pos);
+    return n === len ? buf : buf.subarray(0, n);
+}
+
+export function zipIndex(file) {
+    const fd = fs.openSync(file, "r");
+    try {
+        const size = fs.fstatSync(fd).size;
+        const tailLen = Math.min(size, 65557);
+        const tail = readAt(fd, size - tailLen, tailLen);
+        let eocd = -1;
+        for (let i = tail.length - 22; i >= 0; i--) if (tail.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+        if (eocd < 0) throw new Error("not a zip (no end-of-central-directory record)");
+        let count = tail.readUInt16LE(eocd + 10), cdSize = tail.readUInt32LE(eocd + 12), cdOffset = tail.readUInt32LE(eocd + 16);
+        if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+            const loc = eocd - 20;
+            if (loc < 0 || tail.readUInt32LE(loc) !== 0x07064b50) throw new Error("zip64 locator missing");
+            const z64 = readAt(fd, Number(tail.readBigUInt64LE(loc + 8)), 56);
+            if (z64.readUInt32LE(0) !== 0x06064b50) throw new Error("zip64 end record missing");
+            count = Number(z64.readBigUInt64LE(32)); cdSize = Number(z64.readBigUInt64LE(40)); cdOffset = Number(z64.readBigUInt64LE(48));
+        }
+        const cd = readAt(fd, cdOffset, cdSize);
+        const entries = [], warnings = [];
+        let p = 0;
+        for (let i = 0; i < count; i++) {
+            if (cd.readUInt32LE(p) !== 0x02014b50) throw new Error(`bad central directory entry ${i}`);
+            const flags = cd.readUInt16LE(p + 8), method = cd.readUInt16LE(p + 10), crc = cd.readUInt32LE(p + 16);
+            let csize = cd.readUInt32LE(p + 20), usize = cd.readUInt32LE(p + 24), local = cd.readUInt32LE(p + 42);
+            const nLen = cd.readUInt16LE(p + 28), xLen = cd.readUInt16LE(p + 30), cLen = cd.readUInt16LE(p + 32);
+            const nameBuf = cd.subarray(p + 46, p + 46 + nLen);
+            const name = flags & 0x800 ? nameBuf.toString("utf8") : nameBuf.toString("latin1");
+            const extra = cd.subarray(p + 46 + nLen, p + 46 + nLen + xLen);
+            for (let x = 0; x + 4 <= extra.length;) {
+                const id = extra.readUInt16LE(x), len = extra.readUInt16LE(x + 2);
+                if (id === 0x0001) {
+                    let q = x + 4;
+                    if (usize === 0xffffffff) { usize = Number(extra.readBigUInt64LE(q)); q += 8; }
+                    if (csize === 0xffffffff) { csize = Number(extra.readBigUInt64LE(q)); q += 8; }
+                    if (local === 0xffffffff) { local = Number(extra.readBigUInt64LE(q)); q += 8; }
+                }
+                x += 4 + len;
+            }
+            p += 46 + nLen + xLen + cLen;
+            if (name.endsWith("/")) continue;
+            if (flags & 1) warnings.push(`${name}: encrypted, can't be streamed`);
+            if (!(flags & 0x800) && /[^\x20-\x7e]/.test(name)) warnings.push(`${name}: non-ASCII name without the UTF-8 flag (read as Latin-1)`);
+            const lh = readAt(fd, local, 30);
+            if (lh.readUInt32LE(0) !== 0x04034b50) throw new Error(`${name}: local header missing at ${local}`);
+            const dataOffset = local + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28);
+            if (dataOffset + csize > size) throw new Error(`${name}: data runs past the end of the zip`);
+            entries.push({ name, method, dataOffset, csize, size: usize, crc32: (crc >>> 0).toString(16).padStart(8, "0") });
+        }
+        return { entries, warnings };
+    } finally { fs.closeSync(fd); }
+}
+
+// ---------- reference files (cue, m3u, gdi, ccd) ----------
+
+// Finds a referenced file; falls back to a case-insensitive match (servers on Linux are case-sensitive)
+function findRef(dir, ref, warnings, from) {
+    const name = path.basename(ref);
+    const sub = path.dirname(path.join(dir, ref));
+    if (fs.existsSync(sub)) {
+        // Compare against the real listing: Windows/macOS file systems ignore case, servers usually don't
+        const names = fs.readdirSync(sub);
+        if (names.includes(name)) return path.join(sub, name);
+        const hit = names.find((n) => n.toLowerCase() === name.toLowerCase());
+        if (hit) { warnings.push(`${from}: "${ref}" only matches "${hit}" ignoring case; fix the reference for case-sensitive servers`); return path.join(sub, hit); }
+    }
+    throw new Error(`${from}: referenced file not found: ${ref}`);
+}
+
+function refsOf(file, warnings) {
+    const ext = path.extname(file).toLowerCase(), dir = path.dirname(file), from = path.basename(file);
+    if (ext === ".ccd") {
+        const base = file.slice(0, -4);
+        return [".img", ".sub"].map((e) => base + e).filter((f) => fs.existsSync(f));
+    }
+    if (![".cue", ".m3u", ".gdi"].includes(ext)) return [];
+    const text = fs.readFileSync(file, "latin1");
+    const out = [];
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (ext === ".cue") {
+            const m = /^FILE\s+(?:"([^"]+)"|(\S+))/i.exec(line);
+            if (m) out.push(findRef(dir, m[1] ?? m[2], warnings, from));
+        } else if (ext === ".m3u") {
+            if (!line.startsWith("#")) out.push(findRef(dir, line.replace(/\|.*$/, ""), warnings, from));
+        } else {
+            const m = /^\d+\s+\d+\s+\d+\s+\d+\s+(?:"([^"]+)"|(\S+))/.exec(line);
+            if (m) out.push(findRef(dir, m[1] ?? m[2], warnings, from));
+        }
+    }
+    return out;
+}
+
+// ---------- generate ----------
+
+function listDir(dir) {
+    const out = [];
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) out.push(...listDir(full)); else if (e.isFile()) out.push(full);
+    }
+    return out;
+}
+
+function siblingsOf(file) {
+    const dir = path.dirname(file), title = discTitle(file), ext = path.extname(file).toLowerCase();
+    return fs.readdirSync(dir).filter((n) => path.extname(n).toLowerCase() === ext && discNumber(n) !== null && discTitle(n) === title)
+        .map((n) => path.join(dir, n));
+}
+
+function chooseBoot(files, root) {
+    const top = files.filter((f) => path.dirname(f) === root);
+    for (const ext of BOOT_ORDER) {
+        const hits = top.filter((f) => path.extname(f).toLowerCase() === ext);
+        if (hits.length === 1) return { boot: hits[0] };
+        if (hits.length > 1 && hits.every((f) => discNumber(path.basename(f)) !== null)) return { discs: hits.sort(naturalSort) };
+        if (hits.length > 1) return null;
+    }
+    if (files.length === 1) return { boot: files[0] };
+    const discy = top.filter((f) => DISC_EXT.has(path.extname(f).toLowerCase()) && discNumber(path.basename(f)) !== null);
+    if (discy.length > 1) return { discs: discy.sort(naturalSort) };
+    return null;
+}
+
+export async function generate(inputs, o = {}) {
+    if (!inputs.length) throw new Error("no input files");
+    const warnings = [];
+    let root, picked = [], bootFile = null, discFiles = null;
+    const abs = inputs.map((i) => path.resolve(i));
+    if (abs.length === 1 && fs.statSync(abs[0]).isDirectory()) {
+        root = abs[0];
+        const all = listDir(root).sort(naturalSort);
+        if (o.boot) bootFile = path.resolve(root, o.boot);
+        else {
+            const c = chooseBoot(all, root);
+            if (!c) throw new Error("can't tell which file boots; pass --boot");
+            bootFile = c.boot ?? null; discFiles = c.discs ?? null;
+        }
+        picked = all;
+    } else {
+        for (const f of abs) if (!fs.statSync(f).isFile()) throw new Error(`not a file: ${f}`);
+        root = path.dirname(abs[0]);
+        let list = abs;
+        if (abs.length === 1 && !o.noSiblings && discNumber(path.basename(abs[0])) !== null && path.extname(abs[0]).toLowerCase() !== ".m3u") {
+            list = siblingsOf(abs[0]).sort(naturalSort);
+            if (list.length > 1) warnings.push(`disc set: added ${list.length - 1} sibling disc(s) (--no-siblings to stop)`);
+        }
+        if (o.boot) bootFile = path.resolve(root, o.boot);
+        else if (list.length === 1) bootFile = list[0];
+        else {
+            const c = chooseBoot(list, root);
+            if (!c) throw new Error("can't tell which file boots; pass --boot");
+            bootFile = c.boot ?? null; discFiles = c.discs ?? null;
+        }
+        picked = list;
+    }
+
+    // Pull in everything the boot/disc files reference
+    const set = new Map();
+    const add = (f) => {
+        const rel = toPosix(path.relative(root, f));
+        if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`file outside the game folder: ${f}`);
+        if (set.has(rel)) return;
+        set.set(rel, f);
+        for (const r of refsOf(f, warnings)) add(r);
+    };
+    for (const f of picked) add(f);
+
+    const m = { emulatorstream: PROTOCOL_VERSION };
+    if (o.id) m.id = o.id;
+    if (o.title) m.title = o.title;
+    if (o.system) m.system = o.system;
+    if (o.core) m.core = o.core;
+    if (o.base) m.base = o.base.endsWith("/") ? o.base : o.base + "/";
+
+    let discs = null;
+    if (discFiles) {
+        const name = discTitle(discFiles[0]) + ".m3u";
+        if (set.has(name)) throw new Error(`generated ${name} would clash with a real file`);
+        m.boot = name;
+        const rels = discFiles.map((f) => toPosix(path.relative(root, f)));
+        m.generated = { [name]: rels.join("\n") + "\n" };
+        discs = rels;
+    } else if (bootFile) {
+        m.boot = toPosix(path.relative(root, bootFile));
+        if (!set.has(m.boot)) throw new Error(`boot file not in the game: ${m.boot}`);
+        if (path.extname(bootFile).toLowerCase() === ".m3u") discs = refsOf(bootFile, []).map((f) => toPosix(path.relative(root, f)));
+    }
+    if (discs) m.discs = discs.map((p, i) => ({ name: discName(p, i), path: p }));
+
+    const order = [...set.keys()].sort((a, b) => (a === m.boot ? -1 : b === m.boot ? 1 : naturalSort(a, b)));
+    m.files = [];
+    for (const rel of order) {
+        const f = set.get(rel);
+        const entry = { path: rel, size: fs.statSync(f).size };
+        if (!o.noHash) Object.assign(entry, await hashFile(f));
+        if (!o.noZipIndex && path.extname(f).toLowerCase() === ".zip") {
+            try {
+                const z = zipIndex(f);
+                entry.zip = { entries: z.entries };
+                warnings.push(...z.warnings.map((w) => `${rel}: ${w}`));
+            } catch (e) { warnings.push(`${rel}: no zip index (${e.message})`); }
+        }
+        m.files.push(entry);
+    }
+    if (m.files.length === 1 && !m.generated) delete m.boot;
+    return { manifest: m, warnings };
+}
+
+// ---------- validate ----------
+
+export function validate(m) {
+    const errors = [], warnings = [];
+    const err = (s) => errors.push(s), warn = (s) => warnings.push(s);
+    if (!m || typeof m !== "object" || Array.isArray(m)) return { errors: ["manifest is not a JSON object"], warnings };
+    if (m.emulatorstream !== PROTOCOL_VERSION) err(`emulatorstream must be ${PROTOCOL_VERSION} (got ${JSON.stringify(m.emulatorstream)})`);
+    for (const k of Object.keys(m)) if (!KNOWN_TOP.has(k)) warn(`unknown field "${k}" (ignored by the client)`);
+    for (const k of ["id", "title", "system", "core", "base"]) if (k in m && typeof m[k] !== "string") err(`${k} must be a string`);
+    if ("id" in m && m.id === "") err("id must not be empty");
+    if ("blockSize" in m && !BLOCK_SIZES.includes(m.blockSize)) err(`blockSize must be one of ${BLOCK_SIZES.join(", ")}`);
+    if ("expires" in m && (typeof m.expires !== "string" || Number.isNaN(Date.parse(m.expires)))) err("expires must be an ISO 8601 date-time");
+    if ("auth" in m) {
+        if (!m.auth || typeof m.auth !== "object") err("auth must be an object");
+        else {
+            if (!AUTH_TYPES.includes(m.auth.type)) err(`auth.type must be one of ${AUTH_TYPES.join(", ")}`);
+            if ("refresh" in m.auth && typeof m.auth.refresh !== "string") err("auth.refresh must be a string");
+            if (m.auth.type === "signed" && !m.expires) warn("signed URLs without expires: the client can't refresh ahead of time");
+        }
+    }
+    // Tokens belong in EJS_streamAuth, never in the manifest
+    const scan = (v, where) => {
+        if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) {
+            if (/^(token|access_?token|password|secret|authorization)$/i.test(k)) err(`${where}${k}: secrets must not be in the manifest (pass bearer tokens in EJS_streamAuth)`);
+            scan(x, `${where}${k}.`);
+        }
+    };
+    scan(m, "");
+
+    const paths = new Set();
+    if (!Array.isArray(m.files) || m.files.length === 0) err("files must be a non-empty array");
+    else m.files.forEach((f, i) => {
+        const at = `files[${i}]`;
+        if (!f || typeof f !== "object") { err(`${at} must be an object`); return; }
+        if (!isValidPath(f.path)) err(`${at}.path invalid (${JSON.stringify(f.path)}): relative, "/" separators, no ".."`);
+        else if (paths.has(f.path)) err(`${at}.path duplicated: ${f.path}`);
+        else paths.add(f.path);
+        for (const k of Object.keys(f)) if (!KNOWN_FILE.has(k)) warn(`${at}: unknown field "${k}"`);
+        if (!Number.isSafeInteger(f.size) || f.size < 0) err(`${at}.size must be a whole number >= 0`);
+        if ("url" in f && typeof f.url !== "string") err(`${at}.url must be a string`);
+        if ("role" in f && !ROLES.includes(f.role)) err(`${at}.role must be one of ${ROLES.join(", ")}`);
+        for (const [k, n] of [["sha1", 40], ["md5", 32], ["crc32", 8]])
+            if (k in f && !(typeof f[k] === "string" && f[k].length === n && /^[0-9a-f]+$/.test(f[k]))) err(`${at}.${k} must be ${n} lower-case hex digits`);
+        if ("etag" in f && typeof f.etag !== "string") err(`${at}.etag must be a string`);
+        if ("stream" in f && typeof f.stream !== "boolean") err(`${at}.stream must be true or false`);
+        if ("zip" in f) {
+            const ents = f.zip?.entries;
+            if (!Array.isArray(ents)) { err(`${at}.zip.entries must be an array`); return; }
+            const names = new Set();
+            ents.forEach((e, j) => {
+                const z = `${at}.zip.entries[${j}]`;
+                if (typeof e?.name !== "string" || !e.name) err(`${z}.name must be a string`);
+                else if (names.has(e.name)) warn(`${z}: duplicate name ${e.name}`); else names.add(e.name);
+                for (const k of ["method", "dataOffset", "csize", "size"]) if (!Number.isSafeInteger(e?.[k]) || e[k] < 0) err(`${z}.${k} must be a whole number >= 0`);
+                if (Number.isSafeInteger(f.size) && e?.dataOffset + e?.csize > f.size) err(`${z}: data runs past the end of the zip`);
+                if (e?.method === 0 && e.csize !== e.size) err(`${z}: stored entry with csize != size`);
+                if ("crc32" in (e ?? {}) && !/^[0-9a-f]{8}$/.test(e.crc32)) err(`${z}.crc32 must be 8 lower-case hex digits`);
+            });
+        }
+    });
+
+    const gen = new Set();
+    if ("generated" in m) {
+        if (!m.generated || typeof m.generated !== "object" || Array.isArray(m.generated)) err("generated must be an object");
+        else for (const [k, v] of Object.entries(m.generated)) {
+            if (!isValidPath(k)) err(`generated path invalid: ${JSON.stringify(k)}`);
+            else if (paths.has(k)) err(`generated "${k}" clashes with a file of the same path`);
+            if (typeof v !== "string" || v.length > 65536) err(`generated["${k}"] must be a string up to 64 KiB`);
+            gen.add(k);
+            if (typeof v === "string" && k.toLowerCase().endsWith(".m3u"))
+                for (const line of v.split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith("#")))
+                    if (!paths.has(line.replace(/\|.*$/, ""))) err(`generated "${k}" lists "${line}", which isn't in files`);
+        }
+    }
+    const known = (p) => paths.has(p) || gen.has(p);
+    if ("boot" in m) { if (!isValidPath(m.boot)) err("boot path invalid"); else if (!known(m.boot)) err(`boot "${m.boot}" isn't in files or generated`); }
+    else if ((Array.isArray(m.files) && m.files.length > 1) || gen.size) err("boot is required when there is more than one file");
+    if ("discs" in m) {
+        if (!Array.isArray(m.discs)) err("discs must be an array");
+        else m.discs.forEach((d, i) => {
+            if (!isValidPath(d?.path)) err(`discs[${i}].path invalid`);
+            else if (!known(d.path)) err(`discs[${i}].path "${d.path}" isn't in files`);
+            if ("name" in (d ?? {}) && typeof d.name !== "string") err(`discs[${i}].name must be a string`);
+        });
+    }
+    return { errors, warnings };
+}
+
+// ---------- checks against a folder / a server ----------
+
+export async function checkDir(m, dir, withHash) {
+    const errors = [];
+    for (const f of m.files) {
+        const full = path.join(dir, ...f.path.split("/"));
+        if (!fs.existsSync(full)) { errors.push(`missing: ${f.path}`); continue; }
+        const size = fs.statSync(full).size;
+        if (size !== f.size) errors.push(`${f.path}: size ${size}, manifest says ${f.size}`);
+        if (withHash && (f.sha1 || f.crc32)) {
+            const h = await hashFile(full);
+            if (f.sha1 && h.sha1 !== f.sha1) errors.push(`${f.path}: sha1 mismatch`);
+            if (f.crc32 && h.crc32 !== f.crc32) errors.push(`${f.path}: crc32 mismatch`);
+        }
+    }
+    return errors;
+}
+
+export const fileUrl = (m, f, base) => new URL(f.url ?? f.path.split("/").map(encodeURIComponent).join("/"), base ?? m.base).href;
+
+async function get(url, headers) {
+    const r = await fetch(url, { headers, cache: "no-store" });
+    const body = r.status === 206 ? Buffer.from(await r.arrayBuffer()) : null;
+    if (!body) await r.body?.cancel();
+    return { r, body };
+}
+
+export async function probe(m, base, origin) {
+    const results = [];
+    for (const f of m.files) {
+        const url = fileUrl(m, f, base);
+        const errors = [], notes = [];
+        const h = origin ? { Origin: origin } : {};
+        try {
+            const last = Math.min(f.size, 1) - 1;
+            const { r } = await get(url, { ...h, Range: `bytes=0-${Math.max(last, 0)}` });
+            if (f.size === 0) { notes.push(`empty file, got ${r.status}`); results.push({ path: f.path, errors, notes }); continue; }
+            if (r.status === 200) errors.push("server ignores Range (200): memory-only fallback");
+            else if (r.status !== 206) errors.push(`HTTP ${r.status}`);
+            else {
+                const cr = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get("content-range") ?? "");
+                if (!cr) errors.push(`bad Content-Range: ${r.headers.get("content-range")}`);
+                else if (Number(cr[3]) !== f.size) errors.push(`size on server ${cr[3]}, manifest says ${f.size}`);
+                if (r.headers.get("content-encoding")) errors.push(`Content-Encoding ${r.headers.get("content-encoding")} on a range reply`);
+                const etag = r.headers.get("etag"), lm = r.headers.get("last-modified");
+                if (f.etag && etag !== f.etag) errors.push(`ETag ${etag}, manifest says ${f.etag}`);
+                const validator = etag && !etag.startsWith("W/") ? etag : lm;
+                if (!validator) notes.push("no strong ETag or Last-Modified: the client can't detect a changed file");
+                else {
+                    const ok = await get(url, { ...h, Range: "bytes=0-0", "If-Range": validator });
+                    if (ok.r.status !== 206) errors.push(`If-Range with the current validator gave ${ok.r.status}, expected 206`);
+                    const bad = await get(url, { ...h, Range: "bytes=0-0", "If-Range": validator === etag ? '"emulatorstream-stale"' : "Thu, 01 Jan 1970 00:00:00 GMT" });
+                    if (bad.r.status !== 200) errors.push(`If-Range with a stale validator gave ${bad.r.status}, expected 200`);
+                    notes.push(`validator ${validator === etag ? "ETag" : "Last-Modified"} ok`);
+                }
+                const cc = r.headers.get("cache-control") ?? "";
+                if (!/no-store/i.test(cc) && f.role !== "support") notes.push(`Cache-Control "${cc}" (no-store recommended; the client fetches no-store anyway)`);
+                if (origin) {
+                    const acao = r.headers.get("access-control-allow-origin");
+                    if (acao !== "*" && acao !== origin) errors.push(`CORS: Access-Control-Allow-Origin is ${acao ?? "missing"}`);
+                    const exp = (r.headers.get("access-control-expose-headers") ?? "").toLowerCase();
+                    for (const need of ["content-range", "etag"]) if (exp !== "*" && !exp.includes(need)) errors.push(`CORS: ${need} not in Access-Control-Expose-Headers`);
+                }
+            }
+        } catch (e) { errors.push(`request failed: ${e.cause?.code ?? e.message}`); }
+        results.push({ path: f.path, url, errors, notes });
+    }
+    return results;
+}
+
+// ---------- CLI ----------
+
+async function main(argv) {
+    const [cmd, ...rest] = argv;
+    const pos = [], o = {};
+    const valued = new Set(["--out", "--base", "--boot", "--system", "--core", "--title", "--id", "--dir", "--origin"]);
+    for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (valued.has(a)) o[a.slice(2)] = rest[++i];
+        else if (a === "--probe") o.probe = rest[i + 1] && !rest[i + 1].startsWith("--") ? rest[++i] : true;
+        else if (a.startsWith("--")) o[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = true;
+        else pos.push(a);
+    }
+    if (cmd === "generate") {
+        const { manifest, warnings } = await generate(pos, o);
+        for (const w of warnings) console.error(`warning: ${w}`);
+        const { errors } = validate(manifest);
+        if (errors.length) throw new Error(`generated manifest failed validation:\n  ${errors.join("\n  ")}`);
+        const json = JSON.stringify(manifest, null, 2) + "\n";
+        if (o.out) { fs.writeFileSync(o.out, json); console.error(`wrote ${o.out} (${manifest.files.length} files)`); } else process.stdout.write(json);
+        return 0;
+    }
+    if (cmd === "validate") {
+        if (pos.length !== 1) throw new Error("validate needs one manifest file");
+        const m = JSON.parse(fs.readFileSync(pos[0], "utf8"));
+        const { errors, warnings } = validate(m);
+        for (const w of warnings) console.log(`warning: ${w}`);
+        for (const e of errors) console.log(`error: ${e}`);
+        let bad = errors.length;
+        if (!bad && o.dir) {
+            const d = await checkDir(m, o.dir, o.hash);
+            for (const e of d) console.log(`error: ${e}`);
+            bad += d.length;
+            if (!d.length) console.log(`dir: all ${m.files.length} files present${o.hash ? ", hashes match" : ", sizes match"}`);
+        }
+        if (!bad && o.probe) {
+            const base = o.probe === true ? (m.base ?? pathToFileURL(path.resolve(pos[0])).href) : o.probe;
+            if (!/^https?:/.test(base)) throw new Error("--probe needs an http(s) base URL (pass one, or set base in the manifest)");
+            for (const r of await probe(m, base, o.origin)) {
+                console.log(`${r.errors.length ? "FAIL" : "ok  "} ${r.path}${r.notes.length ? "  (" + r.notes.join("; ") + ")" : ""}`);
+                for (const e of r.errors) console.log(`       error: ${e}`);
+                bad += r.errors.length;
+            }
+        }
+        console.log(bad ? `${bad} problem(s)` : "valid");
+        return bad ? 1 : 0;
+    }
+    console.error("usage: manifest.mjs generate <file|dir> [file...] [options] | validate <manifest.json> [options]  (see the header of this file)");
+    return 2;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(`error: ${e.message}`); process.exit(1); });
+}

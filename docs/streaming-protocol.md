@@ -265,5 +265,24 @@ handle_path /games/* {
    "MaxAgeSeconds": 86400 }]
 ```
 
-**Dev server**: `node tools/emulatorstream/dev-server.mjs --games DIR` does Range, CORS and `no-store`
-(`ETag` / `If-Range` still to add).
+**Dev server**: `node tools/emulatorstream/dev-server.mjs --games DIR` does Range, strong `ETag` + `If-Range`,
+CORS (incl. the preflight above) and `no-store`. `--no-range` makes it ignore Range on game files, to test the
+memory-only fallback.
+
+## Appendix B: manifest tool
+
+`tools/emulatorstream/manifest.mjs` (Node 22.2+, no dependencies) only reads game files.
+
+```
+node tools/emulatorstream/manifest.mjs generate <file|dir> [file...] [--out F] [--base URL] [--system S] [--no-hash]
+node tools/emulatorstream/manifest.mjs validate manifest.json [--dir DIR [--hash]] [--probe [URL]] [--origin O]
+```
+
+- `generate` follows cue / m3u / gdi / ccd references (warns when a reference only matches ignoring case), adds
+  sha1 + crc32, writes a zip index for zips (offsets from the local headers, zip64 supported) and turns a single
+  `(Disc N)` file into the whole set with a `generated` m3u and `discs[]` (`--no-siblings` to stop).
+- `validate` checks the schema rules plus cross-references (boot/discs/m3u lines exist, no secrets, zip entries inside
+  the file). `--dir` compares sizes (and hashes with `--hash`) with a local folder. `--probe` checks a server: `206`
+  + size, no `Content-Encoding`, `If-Range` with the current validator gives `206` and a stale one gives `200`, CORS
+  headers with `--origin`.
+- Tests: `node tools/emulatorstream/test-manifest.mjs`.

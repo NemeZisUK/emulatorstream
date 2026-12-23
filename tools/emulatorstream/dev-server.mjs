@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// EmulatorStream.js local test server: static files with HTTP Range, optional COOP/COEP, request log.
-// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--allow-cache]
+// EmulatorStream.js local test server: static files with HTTP Range, ETag/If-Range, optional COOP/COEP, request log.
+// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--allow-cache] [--no-range]
 //   --games DIR     serve DIR read-only under /games/ (e.g. a test-game folder; never written to)
 //   --bios DIR      serve DIR read-only under /bios/ (the tester's own BIOS files; never written to)
 //   --isolate       send COOP/COEP so SharedArrayBuffer works (threaded cores)
 //   --allow-cache   send no-cache instead of no-store under /games/ and /bios/ (no-store is the default)
+//   --no-range      ignore Range under /games/ and /bios/ (answers 200), to test the client's memory-only fallback
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +19,17 @@ const games = opt("--games", null) ? path.resolve(opt("--games")) : null;
 const bios = opt("--bios", null) ? path.resolve(opt("--bios")) : null;
 const isolate = flag("--isolate");
 const noStore = !flag("--allow-cache");
+const noRange = flag("--no-range");
+
+// Strong validator from size + mtime, so If-Range can use it
+const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+
+// RFC 9110 13.1.5: strong ETag compare, or exact HTTP-date match with Last-Modified
+function ifRangeMatches(value, etag, lastModified) {
+    const v = value.trim();
+    if (v.startsWith('"') || v.startsWith("W/")) return v === etag;
+    return v === lastModified;
+}
 
 const types = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -40,12 +52,14 @@ const server = http.createServer((req, res) => {
         : isGame ? resolveSafe(games, urlPath.slice("/games".length)) : resolveSafe(root, urlPath);
     const log = (status, bytes, range) => console.log(`${new Date().toISOString()} ${req.method} ${urlPath} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
 
-    const headers = { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Last-Modified" };
+    const headers = { "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified" };
+    const rangeOn = !(noRange && isGame);
+    if (rangeOn) headers["Accept-Ranges"] = "bytes";
     if (isolate) { headers["Cross-Origin-Opener-Policy"] = "same-origin"; headers["Cross-Origin-Embedder-Policy"] = "require-corp"; headers["Cross-Origin-Resource-Policy"] = "cross-origin"; }
     // Game data is never stored; code and cores are revalidated on every load so a rebuilt core is picked up
     headers["Cache-Control"] = isGame && noStore ? "no-store" : "no-cache";
-    if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range", "Access-Control-Allow-Methods": "GET, HEAD" }).end(); log(204, 0); return; }
+    if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range, If-Range, Authorization", "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Max-Age": "86400" }).end(); log(204, 0); return; }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); log(405, 0); return; }
 
     let target = file;
@@ -54,8 +68,11 @@ const server = http.createServer((req, res) => {
     const st = fs.statSync(target);
     headers["Content-Type"] = types[path.extname(target).toLowerCase()] || "application/octet-stream";
     headers["Last-Modified"] = st.mtime.toUTCString();
+    headers["ETag"] = etagOf(st);
 
-    const range = req.headers.range;
+    let range = rangeOn ? req.headers.range : undefined;
+    // If-Range that doesn't match means the file changed: ignore Range and send the whole current file
+    if (range && req.headers["if-range"] && !ifRangeMatches(req.headers["if-range"], headers["ETag"], headers["Last-Modified"])) range = undefined;
     let start = 0, end = st.size - 1, status = 200;
     if (range) {
         const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
