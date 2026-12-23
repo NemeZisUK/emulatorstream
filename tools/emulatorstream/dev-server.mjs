@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // EmulatorStream.js local test server: static files with HTTP Range, ETag/If-Range, optional COOP/COEP, request log.
-// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--allow-cache] [--no-range]
+// Usage: node tools/emulatorstream/dev-server.mjs [--port 8080] [--root .] [--games DIR] [--bios DIR] [--isolate] [--allow-cache] [--no-range] [--token T] [--no-expose]
 //   --games DIR     serve DIR read-only under /games/ (e.g. a test-game folder; never written to)
 //   --bios DIR      serve DIR read-only under /bios/ (the tester's own BIOS files; never written to)
 //   --isolate       send COOP/COEP so SharedArrayBuffer works (threaded cores)
 //   --allow-cache   send no-cache instead of no-store under /games/ and /bios/ (no-store is the default)
 //   --no-range      ignore Range under /games/ and /bios/ (answers 200), to test the client's memory-only fallback
 //   --token T       require "Authorization: Bearer T" under /games/ and /bios/ (401 otherwise), to test bearer auth
+//   --no-expose     leave out Access-Control-Expose-Headers, so cross-origin pages can't read Content-Range/ETag
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,6 +23,7 @@ const isolate = flag("--isolate");
 const noStore = !flag("--allow-cache");
 const noRange = flag("--no-range");
 const token = opt("--token", null);
+const noExpose = flag("--no-expose");
 
 // Strong validator from size + mtime, so If-Range can use it
 const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
@@ -54,8 +56,8 @@ const server = http.createServer((req, res) => {
         : isGame ? resolveSafe(games, urlPath.slice("/games".length)) : resolveSafe(root, urlPath);
     const log = (status, bytes, range) => console.log(`${new Date().toISOString()} ${req.method} ${urlPath} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
 
-    const headers = { "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified" };
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    if (!noExpose) headers["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified";
     const rangeOn = !(noRange && isGame);
     if (rangeOn) headers["Accept-Ranges"] = "bytes";
     if (isolate) { headers["Cross-Origin-Opener-Policy"] = "same-origin"; headers["Cross-Origin-Embedder-Policy"] = "require-corp"; headers["Cross-Origin-Resource-Policy"] = "cross-origin"; }

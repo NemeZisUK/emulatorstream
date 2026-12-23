@@ -179,6 +179,10 @@ async function withServer(extra, fn) {
         const res = await probe(m, url + "cue/");
         ok(res.every((r) => r.errors.some((e) => e.includes("ignores Range"))), "--no-range: probe sees 200 fallback");
     });
+    await withServer(["--no-expose"], async (url) => {
+        const res = await probe(m, url + "cue/", "http://play.example");
+        ok(res.every((r) => r.errors.some((e) => e.includes("content-range not in Access-Control-Expose-Headers"))), "--no-expose: probe flags hidden Content-Range", JSON.stringify(res.map((r) => r.errors)));
+    });
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
