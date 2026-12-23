@@ -7,6 +7,7 @@ import { cyrb53 } from "./utils.js";
 import { EJS_SETUP } from "./setup.js";
 import { Netplay } from "./netplay.js";
 import { EJS_Frontend } from "./frontend.js";
+import { EJS_Stream } from "./stream.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -236,6 +237,8 @@ class EmulatorJS {
         }
         this.netplayEnabled = true;
         this.config = config;
+        // Placeholder until the manifest names the boot file
+        if (this.config.gameManifest && !this.config.gameUrl) this.config.gameUrl = "game";
 
         this.setup = new EJS_SETUP(this);
         this.setup.checkDeprecatedSettings();
@@ -486,7 +489,36 @@ class EmulatorJS {
         this.frontend.failedToStart();
         this.failedToStart = true;
     }
+    /**
+     * Manifest mode: load EJS_gameManifest before the core, since it can pick the system/core
+     */
+    async openStreamManifest() {
+        this.frontend.setLoadingText("Download Game List");
+        try {
+            this.stream = await EJS_Stream.open(this.config.gameManifest, this.config.streamAuth, this.debug);
+        } catch (e) {
+            console.error("[EJS STREAM]", e);
+            this.startGameError(e.name === "EJS_StreamError" ? e.message : "Network Error");
+            return false;
+        }
+        const s = this.stream;
+        const cores = this.getCores();
+        // A specific core set by the host wins; otherwise manifest core, then manifest system
+        const hostCore = (typeof this.config.system === "string" && this.config.system && !cores[this.config.system]) ? this.config.system : null;
+        if (!hostCore) {
+            if (s.core) this.config.system = s.core;
+            else if (s.system) this.config.system = s.system;
+        }
+        if (typeof this.config.gameName !== "string" && s.title) this.config.gameName = s.title;
+        this.config.gameUrl = s.bootUrl();
+        if (this.debug) console.log("[EJS STREAM] Manifest loaded:", s.files.length, "files, boot", s.boot, "system", this.config.system);
+        return true;
+    }
     downloadGameCore() {
+        if (this.config.gameManifest && !this.stream) {
+            this.openStreamManifest().then((ok) => { if (ok) this.downloadGameCore(); });
+            return;
+        }
         this.frontend.setLoadingText("Download Game Core");
         if (!this.config.threads && this.requiresThreads(this.getCore())) {
             this.startGameError(["Error for site owner", "Check console"]);
@@ -998,10 +1030,86 @@ class EmulatorJS {
     /**
      * Download all necessary files and start the game
      */
+    writeStreamFile(path, data) {
+        const FS = this.gameManager.FS;
+        const parts = path.split("/");
+        let dir = "";
+        for (let i = 0; i < parts.length - 1; i++) {
+            dir += "/" + parts[i];
+            if (!FS.analyzePath(dir).exists) FS.mkdir(dir);
+        }
+        FS.writeFile("/" + path, data);
+    }
+    /**
+     * Manifest mode: fetch every listed file (whole, for now) straight into the emulator filesystem.
+     * Never touches IndexedDB. Returns { extracted } (file names when the boot file was an archive) or null on error.
+     */
+    async downloadStreamFiles() {
+        const s = this.stream;
+        const total = s.files.reduce((sum, f) => sum + f.size, 0) || 1;
+        let loaded = 0, shown = -1;
+        const onBytes = (n) => {
+            loaded += n;
+            const pct = Math.floor(loaded / total * 100);
+            if (pct !== shown) {
+                shown = pct;
+                this.frontend.setLoadingText("Download Game Data", " " + pct + "%");
+            }
+        };
+        const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(this.getCore()) || this.config.dontExtractRom === true;
+        let extracted = null;
+        try {
+            for (const f of s.files) {
+                const { bytes, rangeOk } = await s.loadWhole(f, onBytes);
+                if (this.debug) console.log("[EJS STREAM] Loaded " + f.path + " (" + f.size + " bytes, " + (rangeOk === false ? "no Range" : "Range") + ")");
+                const ext = f.path.split(".").pop().toLowerCase();
+                if (f.path === s.boot && ["zip", "7z", "rar"].includes(ext) && !dontExtract) {
+                    if (!this.compression) this.compression = new EJS_COMPRESSION(this);
+                    extracted = [];
+                    await this.compression.decompress(bytes, (m, appendMsg) => {
+                        this.frontend.setLoadingText(appendMsg ? "Decompress Game Data" : null, m);
+                    }, (name, data) => {
+                        if (name === "!!notCompressedData") name = f.path;
+                        if (name.endsWith("/")) return;
+                        this.writeStreamFile(name, data instanceof Uint8Array ? data : new Uint8Array(data));
+                        extracted.push(name);
+                    });
+                    continue;
+                }
+                const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
+                this.writeStreamFile(subdir ? subdir + "/" + f.path : f.path, bytes);
+            }
+            for (const [path, text] of Object.entries(s.generated)) {
+                this.writeStreamFile(path, text);
+            }
+        } catch (e) {
+            console.error("[EJS STREAM]", e);
+            this.startGameError(e.name === "EJS_StreamError" ? e.message : "Network Error");
+            return null;
+        }
+        return { extracted };
+    }
     downloadFiles() {
         (async () => {
             await this.initializeGameManager();
-            
+
+            if (this.stream) {
+                const result = await this.downloadStreamFiles();
+                if (!result) return;
+                await this.download(this.config.biosUrl, this.downloadType.bios);
+                await this.downloadStartState();
+                await this.download(this.config.gameParentUrl, this.downloadType.parent);
+                await this.download(this.config.gamePatchUrl, this.downloadType.patch);
+                this.determineCueSettings();
+                if (result.extracted) {
+                    this.selectRomFile(result.extracted, this.getCore());
+                } else {
+                    this.fileName = this.stream.boot;
+                }
+                this.startGame();
+                return;
+            }
+
             const romData = await this.download(this.config.gameUrl, this.downloadType.rom);
             await this.download(this.config.biosUrl, this.downloadType.bios);
             await this.downloadStartState();

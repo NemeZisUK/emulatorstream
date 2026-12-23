@@ -146,6 +146,8 @@ async function loadLanguage(config) {
 const config = {
     debug: debug,
     gameUrl: window.EJS_gameUrl,
+    gameManifest: window.EJS_gameManifest,
+    streamAuth: window.EJS_streamAuth,
     dataPath: scriptPath,
     system: window.EJS_core,
     biosUrl: window.EJS_biosUrl,

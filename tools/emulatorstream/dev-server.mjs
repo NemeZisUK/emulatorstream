@@ -6,6 +6,7 @@
 //   --isolate       send COOP/COEP so SharedArrayBuffer works (threaded cores)
 //   --allow-cache   send no-cache instead of no-store under /games/ and /bios/ (no-store is the default)
 //   --no-range      ignore Range under /games/ and /bios/ (answers 200), to test the client's memory-only fallback
+//   --token T       require "Authorization: Bearer T" under /games/ and /bios/ (401 otherwise), to test bearer auth
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,6 +21,7 @@ const bios = opt("--bios", null) ? path.resolve(opt("--bios")) : null;
 const isolate = flag("--isolate");
 const noStore = !flag("--allow-cache");
 const noRange = flag("--no-range");
+const token = opt("--token", null);
 
 // Strong validator from size + mtime, so If-Range can use it
 const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
@@ -61,6 +63,7 @@ const server = http.createServer((req, res) => {
     headers["Cache-Control"] = isGame && noStore ? "no-store" : "no-cache";
     if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range, If-Range, Authorization", "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Max-Age": "86400" }).end(); log(204, 0); return; }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); log(405, 0); return; }
+    if (token && isGame && req.headers.authorization !== "Bearer " + token) { res.writeHead(401, headers).end(); log(401, 0); return; }
 
     let target = file;
     if (target && fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, "index.html");

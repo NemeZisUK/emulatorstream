@@ -100,6 +100,14 @@ EJS_gameManifest = { emulatorstream: 1, files: [ ... ] };                  // ob
 ```
 `EJS_gameUrl` keeps working (plain mode). If both are set, the manifest wins.
 
+The manifest is loaded when the player presses start, before the core, so `system` / `core` can choose it. Which
+core runs: a specific core set by the host in `EJS_core` (e.g. `mednafen_psx_hw`) > manifest `core` > manifest
+`system` > `EJS_core` as a system name. `title` fills `EJS_gameName` when the host didn't set one.
+
+Client version 1 (step 4) loads every listed file whole into memory (probe block + one range for the rest, guarded
+by `If-Range`) and writes `generated` files next to them; a boot zip/7z is unpacked as in plain mode. Reading blocks
+on demand while the game runs comes with the streaming file layer (step 6). Code: `data/src/stream.js`.
+
 ### 2.2 Format
 JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schema.json).
 
@@ -267,7 +275,9 @@ handle_path /games/* {
 
 **Dev server**: `node tools/emulatorstream/dev-server.mjs --games DIR` does Range, strong `ETag` + `If-Range`,
 CORS (incl. the preflight above) and `no-store`. `--no-range` makes it ignore Range on game files, to test the
-memory-only fallback.
+memory-only fallback. `--token T` answers `401` unless `Authorization: Bearer T` is sent, to test bearer auth.
+Test page: `tools/emulatorstream/test.html?manifest=/games/x/manifest.json` (`&token=` / `&gettoken=` for bearer).
+Client tests: `node tools/emulatorstream/test-stream.mjs`.
 
 ## Appendix B: manifest tool
 

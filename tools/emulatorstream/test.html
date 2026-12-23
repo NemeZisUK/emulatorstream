@@ -30,6 +30,17 @@
   window.EJS_DEBUG_XX = q.get("debug") === "1";
   if (q.get("threads") === "1") window.EJS_threads = true;
   if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
+  // Manifest mode: &manifest=/games/x/manifest.json (&core= optional, the manifest's system is used otherwise)
+  if (q.get("manifest")) {
+    window.EJS_gameManifest = q.get("manifest");
+    if (!q.get("core")) delete window.EJS_core;
+  }
+  // Bearer auth test: &token=T, &gettoken=T (getToken returns T; with &token=old it tests the 401 refresh)
+  if (q.get("token") || q.get("gettoken")) {
+    window.EJS_streamAuth = { type: "bearer" };
+    if (q.get("token")) window.EJS_streamAuth.token = q.get("token");
+    if (q.get("gettoken")) window.EJS_streamAuth.getToken = async () => q.get("gettoken");
+  }
   // Core options, repeatable: &opt=puae_model_cd=CDTV
   const opts = {};
   for (const o of q.getAll("opt")) {
