@@ -9,6 +9,7 @@
 //   --no-range      ignore Range under /games/ and /bios/ (answers 200), to test the client's memory-only fallback
 //   --token T       require "Authorization: Bearer T" under /games/ and /bios/ (401 otherwise), to test bearer auth
 //   --no-expose     leave out Access-Control-Expose-Headers, so cross-origin pages can't read Content-Range/ETag
+//   --sw-allowed    send "Service-Worker-Allowed: /" with coi-sw.js, so /data/coi-sw.js can control pages outside /data/
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -27,6 +28,7 @@ const noStore = !flag("--allow-cache");
 const noRange = flag("--no-range");
 const token = opt("--token", null);
 const noExpose = flag("--no-expose");
+const swAllowed = flag("--sw-allowed");
 
 // Strong validator from size + mtime, so If-Range can use it
 const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
@@ -75,6 +77,7 @@ const server = http.createServer((req, res) => {
     if (!target || !fs.existsSync(target)) { res.writeHead(404, headers).end("not found"); log(404, 0); return; }
     const st = fs.statSync(target);
     headers["Content-Type"] = types[path.extname(target).toLowerCase()] || "application/octet-stream";
+    if (swAllowed && path.basename(target) === "coi-sw.js") headers["Service-Worker-Allowed"] = "/";
     headers["Last-Modified"] = st.mtime.toUTCString();
     headers["ETag"] = etagOf(st);
 

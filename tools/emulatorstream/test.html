@@ -32,6 +32,8 @@
   if (q.get("threads") === "1") window.EJS_threads = true;
   if (q.get("threads") === "0") window.EJS_threads = false;
   if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
+  // COI service worker: &coi=/data/coi-sw.js (needs dev server --sw-allowed for this page's scope), &coi=off removes it
+  if (q.get("coi")) window.EJS_coiServiceWorker = q.get("coi") === "off" ? false : q.get("coi");
   // Manifest mode: &manifest=/games/x/manifest.json (&core= optional, the manifest's system is used otherwise)
   if (q.get("manifest")) {
     window.EJS_gameManifest = q.get("manifest");

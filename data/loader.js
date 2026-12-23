@@ -220,7 +220,55 @@ async function prepareLanguage() {
     }
 }
 
+// EJS_coiServiceWorker: URL of coi-sw.js (or true = "coi-sw.js" next to the page) to isolate the page without
+// server headers; false removes a previously installed one. Returns true when the page is about to reload.
+async function setupCoiServiceWorker() {
+    const opt = window.EJS_coiServiceWorker;
+    const flagKey = "EmulatorStream-coi-reload";
+    if (opt === undefined || opt === null || !("serviceWorker" in navigator)) return false;
+    if (opt === false) {
+        try {
+            for (const reg of await navigator.serviceWorker.getRegistrations()) {
+                const sw = reg.active || reg.waiting || reg.installing;
+                if (sw && /\/coi-sw\.js(\?|$)/.test(sw.scriptURL)) await reg.unregister();
+            }
+        } catch(e) {}
+        return false;
+    }
+    if (window.crossOriginIsolated) {
+        sessionStorage.removeItem(flagKey);
+        return false;
+    }
+    if (!window.isSecureContext) {
+        console.warn("[EmulatorStream] EJS_coiServiceWorker needs HTTPS (or localhost); threads stay off.");
+        return false;
+    }
+    if (sessionStorage.getItem(flagKey)) {
+        // Already reloaded once and still not isolated: carry on without threads
+        sessionStorage.removeItem(flagKey);
+        console.warn("[EmulatorStream] The COI service worker did not isolate this page (check its scope); threads stay off.");
+        return false;
+    }
+    try {
+        const url = new URL(opt === true ? "coi-sw.js" : String(opt), document.baseURI);
+        const reg = await navigator.serviceWorker.register(url.href, { scope: new URL("./", location.href).pathname });
+        const sw = reg.active || reg.waiting || reg.installing;
+        if (sw && sw.state !== "activated") {
+            await new Promise((resolve) => sw.addEventListener("statechange", () => { if (sw.state === "activated" || sw.state === "redundant") resolve(); }));
+        }
+        sessionStorage.setItem(flagKey, "1");
+        if (debug) console.log("[EmulatorStream] COI service worker active, reloading once");
+        location.reload();
+        return true;
+    } catch(e) {
+        console.warn("[EmulatorStream] COI service worker failed to register (put coi-sw.js in the page's folder or above, " +
+            "or serve it with 'Service-Worker-Allowed'); threads stay off.", e);
+        return false;
+    }
+}
+
 (async function() {
+    if (await setupCoiServiceWorker()) return;
     let EmulatorJS;
     if (debug) {
         EmulatorJS = await loadScript("emulator.js");

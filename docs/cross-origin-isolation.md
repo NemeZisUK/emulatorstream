@@ -32,6 +32,28 @@ Everything else runs without threads, so it works on any page.
 When a game needs threads and the page isn't isolated (or `EJS_threads = false`), the player sees *"This game needs
 threads, which this page can't use"* and the console says which headers are missing.
 
+## No control over headers: `EJS_coiServiceWorker`
+
+If the host can't add those headers (static hosting, shared hosting), EmulatorStream.js can add them itself with a
+small service worker, `data/coi-sw.js`. It is opt-in:
+
+```js
+EJS_coiServiceWorker = "coi-sw.js";            // URL of coi-sw.js, relative to the page; true means the same
+EJS_coiServiceWorker = "coi-sw.js?coep=credentialless";  // COEP value (default require-corp)
+EJS_coiServiceWorker = false;                  // remove a previously installed one
+```
+
+- **First visit reloads the page once** to come back isolated; later visits are isolated straight away.
+- HTTPS (or `localhost`) only, like all service workers.
+- **Scope:** a service worker can only control pages in its own folder or below. Copy `coi-sw.js` next to the page
+  (or higher up), or serve it with `Service-Worker-Allowed: /` if it stays in `data/`.
+- It only changes page navigations. Game data, cores and scripts never pass through it, so streaming isn't slowed.
+- If it fails (wrong scope, private window, browser setting), the page loads once without threads and the console
+  says why. It never reloads more than once.
+- Leaving out `EJS_coiServiceWorker` does not remove an installed worker; set it to `false` to remove it.
+- `Cross-Origin-Opener-Policy: same-origin` cuts the link to popups/openers (e.g. OAuth popups) on that page. That
+  applies to the header and service worker alike.
+
 ## Game files on another origin
 
 The client loads game files with CORS `fetch`, so under `require-corp` a game server on another origin needs only
@@ -47,4 +69,6 @@ node tools/emulatorstream/dev-server.mjs --isolate --coep credentialless
 ```
 
 `tools/emulatorstream/test.html`: `&threads=1` / `&threads=0` force threads on/off, no parameter = auto.
+Service worker: `node tools/emulatorstream/dev-server.mjs --sw-allowed` (no `--isolate`) and
+`test.html?...&coi=/data/coi-sw.js` (`&coi=off` removes it).
 In the console, `crossOriginIsolated` must be `true`.

@@ -57,7 +57,7 @@ class EmulatorJS {
         } else {
             console.warn(`[EmulatorStream] ${core} needs threads for this game (SharedArrayBuffer), but this page is not cross-origin isolated. ` +
                 "Serve the page over HTTPS (or localhost) with the headers 'Cross-Origin-Opener-Policy: same-origin' and " +
-                "'Cross-Origin-Embedder-Policy: require-corp'. See docs/cross-origin-isolation.md.");
+                "'Cross-Origin-Embedder-Policy: require-corp', or set EJS_coiServiceWorker. See docs/cross-origin-isolation.md.");
         }
         this.startGameError(["This game needs threads, which this page can't use", "Site owner: see console"]);
     }
