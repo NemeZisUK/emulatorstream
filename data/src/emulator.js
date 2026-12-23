@@ -1,4 +1,4 @@
-import { EJS_Cache, EJS_CacheItem, EJS_FileItem, EJS_Download } from "./cache.js";
+import { EJS_Cache, EJS_CacheItem, EJS_FileItem, EJS_Download, NO_STORE_TYPES } from "./cache.js";
 import { EJS_COMPRESSION } from "./compression.js";
 import { EJS_GameManager } from "./GameManager.js";
 import { GamepadHandler } from "./gamepad.js";
@@ -350,11 +350,11 @@ class EmulatorJS {
         
         // Populate downloadTypes
         this.downloadType = {
-            "rom": { "name": "ROM", "dontCache": false, "dontExtractIfCore": ["arcade", "fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2", "same_cdi", "mame", "mame2003_plus", "mame2003"] },
+            "rom": { "name": "ROM", "dontCache": true, "dontExtractIfCore": ["arcade", "fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2", "same_cdi", "mame", "mame2003_plus", "mame2003"] },
             "core": { "name": "Core", "dontCache": false, "cdnFallback": true },
-            "bios": { "name": "BIOS", "dontCache": false, "dontExtractIfCore": ["arcade", "fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2", "same_cdi", "mame", "mame2003_plus", "mame2003"] },
-            "parent": { "name": "Parent", "dontCache": false },
-            "patch": { "name": "Patch", "dontCache": false },
+            "bios": { "name": "BIOS", "dontCache": true, "dontExtractIfCore": ["arcade", "fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2", "same_cdi", "mame", "mame2003_plus", "mame2003"] },
+            "parent": { "name": "Parent", "dontCache": true },
+            "patch": { "name": "Patch", "dontCache": true },
             "reports": { "name": "Reports", "dontCache": true },
             "states": { "name": "States", "dontCache": true },
             "support": { "name": "Support", "dontCache": true },
@@ -743,8 +743,9 @@ class EmulatorJS {
                 const inData = new Uint8Array(arrayBuffer);
 
                 // check cache
-                let key = this.storageCache.generateCacheKey(inData);
-                let cachedItem = await this.storageCache.get(key);
+                const noStore = NO_STORE_TYPES.includes(type.name);
+                let key = noStore ? "temp-" + Date.now() : this.storageCache.generateCacheKey(inData);
+                let cachedItem = noStore ? null : await this.storageCache.get(key);
                 if (cachedItem) {
                     if (this.debug) console.log("[EJS " + type.name.toUpperCase() + "] Using cached content for " + url.name);
                     returnData = cachedItem;
@@ -792,7 +793,7 @@ class EmulatorJS {
                         Date.now() + 5 * 24 * 60 * 60 * 1000 // 5 days expiration
                     );
 
-                    this.storageCache.put(data);
+                    if (!noStore) this.storageCache.put(data);
 
                     returnData = data;
                 }
@@ -857,6 +858,8 @@ class EmulatorJS {
                 for (let i = 0; i < returnData.files.length; i++) {
                     const name = returnData.files[i].filename;
                     writeFilesToFS(subdir ? `${subdir}/${name}` : name, returnData.files[i].bytes)
+                    // The emulator filesystem now holds the only copy of game data
+                    if (NO_STORE_TYPES.includes(type.name)) returnData.files[i].bytes = null;
                 }
             }
 

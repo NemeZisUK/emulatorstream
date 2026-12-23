@@ -4,6 +4,9 @@ import { EJS_COMPRESSION } from "./compression.js";
 
 const CACHE_BLOB_CHUNK_SIZE = 50 * 1024 * 1024;
 
+// Game data types: never written to IndexedDB or the browser HTTP cache, kept in memory only
+const NO_STORE_TYPES = ["ROM", "BIOS", "Parent", "Patch"];
+
 /**
  * EJS Download Manager
  * Downloads files from a given URL when a download is requested.
@@ -131,8 +134,9 @@ class EJS_Download {
                     console.warn("No storageCache provided to EJS_Download, downloads will not be cached");
                 }
 
+                const noStore = NO_STORE_TYPES.includes(type);
                 let cached = null;
-                if (this.storageCache) {
+                if (this.storageCache && !noStore) {
                     cached = await this.storageCache.get(url, false, "url");
                 }
                 const now = Date.now();
@@ -171,6 +175,7 @@ class EJS_Download {
                         method,
                         headers,
                         body,
+                        cache: noStore ? "no-store" : "default",
                         signal: controller.signal
                     });
                     clearTimeout(timer);
@@ -274,7 +279,7 @@ class EJS_Download {
                 if (onProgress) onProgress("complete", 100, data.byteLength || 0, data.byteLength || 0);
 
                 // Store in cache if available
-                if (this.storageCache) {
+                if (this.storageCache && !noStore) {
                     const key = this.storageCache.generateCacheKey(files[0].bytes);
                     const cacheItem = new EJS_CacheItem(key, files, now, type, responseType, filename, url, cacheExpiry);
                     if (dontCache === false) {
@@ -282,7 +287,7 @@ class EJS_Download {
                     }
                     resolve(cacheItem);
                 } else {
-                    // Return a temporary cache item if no cache available
+                    // Return a temporary cache item when there is no cache or the type is game data
                     const key = "temp-" + Date.now();
                     const cacheItem = new EJS_CacheItem(key, files, now, type, responseType, filename, url, cacheExpiry);
                     resolve(cacheItem);
@@ -641,6 +646,7 @@ class EJS_Cache {
         if (!(item instanceof EJS_CacheItem)) {
             throw new Error("Item must be an instance of EJS_CacheItem");
         }
+        if (NO_STORE_TYPES.includes(item.type)) return;
 
         // check if the item exists, if so remove the existing item
         const existingItem = await this.get(item.key);
@@ -753,8 +759,8 @@ class EJS_Cache {
             currentSize += itemSize;
             const ageMins = (now - item.lastAccessed) / (1000 * 60);
 
-            // Remove if too old OR if cache is over size limit and item is old enough
-            if (ageMins > this.maxAgeMins || (currentSize > this.maxSizeMB * 1024 * 1024 && ageMins > this.minAgeMins)) {
+            // Remove game data, items that are too old, or old enough items while over the size limit
+            if (NO_STORE_TYPES.includes(item.type) || ageMins > this.maxAgeMins || (currentSize > this.maxSizeMB * 1024 * 1024 && ageMins > this.minAgeMins)) {
                 itemsToRemove.push({ key: item.key, size: itemSize, age: ageMins });
                 currentSize -= itemSize;
             }
@@ -849,4 +855,4 @@ class EJS_FileItem {
     }
 }
 
-export { EJS_Cache, EJS_CacheItem, EJS_FileItem, EJS_Download };
+export { EJS_Cache, EJS_CacheItem, EJS_FileItem, EJS_Download, NO_STORE_TYPES };
