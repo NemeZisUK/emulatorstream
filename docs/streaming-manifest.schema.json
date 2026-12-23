@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emulatorstream.invalid/streaming-manifest-v1.schema.json",
+  "title": "EmulatorStream.js streaming manifest v1",
+  "type": "object",
+  "required": ["emulatorstream", "files"],
+  "properties": {
+    "emulatorstream": { "const": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "system": { "type": "string" },
+    "core": { "type": "string" },
+    "base": { "type": "string", "format": "uri-reference" },
+    "boot": { "$ref": "#/$defs/path" },
+    "files": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/file" } },
+    "discs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "properties": { "name": { "type": "string" }, "path": { "$ref": "#/$defs/path" } }
+      }
+    },
+    "generated": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/path" },
+      "additionalProperties": { "type": "string", "maxLength": 65536 }
+    },
+    "auth": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["none", "cookie", "bearer", "signed"] },
+        "refresh": { "type": "string", "format": "uri-reference" }
+      }
+    },
+    "expires": { "type": "string", "format": "date-time" },
+    "blockSize": { "enum": [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304] }
+  },
+  "$defs": {
+    "path": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$" },
+    "hex": { "type": "string", "pattern": "^[0-9a-f]+$" },
+    "file": {
+      "type": "object",
+      "required": ["path", "size"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "url": { "type": "string", "format": "uri-reference" },
+        "size": { "type": "integer", "minimum": 0 },
+        "role": { "enum": ["rom", "bios", "parent", "patch", "support"] },
+        "sha1": { "allOf": [{ "$ref": "#/$defs/hex" }, { "minLength": 40, "maxLength": 40 }] },
+        "md5": { "allOf": [{ "$ref": "#/$defs/hex" }, { "minLength": 32, "maxLength": 32 }] },
+        "crc32": { "allOf": [{ "$ref": "#/$defs/hex" }, { "minLength": 8, "maxLength": 8 }] },
+        "etag": { "type": "string" },
+        "stream": { "type": "boolean" },
+        "zip": {
+          "type": "object",
+          "required": ["entries"],
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "method", "dataOffset", "csize", "size"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "method": { "type": "integer", "minimum": 0 },
+                  "dataOffset": { "type": "integer", "minimum": 0 },
+                  "csize": { "type": "integer", "minimum": 0 },
+                  "size": { "type": "integer", "minimum": 0 },
+                  "crc32": { "allOf": [{ "$ref": "#/$defs/hex" }, { "minLength": 8, "maxLength": 8 }] }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

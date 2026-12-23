@@ -1,0 +1,269 @@
+# EmulatorStream.js streaming protocol (v1, draft)
+
+How EmulatorStream.js reads game files from a server while the game runs. The emulator runs in the player's
+browser; game data is fetched in pieces as the core asks for it and is never stored on the device.
+
+Two levels:
+
+1. **Plain mode**: any HTTP server that supports `Range`. The host only gives a URL. Nothing to install.
+2. **Manifest mode** (optional): a small JSON file that lists the game's files, sizes, hashes, disc layout and zip
+   index. It saves round trips, enables multi-file games (bin/cue, m3u sets) and lets the host pick auth options.
+
+Server helpers (manifest generator, unpack endpoint) are optional. A static folder behind nginx, Caddy, Apache or an
+S3/R2-style bucket is enough.
+
+Keywords MUST / SHOULD / MAY as in RFC 2119.
+
+## 1. HTTP requirements (both modes)
+
+### 1.1 Range requests
+- The client sends single byte ranges only: `Range: bytes=START-END` (inclusive). It never asks for multiple ranges
+  in one request (no `multipart/byteranges`).
+- The server MUST answer `206 Partial Content` with `Content-Range: bytes START-END/TOTAL` for a valid range.
+- `416 Range Not Satisfiable` for a range past the end, with `Content-Range: bytes */TOTAL`.
+- A server that ignores `Range` and returns `200` with the whole body is detected (see 1.4). The client then falls back
+  to loading the whole file into memory, or refuses if the file is bigger than the memory limit (step 11 rules).
+- Game files MUST NOT be sent with `Content-Encoding` (gzip/br) on range responses. Byte offsets refer to the stored
+  file. Most servers already skip compression for binary types; check this on hosts that compress everything.
+
+### 1.2 Validators (file changed during a session)
+- The server SHOULD send `ETag` or `Last-Modified`.
+- After the first response, the client sends `If-Range: <etag or date>` on later range requests. If the file changed,
+  the server returns `200` (full body) instead of `206`; the client aborts that request and stops the game with a
+  "game file changed on the server" message, instead of mixing old and new bytes.
+- In manifest mode, `etag` / `size` in the manifest are checked against the first response.
+
+### 1.3 Caching
+- Game data SHOULD be served with `Cache-Control: no-store`. The client fetches with `cache: "no-store"` anyway, so
+  nothing ends up in the browser's HTTP cache whatever the server sends.
+- The manifest itself MAY be cached by the browser (it holds no game data) unless it contains signed URLs (2.6).
+
+### 1.4 Probe
+Before the core starts, the client probes each file it will stream:
+
+```
+GET <url>
+Range: bytes=0-<first block - 1>
+```
+
+The first block is useful data (headers, cue/CHD/zip signatures), so the probe costs nothing extra. From the reply:
+
+| Reply | Meaning |
+|---|---|
+| `206` + `Content-Range` with total | streaming OK, size = total |
+| `200` | server ignores Range → memory-only fallback (body already arriving, so it is kept, not refetched) |
+| `416` | empty file → error |
+| `401` / `403` | auth needed or expired (2.6) |
+| `404` | missing file → error naming the file |
+| network/CORS error | CORS not set up (1.5) → error explaining which headers are missing |
+
+`HEAD` is not used: some object stores and CDNs answer it differently from `GET`, and it costs a round trip that
+returns no data.
+
+### 1.5 CORS (game files on another origin)
+Needed when the page and the game files are on different origins (scheme + host + port). The server MUST send:
+
+```
+Access-Control-Allow-Origin: <page origin>        (or * when no cookies are used)
+Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified
+```
+
+and SHOULD answer the preflight:
+
+```
+OPTIONS <url>
+→ 204
+Access-Control-Allow-Origin: <page origin>
+Access-Control-Allow-Methods: GET
+Access-Control-Allow-Headers: Range, If-Range, Authorization
+Access-Control-Max-Age: 86400
+```
+
+A single `bytes=N-M` range is a CORS-safelisted header in the current Fetch standard, but not every browser
+implements that yet, and `If-Range` / `Authorization` always trigger a preflight. Hosts should allow them.
+Without `Expose-Headers`, the browser hides `Content-Range` and the client can't learn the file size.
+
+With cookie auth (2.6), `Access-Control-Allow-Origin` MUST be the exact page origin (not `*`) and the server MUST
+send `Access-Control-Allow-Credentials: true`.
+
+Cross-origin isolation (COOP/COEP, needed by threaded cores) adds one more header on game files when they are on
+another origin: `Cross-Origin-Resource-Policy: cross-origin` (or CORS as above). Details in step 5's doc.
+
+Example configs: appendix A.
+
+## 2. Manifest
+
+### 2.1 How the host passes it
+```js
+EJS_gameManifest = "https://games.example/psx/Alien Trilogy/manifest.json"; // URL, or
+EJS_gameManifest = { emulatorstream: 1, files: [ ... ] };                  // object
+```
+`EJS_gameUrl` keeps working (plain mode). If both are set, the manifest wins.
+
+### 2.2 Format
+JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schema.json).
+
+```json
+{
+  "emulatorstream": 1,
+  "id": "romm:4512",
+  "title": "Alien Trilogy (Europe)",
+  "system": "psx",
+  "base": "https://games.example/psx/Alien Trilogy/",
+  "boot": "Alien Trilogy (Europe).cue",
+  "files": [
+    { "path": "Alien Trilogy (Europe).cue", "size": 312,
+      "sha1": "…", "crc32": "1a2b3c4d" },
+    { "path": "Alien Trilogy (Europe) (Track 1).bin", "size": 118243680,
+      "sha1": "…", "crc32": "…", "etag": "\"6634-5f0a\"" },
+    { "path": "Alien Trilogy (Europe) (Track 2).bin", "size": 31536240 }
+  ]
+}
+```
+
+| Field | Req. | Meaning |
+|---|---|---|
+| `emulatorstream` | yes | Protocol major version, `1`. Client refuses an unknown major. Unknown fields are ignored. |
+| `id` | no | Stable game ID chosen by the host (saves/states key). Default: `sha1` of the boot file, else its URL. |
+| `title` | no | Shown in the UI. |
+| `system` | no | EmulatorJS system name (`psx`, `segaCD`, `pce`, …). Overrides `EJS_core` detection when set. |
+| `core` | no | Specific core (`mednafen_psx_hw`). Host config `EJS_core` still wins. |
+| `base` | no | Base URL for relative `url`/`path`. Default: the manifest's own URL directory. |
+| `boot` | yes* | `path` of the file handed to the core (cue, chd, m3u, zip, exe…). *Optional when there is one file. |
+| `files[]` | yes | Every file the game may open (see 2.3). |
+| `discs[]` | no | Multi-disc sets (2.4). |
+| `generated` | no | Small text files built by the client in memory, e.g. an m3u (2.4). |
+| `auth` | no | Auth options (2.6). |
+| `expires` | no | ISO 8601 time the signed URLs stop working (2.6). |
+| `blockSize` | no | Hint for the read block size in bytes (power of two, 64 KiB-4 MiB). Default chosen by the client. |
+
+### 2.3 Files
+| Field | Req. | Meaning |
+|---|---|---|
+| `path` | yes | Name/relative path as the core sees it in the emulator filesystem (`/` separators, no `..`). Cue sheets refer to these names. |
+| `url` | no | Where to fetch it. Absolute, or relative to `base`. Default: `base` + `path` (URL-encoded per segment). |
+| `size` | yes | Bytes. Lets the client skip the probe for size and lay out the virtual filesystem before any data arrives. |
+| `role` | no | `rom` (default), `bios`, `parent`, `patch`, `support`. All but `support` are never stored (no-store rule). |
+| `sha1`, `crc32`, `md5` | no | Whole-file hashes, lower-case hex. Used for game identity, BIOS checks and patch matching. **Not** checked while streaming (that would need the whole file). |
+| `etag` | no | Expected `ETag`; mismatch on the first reply = "file changed" (1.2). |
+| `stream` | no | `true` (default for files ≥ 8 MiB) = read by range; `false` = fetch whole into memory at start (cue, small files). |
+| `zip` | no | Index of a zip file (2.5). |
+
+### 2.4 Multi-disc sets
+```json
+"boot": "Final Fantasy VII.m3u",
+"generated": {
+  "Final Fantasy VII.m3u": "Final Fantasy VII (Disc 1).chd\nFinal Fantasy VII (Disc 2).chd\nFinal Fantasy VII (Disc 3).chd\n"
+},
+"discs": [
+  { "name": "Disc 1", "path": "Final Fantasy VII (Disc 1).chd" },
+  { "name": "Disc 2", "path": "Final Fantasy VII (Disc 2).chd" },
+  { "name": "Disc 3", "path": "Final Fantasy VII (Disc 3).chd" }
+]
+```
+- `generated` files are written into memory as-is; they never come from the server. Hosts with a real m3u just list
+  it in `files`.
+- `discs[]` gives the disc-swap menu its names. A disc that is not in the drive is never fetched (beyond the probe,
+  which is skipped when `size` is known).
+- Floppy sets use the same structure (`name: "Disk 2"`).
+
+### 2.5 Zip index
+Lets the client read files out of a zip by range without first downloading the central directory.
+
+```json
+{ "path": "Monkey Island 2.zip", "size": 8123456,
+  "zip": { "entries": [
+    { "name": "MONKEY2/MONKEY2.EXE", "method": 0, "dataOffset": 112, "csize": 304512, "size": 304512, "crc32": "…" },
+    { "name": "MONKEY2/MONKEY2.000", "method": 8, "dataOffset": 304700, "csize": 41231, "size": 98304, "crc32": "…" }
+  ] } }
+```
+- `dataOffset` = first byte of the entry's data (after its local header, whose extra field can differ from the central
+  directory's, so the generator reads the local header).
+- `method` 0 (stored) entries stream by range like a normal file. `method` 8 (deflate) and others are fetched whole
+  (`dataOffset`…`+csize`) and inflated in memory. Big compressed archives belong to step 10 (server unpack helper).
+- Without an index, the client reads the zip's end-of-central-directory (last 64 KiB) and central directory by range
+  itself: works on any server, costs 2 round trips.
+
+### 2.6 Auth
+The protocol carries no passwords. Three options, chosen by the host:
+
+| Type | How | Notes |
+|---|---|---|
+| `cookie` | Fetches use `credentials: "include"`. | Same origin: works with no setup. Cross-origin: exact `Allow-Origin` + `Allow-Credentials: true` (1.5), cookie `SameSite=None; Secure`. Good for RomM (session cookie). |
+| `bearer` | Host passes a token in JS: `EJS_streamAuth = { type: "bearer", token: "…" }` or `getToken: async () => "…"`. Sent as `Authorization: Bearer …`. | Token never goes in the manifest. Always preflights (1.5). `getToken` is called again on `401`. |
+| `signed` | Each `url` in the manifest is a signed URL (S3/R2 presigned, CloudFront, own HMAC). | Manifest SHOULD set `expires` and `auth.refresh` (URL that returns a fresh manifest). Manifest not cached by the browser. |
+
+```json
+"auth": { "type": "signed", "refresh": "https://games.example/api/manifest/4512" },
+"expires": "2026-12-23T22:00:00Z"
+```
+
+On `401`/`403` during play the client pauses the core, refreshes once (new token / new manifest, matching files by
+`path`, `size` and `etag`), retries, and only then shows an error. It also refreshes ahead of `expires`.
+
+## 3. Client behaviour (summary; the details are in the streaming file layer, step 6)
+- Block size default 256 KiB. Blocks are only the fetch unit; reads from the core are byte-exact, so sector size
+  (2048/2352) doesn't matter. Read-ahead grows on sequential reads (FMV, CD audio). Small RAM block cache, nothing on disk.
+- Retries: network errors and `5xx` retried with backoff (3 tries, then "waiting for data" in the UI, keep trying);
+  `4xx` other than 401/403/408/429 are fatal. `429`/`503` honour `Retry-After`.
+- Requests use `cache: "no-store"`, `credentials` per auth type, `If-Range` after the first reply.
+- The no-store rule applies to every role except `support`.
+
+## 4. Errors shown to the player
+| Case | Message |
+|---|---|
+| CORS blocked | "The game server doesn't allow this site to read its files (CORS). Host: see docs/streaming-protocol.md 1.5." |
+| No Range support, file too big | "This server can't send parts of files, and the game is too big to load in one go (N MB)." |
+| 404 | "Game file not found: <path>" |
+| File changed | "The game file changed on the server while playing. Reload to start again." |
+| Auth failed after refresh | "Not allowed to read the game files (signed in? link expired?)." |
+| Unknown manifest version | "This game list needs a newer EmulatorStream.js (manifest version N)." |
+
+## Appendix A: server examples
+
+**nginx** (Range + validators are built in):
+```nginx
+location /games/ {
+    alias /srv/games/;
+    gzip off;
+    add_header Cache-Control "no-store" always;
+    add_header Access-Control-Allow-Origin "https://play.example" always;
+    add_header Access-Control-Expose-Headers "Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified" always;
+    if ($request_method = OPTIONS) {
+        add_header Access-Control-Allow-Origin "https://play.example";
+        add_header Access-Control-Allow-Methods "GET";
+        add_header Access-Control-Allow-Headers "Range, If-Range, Authorization";
+        add_header Access-Control-Max-Age 86400;
+        return 204;
+    }
+}
+```
+
+**Caddy** (`file_server` handles Range/ETag):
+```caddy
+handle_path /games/* {
+    root * /srv/games
+    header Cache-Control "no-store"
+    header Access-Control-Allow-Origin "https://play.example"
+    header Access-Control-Expose-Headers "Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified"
+    @preflight method OPTIONS
+    handle @preflight {
+        header Access-Control-Allow-Methods "GET"
+        header Access-Control-Allow-Headers "Range, If-Range, Authorization"
+        header Access-Control-Max-Age 86400
+        respond 204
+    }
+    file_server
+}
+```
+
+**S3 / R2 bucket CORS**:
+```json
+[{ "AllowedOrigins": ["https://play.example"], "AllowedMethods": ["GET"],
+   "AllowedHeaders": ["Range", "If-Range", "Authorization"],
+   "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges", "ETag", "Last-Modified"],
+   "MaxAgeSeconds": 86400 }]
+```
+
+**Dev server**: `node tools/emulatorstream/dev-server.mjs --games DIR` does Range, CORS and `no-store`
+(`ETag` / `If-Range` still to add).
