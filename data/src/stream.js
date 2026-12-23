@@ -351,4 +351,4 @@ class EJS_Stream {
     }
 }
 
-export { EJS_Stream, EJS_StreamError, parseContentRange };
+export { EJS_Stream, EJS_StreamError, parseContentRange, ifRangeValue };

@@ -1,0 +1,219 @@
+#!/usr/bin/env node
+// Tests for data/src/streamfs.js (block cache, block reads, read-ahead, errors, FS node) against the dev server.
+// Node has no synchronous XHR, so the sync GET runs in a worker and the test thread waits with Atomics.wait.
+// Usage: node tools/emulatorstream/test-streamfs.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { Worker } from "node:worker_threads";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "es-streamfs-"));
+globalThis.document = { baseURI: "http://127.0.0.1/" };
+const { EJS_Stream } = await import("../../data/src/stream.js");
+const { EJS_BlockCache, EJS_StreamFile, mountStreamFile } = await import("../../data/src/streamfs.js");
+
+let pass = 0, fail = 0;
+const ok = (cond, name, extra = "") => { if (cond) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
+const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)} want ${JSON.stringify(b)}`);
+const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+const bytes = (n, seed) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 31 + seed + (i >> 9)) & 255; return b; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const kindOf = (fn) => { try { fn(); return "no error"; } catch (e) { return e.kind || e.message; } };
+
+// ---------- sync GET through a worker ----------
+// Shared buffer layout: [0..16) control ints, [16..272) Content-Range text, [272..) body
+const sab = new SharedArrayBuffer(272 + 8 * 1024 * 1024);
+const ctl = new Int32Array(sab, 0, 4);
+const worker = new Worker(`
+const { parentPort, workerData: sab } = require("node:worker_threads");
+const ctl = new Int32Array(sab, 0, 4);
+const hdr = new Uint8Array(sab, 16, 256);
+const body = new Uint8Array(sab, 272);
+parentPort.on("message", async ({ url, headers }) => {
+    let status = 0, n = 0, h = 0;
+    try {
+        const res = await fetch(url, { headers, cache: "no-store" });
+        status = res.status;
+        const cr = new TextEncoder().encode(res.headers.get("content-range") || "");
+        hdr.set(cr); h = cr.length;
+        const buf = new Uint8Array(await res.arrayBuffer());
+        body.set(buf);
+        n = buf.length;
+    } catch (e) { status = 0; }
+    ctl[1] = status; ctl[2] = n; ctl[3] = h;
+    Atomics.store(ctl, 0, 1);
+    Atomics.notify(ctl, 0);
+});`, { eval: true, workerData: sab });
+let syncCalls = [];
+function syncGetWithRange(url, headers) {
+    syncCalls.push(headers.Range);
+    Atomics.store(ctl, 0, 0);
+    worker.postMessage({ url, headers });
+    Atomics.wait(ctl, 0, 0);
+    const status = ctl[1];
+    const contentRange = new TextDecoder().decode(new Uint8Array(sab, 16, ctl[3]).slice()) || null;
+    const body = new Uint8Array(sab, 272, ctl[2]).slice();
+    return { status, header: (name) => (name.toLowerCase() === "content-range" ? contentRange : null), bytes: status ? body : null };
+}
+
+// ---------- fixtures ----------
+const BS = 65536;
+const big = bytes(BS * 40 + 777, 3);
+fs.mkdirSync(path.join(tmp, "g"), { recursive: true });
+fs.writeFileSync(path.join(tmp, "g/disc.bin"), big);
+fs.writeFileSync(path.join(tmp, "g/disc2.bin"), big);
+const manifest = (base) => ({ emulatorstream: 1, base, blockSize: BS, boot: "disc.bin", files: [{ path: "disc.bin", size: big.length }, { path: "disc2.bin", size: big.length }] });
+
+async function withServer(port, extra, fn) {
+    const p = spawn(process.execPath, [path.join(here, "dev-server.mjs"), "--port", String(port), "--root", tmp, "--games", tmp, ...extra], { stdio: ["ignore", "pipe", "pipe"] });
+    await new Promise((res, rej) => { p.stdout.once("data", res); p.once("exit", (c) => rej(new Error(`dev server exited ${c}`))); });
+    try { return await fn(`http://127.0.0.1:${port}/games/g/`); } finally { p.kill(); }
+}
+const readAt = (sf, pos, len) => { const out = new Uint8Array(len); const n = sf.read(pos, out, len); return out.subarray(0, n); };
+
+// ---------- block cache ----------
+{
+    const c = new EJS_BlockCache(10);
+    c.put("a", new Uint8Array(4)); c.put("b", new Uint8Array(4));
+    c.get("a");
+    c.put("c", new Uint8Array(4));
+    eq([c.has("a"), c.has("b"), c.has("c"), c.bytes, c.evicted], [true, false, true, 8, 1], "LRU evicts least recently used");
+    c.put("a", new Uint8Array(2));
+    eq(c.bytes, 6, "replace updates byte count");
+    c.put("big", new Uint8Array(50));
+    eq([c.map.size, c.has("big")], [1, true], "oversized block kept alone");
+    eq(new EJS_BlockCache(0).limit, 64 * 1024 * 1024, "default 64 MiB");
+}
+
+// ---------- reads ----------
+await withServer(8793, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const cache = new EJS_BlockCache(64 * 1024 * 1024);
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange });
+    ok(sf !== null, "open with Range server");
+    eq([sf.blocks, sf.stats.aheadBytes, cache.has(sf.key(0))], [41, BS, true], "probe block cached");
+
+    syncCalls = [];
+    ok(same(readAt(sf, 10, 100), big.subarray(10, 110)), "read inside first block (cached)");
+    eq(syncCalls.length, 0, "first block = no request");
+
+    ok(same(readAt(sf, BS * 7 - 5, 10), big.subarray(BS * 7 - 5, BS * 7 + 5)), "read across block boundary");
+    eq(syncCalls, [`bytes=${BS * 6}-${BS * 7 - 1}`, `bytes=${BS * 7}-${BS * 8 - 1}`], "random read = single blocks");
+
+    ok(same(readAt(sf, big.length - 50, 500), big.subarray(big.length - 50)), "read past end is short");
+    eq(readAt(sf, big.length, 10).length, 0, "read at end = 0");
+
+    let good = true;
+    for (let k = 0; k < 200; k++) {
+        const pos = Math.floor(Math.random() * big.length), len = 1 + Math.floor(Math.random() * BS * 3);
+        if (!same(readAt(sf, pos, len), big.subarray(pos, Math.min(big.length, pos + len)))) { good = false; break; }
+    }
+    ok(good, "200 random reads match the file");
+});
+
+// ---------- sequential reads use read-ahead ----------
+await withServer(8794, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const cache = new EJS_BlockCache(64 * 1024 * 1024);
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange });
+    syncCalls = [];
+    const chunk = 2352 * 8;
+    let pos = 0, good = true;
+    while (pos < big.length) {
+        const got = readAt(sf, pos, chunk);
+        if (!same(got, big.subarray(pos, pos + chunk))) { good = false; break; }
+        pos += got.length;
+        await wait(5);
+    }
+    ok(good, "sequential read matches");
+    ok(sf.stats.aheadRequests > 0, "read-ahead requests made", JSON.stringify(sf.stats));
+    ok(syncCalls.length <= 2, "sequential read mostly from read-ahead", `${syncCalls.length} sync: ${syncCalls.join(" ")}`);
+    eq(sf.inflight.size, 0, "no read-ahead left in flight");
+});
+
+// ---------- small cache: eviction, still correct ----------
+await withServer(8795, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const cache = new EJS_BlockCache(BS * 3);
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange });
+    let good = true;
+    for (let k = 0; k < 100; k++) {
+        const pos = Math.floor(Math.random() * big.length), len = 1 + Math.floor(Math.random() * BS * 2);
+        if (!same(readAt(sf, pos, len), big.subarray(pos, Math.min(big.length, pos + len)))) { good = false; break; }
+    }
+    ok(good, "reads correct with a 3-block cache");
+    ok(cache.bytes <= BS * 5 && cache.evicted > 0, "cache stays bounded", `${cache.bytes} bytes, ${cache.evicted} evicted`);
+
+    // Two files share one cache without mixing blocks
+    const sf2 = await EJS_StreamFile.open(s, s.files[1], cache, { syncGet: syncGetWithRange });
+    ok(sf2.id !== sf.id && same(readAt(sf2, BS * 2, 10), big.subarray(BS * 2, BS * 2 + 10)), "second file, own keys");
+});
+
+// ---------- errors ----------
+await withServer(8796, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange });
+    const t = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(tmp, "g/disc.bin"), t, t);
+    eq(kindOf(() => readAt(sf, BS * 20, 10)), "changed", "file changed (If-Range → 200) = changed");
+    eq(kindOf(() => readAt(sf, 0, 10)), "changed", "error sticks after change");
+});
+{
+    const s = await EJS_Stream.open(manifest("http://127.0.0.1:8797/games/g/"));
+    const sf = new EJS_StreamFile(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange });
+    syncCalls = [];
+    eq(kindOf(() => readAt(sf, 0, 10)), "network", "server gone = network error");
+    eq(syncCalls.length, 4, "1 try + 3 retries");
+}
+await withServer(8798, ["--token", "sekrit"], async (base) => {
+    const s = await EJS_Stream.open(manifest(base), { type: "bearer", token: "sekrit" });
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange });
+    ok(same(readAt(sf, BS * 9, 10), big.subarray(BS * 9, BS * 9 + 10)), "bearer token sent on sync reads");
+    s.token = "wrong";
+    let refreshed = false;
+    s.refreshAuth = async () => { refreshed = true; return false; };
+    eq(kindOf(() => readAt(sf, BS * 30, 10)), "auth", "401 on sync read = auth error");
+    ok(refreshed, "auth refresh started");
+});
+await withServer(8799, ["--no-range"], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    eq(await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange }), null, "no Range server = null (load whole)");
+});
+
+// ---------- FS node ----------
+await withServer(8800, [], async (base) => {
+    fs.writeFileSync(path.join(tmp, "g/disc.bin"), big);
+    const s = await EJS_Stream.open(manifest(base));
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 8), { syncGet: syncGetWithRange });
+    class ErrnoError extends Error { constructor(errno) { super("errno " + errno); this.errno = errno; } }
+    const created = [];
+    const FS = {
+        ErrnoError,
+        createFile(dir, name, props, r, w) {
+            created.push([dir, name, r, w]);
+            return { usedBytes: 0, contents: new Uint8Array(0), stream_ops: { llseek: () => "memfs-llseek", read: () => -1, write: () => -1 } };
+        }
+    };
+    let reported = [];
+    const node = mountStreamFile(FS, "/Game Folder/disc.bin", sf, (e) => reported.push(e.kind));
+    eq(created, [["/Game Folder", "disc.bin", true, false]], "file created read-only in its folder");
+    eq([node.usedBytes, node.contents, node.stream_ops.llseek()], [big.length, null, "memfs-llseek"], "size from stream, MEMFS llseek kept");
+    const heap = new Int8Array(BS * 3);
+    const n = node.stream_ops.read({ node }, heap, 100, BS + 10, BS * 5 - 3);
+    ok(n === BS + 10 && same(new Uint8Array(heap.buffer, 100, n), big.subarray(BS * 5 - 3, BS * 6 + 7)), "FS read into heap view");
+    eq(kindOf(() => node.stream_ops.write()), "errno 2", "write refused (EACCES)");
+    eq(kindOf(() => node.stream_ops.mmap()), "errno 43", "mmap refused (ENODEV)");
+    eq(mountStreamFile(FS, "top.bin", sf).stream_ops !== undefined && created[1][0], "/", "root-level path");
+    sf.error = Object.assign(new Error("x"), { kind: "network" });
+    eq(kindOf(() => node.stream_ops.read({ node }, heap, 0, 10, 0)), "errno 29", "stream error = EIO");
+    kindOf(() => node.stream_ops.read({ node }, heap, 0, 10, 0));
+    eq(reported, ["network"], "error reported once");
+});
+
+worker.terminate();
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
