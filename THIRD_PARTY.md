@@ -53,7 +53,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | picodrive | Mega Drive, **Mega CD**, 32X | picodrive | **NC** (PicoDrive licence) | |
 | smsplus | SMS/GG | smsplus-gx | GPL-2.0-or-later | licence at `docs/license` |
 | pcsx_rearmed | **PS1** | pcsx_rearmed | GPL-2.0 | **built** |
-| mednafen_psx_hw | **PS1** | beetle-psx-libretro | GPL-2.0 | |
+| mednafen_psx_hw | **PS1** | beetle-psx-libretro | GPL-2.0 | our build patch in `tools/emulatorstream/cores/patches/mednafen_psx_hw/` |
 | mednafen_pce | PC Engine / **PCE CD** | beetle-pce-libretro | GPL-2.0 | |
 | mednafen_pcfx | **PC-FX** | beetle-pcfx-libretro | GPL-2.0 | |
 | mednafen_ngp | Neo Geo Pocket | beetle-ngp-libretro | GPL-2.0 | |
@@ -94,6 +94,8 @@ Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they pat
   zstd-capable libchdr. `opera/deps.sh` copies that libchdr (BSD-3-Clause) and zstd (BSD-3-Clause / GPL-2.0 dual)
   from EmulatorJS/beetle-pce-libretro at a pinned commit, the same copies the mednafen_pce core already builds.
 - `neocd/0001-emscripten-pthreads.patch`: compiles neocd with `-pthread` for the threaded web variants.
+- `mednafen_psx_hw/0001-emscripten-cd-access-option.patch`: the web build uses the desktop CD access default
+  (synchronous reads) and honours the CD Access Method option, so discs stream instead of being pre-cached whole.
 
 ## BIOS files
 None shipped yet. The plan is to bundle **only** free, open-source BIOS replacements (e.g. C-BIOS for MSX,

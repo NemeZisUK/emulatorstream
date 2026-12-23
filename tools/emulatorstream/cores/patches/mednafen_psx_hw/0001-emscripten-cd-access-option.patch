@@ -1,0 +1,32 @@
+diff --git a/libretro.cpp b/libretro.cpp
+index b9ce511..4e73d1e 100644
+--- a/libretro.cpp
++++ b/libretro.cpp
+@@ -3114,11 +3114,7 @@ bool retro_load_game_special(unsigned, const struct retro_game_info *, size_t)
+    return false;
+ }
+ 
+-#ifdef EMSCRIPTEN
+-static bool cdimagecache = true;
+-#else
+ static bool cdimagecache = false;
+-#endif
+ 
+ static bool boot = true;
+ 
+@@ -3137,7 +3133,6 @@ static void check_variables(bool startup)
+ {
+    struct retro_variable var = {0};
+ 
+-#ifndef EMSCRIPTEN
+    var.key = BEETLE_OPT(cd_access_method);
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+@@ -3157,7 +3152,6 @@ static void check_variables(bool startup)
+          cd_async = false;
+       }
+    }
+-#endif
+ 
+ #ifdef HAVE_LIGHTREC
+    var.key = BEETLE_OPT(cpu_dynarec);

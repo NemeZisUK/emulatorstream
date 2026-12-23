@@ -6,6 +6,7 @@ import { EJS_StreamError, parseContentRange, ifRangeValue } from "./stream.js";
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 const SYNC_RETRIES = 3;
 const SYNC_RUN = 4;
+const SYNC_MAX = 64;
 const AHEAD_MIN = 8;
 const AHEAD_MAX = 32;
 const AHEAD_PARALLEL = 2;
@@ -143,7 +144,8 @@ class EJS_StreamFile {
             const p = pos + done;
             const i = Math.floor(p / this.blockSize);
             const off = p - i * this.blockSize;
-            const b = this.cache.get(this.key(i)) || this.fetchSync(i, sequential);
+            const want = Math.floor((pos + n - 1) / this.blockSize) - i + 1;
+            const b = this.cache.get(this.key(i)) || this.fetchSync(i, Math.min(SYNC_MAX, Math.max(want, sequential ? SYNC_RUN : 1)));
             const take = Math.min(b.length - off, n - done);
             out.set(b.subarray(off, off + take), done);
             done += take;
@@ -173,10 +175,11 @@ class EJS_StreamFile {
         throw this.error;
     }
 
-    // Blocking fetch of block i (plus following uncached blocks when reading sequentially); returns block i
-    fetchSync(i, sequential) {
+    // Blocking fetch of block i plus up to run-1 following uncached blocks; returns block i
+    fetchSync(i, run) {
         let end = i + 1;
-        const limit = Math.min(this.blocks, i + (sequential ? SYNC_RUN : 1));
+        const fit = Math.max(1, Math.floor(this.cache.limit / this.blockSize / 2));
+        const limit = Math.min(this.blocks, i + Math.min(run, fit));
         while (end < limit && !this.cache.has(this.key(end))) end++;
         const start = i * this.blockSize;
         const last = Math.min(this.size, end * this.blockSize) - 1;

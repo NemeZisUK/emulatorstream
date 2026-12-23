@@ -39,6 +39,8 @@
     window.EJS_gameManifest = q.get("manifest");
     if (!q.get("core")) delete window.EJS_core;
   }
+  // Stream block cache size in MB: &cache=16
+  if (q.get("cache")) window.EJS_streamCacheSize = Number(q.get("cache"));
   // Bearer auth test: &token=T, &gettoken=T (getToken returns T; with &token=old it tests the 401 refresh)
   if (q.get("token") || q.get("gettoken")) {
     window.EJS_streamAuth = { type: "bearer" };

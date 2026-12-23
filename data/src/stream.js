@@ -1,5 +1,5 @@
 // EmulatorStream.js streaming client: manifest loading, probe and auth (docs/streaming-protocol.md).
-// Files are loaded whole into memory for now; block-by-block reads come with the streaming file layer.
+// Whole-file loads live here; block-by-block reads are in streamfs.js.
 
 const PROTOCOL_VERSION = 1;
 const DEFAULT_BLOCK = 256 * 1024;

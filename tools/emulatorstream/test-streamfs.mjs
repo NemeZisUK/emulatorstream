@@ -101,7 +101,11 @@ await withServer(8793, [], async (base) => {
     eq(syncCalls.length, 0, "first block = no request");
 
     ok(same(readAt(sf, BS * 7 - 5, 10), big.subarray(BS * 7 - 5, BS * 7 + 5)), "read across block boundary");
-    eq(syncCalls, [`bytes=${BS * 6}-${BS * 7 - 1}`, `bytes=${BS * 7}-${BS * 8 - 1}`], "random read = single blocks");
+    eq(syncCalls, [`bytes=${BS * 6}-${BS * 8 - 1}`], "read across 2 blocks = one request");
+
+    syncCalls = [];
+    ok(same(readAt(sf, BS * 30 + 1, 10), big.subarray(BS * 30 + 1, BS * 30 + 11)), "random small read");
+    eq(syncCalls, [`bytes=${BS * 30}-${BS * 31 - 1}`], "random read = single block");
 
     ok(same(readAt(sf, big.length - 50, 500), big.subarray(big.length - 50)), "read past end is short");
     eq(readAt(sf, big.length, 10).length, 0, "read at end = 0");
@@ -132,6 +136,19 @@ await withServer(8794, [], async (base) => {
     ok(sf.stats.aheadRequests > 0, "read-ahead requests made", JSON.stringify(sf.stats));
     ok(syncCalls.length <= 2, "sequential read mostly from read-ahead", `${syncCalls.length} sync: ${syncCalls.join(" ")}`);
     eq(sf.inflight.size, 0, "no read-ahead left in flight");
+});
+
+// ---------- one read of the whole file (cores that load the file into memory) ----------
+await withServer(8800, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange });
+    syncCalls = [];
+    ok(same(readAt(sf, 0, big.length), big), "whole-file read matches");
+    eq(syncCalls, [`bytes=${BS}-${BS * 41 - 1}`].map((r) => r.replace(`${BS * 41 - 1}`, `${big.length - 1}`)), "whole-file read = one big request");
+    const small = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 8), { syncGet: syncGetWithRange });
+    syncCalls = [];
+    ok(same(readAt(small, 0, big.length), big), "whole-file read with a small cache matches");
+    ok(syncCalls.length >= 10 && syncCalls.every((r) => { const [a, b] = r.slice(6).split("-").map(Number); return b - a + 1 <= BS * 4; }), "runs capped to half the cache", syncCalls.length + " requests");
 });
 
 // ---------- small cache: eviction, still correct ----------

@@ -8,6 +8,7 @@ import { EJS_SETUP } from "./setup.js";
 import { Netplay } from "./netplay.js";
 import { EJS_Frontend } from "./frontend.js";
 import { EJS_Stream } from "./stream.js";
+import { EJS_BlockCache, EJS_StreamFile, mountStreamFile, DEFAULT_CACHE_BYTES } from "./streamfs.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1061,7 +1062,7 @@ class EmulatorJS {
     /**
      * Download all necessary files and start the game
      */
-    writeStreamFile(path, data) {
+    makeStreamDirs(path) {
         const FS = this.gameManager.FS;
         const parts = path.split("/");
         let dir = "";
@@ -1069,15 +1070,44 @@ class EmulatorJS {
             dir += "/" + parts[i];
             if (!FS.analyzePath(dir).exists) FS.mkdir(dir);
         }
-        FS.writeFile("/" + path, data);
+    }
+    writeStreamFile(path, data) {
+        this.makeStreamDirs(path);
+        this.gameManager.FS.writeFile("/" + path, data);
+    }
+    // Block cache size from EJS_streamCacheSize (MB), else the 64 MB default
+    streamCacheBytes() {
+        const mb = Number(this.config.streamCacheSize);
+        return Number.isFinite(mb) && mb >= 4 ? Math.floor(mb * 1024 * 1024) : DEFAULT_CACHE_BYTES;
+    }
+    // Shown once when a streamed read fails during play (the core only sees a read error); stays up, the error is sticky
+    onStreamError(e) {
+        console.error("[EJS STREAM]", e);
+        this.frontend.displayMessage(e.name === "EJS_StreamError" ? e.message : "Network Error", 3600000, undefined, "error");
     }
     /**
-     * Manifest mode: fetch every listed file (whole, for now) straight into the emulator filesystem.
-     * Never touches IndexedDB. Returns { extracted } (file names when the boot file was an archive) or null on error.
+     * Totals for every streamed file: bytes fetched (sync + read-ahead), requests and cache counters
+     */
+    streamStats() {
+        const files = (this.streamFiles || []).map((sf) => Object.assign({ path: sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null }, sf.stats));
+        const c = this.streamCache;
+        return {
+            files,
+            fetchedBytes: files.reduce((n, f) => n + f.syncBytes + f.aheadBytes, 0),
+            cache: c ? { limit: c.limit, bytes: c.bytes, blocks: c.map.size, hits: c.hits, misses: c.misses, evicted: c.evicted } : null
+        };
+    }
+    /**
+     * Manifest mode: files marked `stream` are mounted as block-streamed nodes, the rest are fetched whole into
+     * the emulator filesystem. Never touches IndexedDB.
+     * Returns { extracted } (file names when the boot file was an archive) or null on error.
      */
     async downloadStreamFiles() {
         const s = this.stream;
-        const total = s.files.reduce((sum, f) => sum + f.size, 0) || 1;
+        const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(this.getCore()) || this.config.dontExtractRom === true;
+        const isBootArchive = (f) => f.path === s.boot && ["zip", "7z", "rar"].includes(f.path.split(".").pop().toLowerCase()) && !dontExtract;
+        const streamed = (f) => f.stream && f.size > 0 && !isBootArchive(f);
+        let total = s.files.reduce((sum, f) => sum + (streamed(f) ? Math.min(f.size, s.blockSize) : f.size), 0) || 1;
         let loaded = 0, shown = -1;
         const onBytes = (n) => {
             loaded += n;
@@ -1087,14 +1117,30 @@ class EmulatorJS {
                 this.frontend.setLoadingText("Download Game Data", " " + pct + "%");
             }
         };
-        const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(this.getCore()) || this.config.dontExtractRom === true;
         let extracted = null;
+        this.streamCache = new EJS_BlockCache(this.streamCacheBytes());
+        this.streamFiles = [];
+        this.on("exit", () => this.streamCache && this.streamCache.clear());
         try {
             for (const f of s.files) {
+                const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
+                const fsPath = subdir ? subdir + "/" + f.path : f.path;
+                if (streamed(f)) {
+                    const sf = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug });
+                    if (sf) {
+                        this.makeStreamDirs(fsPath);
+                        mountStreamFile(this.gameManager.FS, "/" + fsPath, sf, (e) => this.onStreamError(e));
+                        this.streamFiles.push(sf);
+                        onBytes(Math.min(f.size, s.blockSize));
+                        if (this.debug) console.log("[EJS STREAM] Streaming " + f.path + " (" + f.size + " bytes)");
+                        continue;
+                    }
+                    // Server ignores Range: this file is loaded whole after all
+                    total += f.size - Math.min(f.size, s.blockSize);
+                }
                 const { bytes, rangeOk } = await s.loadWhole(f, onBytes);
                 if (this.debug) console.log("[EJS STREAM] Loaded " + f.path + " (" + f.size + " bytes, " + (rangeOk === false ? "no Range" : "Range") + ")");
-                const ext = f.path.split(".").pop().toLowerCase();
-                if (f.path === s.boot && ["zip", "7z", "rar"].includes(ext) && !dontExtract) {
+                if (isBootArchive(f)) {
                     if (!this.compression) this.compression = new EJS_COMPRESSION(this);
                     extracted = [];
                     await this.compression.decompress(bytes, (m, appendMsg) => {
@@ -1107,8 +1153,7 @@ class EmulatorJS {
                     });
                     continue;
                 }
-                const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
-                this.writeStreamFile(subdir ? subdir + "/" + f.path : f.path, bytes);
+                this.writeStreamFile(fsPath, bytes);
             }
             for (const [path, text] of Object.entries(s.generated)) {
                 this.writeStreamFile(path, text);

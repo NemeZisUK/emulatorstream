@@ -104,9 +104,15 @@ The manifest is loaded when the player presses start, before the core, so `syste
 core runs: a specific core set by the host in `EJS_core` (e.g. `mednafen_psx_hw`) > manifest `core` > manifest
 `system` > `EJS_core` as a system name. `title` fills `EJS_gameName` when the host didn't set one.
 
-Client version 1 (step 4) loads every listed file whole into memory (probe block + one range for the rest, guarded
-by `If-Range`) and writes `generated` files next to them; a boot zip/7z is unpacked as in plain mode. Reading blocks
-on demand while the game runs comes with the streaming file layer (step 6). Code: `data/src/stream.js`.
+Files with `stream: true` (2.3) are read block by block while the game runs; the rest are loaded whole into memory
+(probe block + one range for the rest, guarded by `If-Range`). `generated` files are written next to them, and a boot
+zip/7z is always loaded whole and unpacked as in plain mode. If the server ignores `Range`, streamed files fall back
+to a whole load. Code: `data/src/stream.js` (manifest, whole loads), `data/src/streamfs.js` (block reads).
+
+Block cache size (RAM only, shared by the game's streamed files, freed on exit):
+```js
+EJS_streamCacheSize = 64; // MB, default 64, minimum 4
+```
 
 ### 2.2 Format
 JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schema.json).
@@ -216,6 +222,10 @@ On `401`/`403` during play the client pauses the core, refreshes once (new token
   `4xx` other than 401/403/408/429 are fatal. `429`/`503` honour `Retry-After`.
 - Requests use `cache: "no-store"`, `credentials` per auth type, `If-Range` after the first reply.
 - The no-store rule applies to every role except `support`.
+- Blocks fetched on a cache miss use a synchronous request, which can't set `cache: "no-store"`; the "no copy kept"
+  guarantee for those relies on the server's `Cache-Control: no-store` (1.3).
+- A read error during play (connection lost, file changed, auth expired) is sticky for that file: the core gets a
+  read error and the player sees the message from section 4, which stays on screen.
 
 ## 4. Errors shown to the player
 | Case | Message |
@@ -225,6 +235,7 @@ On `401`/`403` during play the client pauses the core, refreshes once (new token
 | 404 | "Game file not found: <path>" |
 | File changed | "The game file changed on the server while playing. Reload to start again." |
 | Auth failed after refresh | "Not allowed to read the game files (signed in? link expired?)." |
+| Server gone during play | "Lost the connection to the game server." |
 | Unknown manifest version | "This game list needs a newer EmulatorStream.js (manifest version N)." |
 
 ## Appendix A: server examples
