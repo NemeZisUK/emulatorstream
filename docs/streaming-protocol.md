@@ -100,6 +100,11 @@ EJS_gameManifest = { emulatorstream: 1, files: [ ... ] };                  // ob
 ```
 `EJS_gameUrl` keeps working (plain mode). If both are set, the manifest wins.
 
+Plain mode streams too, for cores that mount a game zip themselves (DOSBox Pure): the client sends a 1-byte range
+request, and if the server answers `206` and the file is at least 8 MiB, it is streamed as a one-file manifest (and its
+seek index is looked for, 2.5.2). Otherwise it's loaded whole as before. Hosts change this with
+`EJS_streamGameUrl = false` (never) or `true` (any core).
+
 The manifest is loaded when the player presses start, before the core, so `system` / `core` can choose it. Which
 core runs: a specific core set by the host in `EJS_core` (e.g. `mednafen_psx_hw`) > manifest `core` > manifest
 `system` > `EJS_core` as a system name. `title` fills `EJS_gameName` when the host didn't set one.
@@ -247,6 +252,29 @@ streamed support file whose path is the zip's path + `.esidx`:
   used to decode the wrong data.
 - `manifest.mjs generate` adds the index when it finds `<zip>.esidx` next to the zip (or in `--index-dir`).
 - File format: [seek-index.md](seek-index.md).
+
+#### 2.5.2 Index lookup and servers that build indexes
+For a streamed boot zip on a zip-mounting core, when the manifest lists no `<zip>.esidx` (or there is no manifest), the
+client asks for one at the zip's URL + `.esidx` with `Range: bytes=0-0`:
+
+| Reply | Client |
+|---|---|
+| `206` | adds the index as a streamed support file (as in 2.5.1) |
+| `202` + JSON (below) | the server is building it: shows "Preparing game for first play NN%" and asks again after `retryMs` |
+| anything else (`404`, network error) | plays without an index |
+
+```json
+{ "emulatorstream": "indexing", "done": 52428800, "total": 396361728, "queued": 0, "etaSeconds": 61, "retryMs": 1000 }
+```
+- `done` / `total` = uncompressed bytes read so far / to read; `queued` = builds ahead of this one (0 = running);
+  `etaSeconds` may be `null` until the server has a speed estimate. `retryMs` is clamped to 250-5000 ms by the client.
+- The `202` carries no `Content-Range`, so a plain static server never triggers it. Values go in the body because
+  `Retry-After` isn't readable cross-origin without `Expose-Headers`.
+- The first play of a game waits for the index once; later plays get `206` at once. A host can avoid the wait by
+  indexing its library in advance (`seekindex.mjs build-all`).
+- Reference implementation: `tools/emulatorstream/indexer.mjs`, used by `dev-server.mjs --index-dir DIR --auto-index`
+  (one build at a time in a worker thread, indexes written to DIR only, never into the game library; a zip with nothing
+  to index gets a small `<zip>.esidx.none` marker so it's checked once; a changed zip gets a new index).
 
 ### 2.6 Auth
 The protocol carries no passwords. Three options, chosen by the host:

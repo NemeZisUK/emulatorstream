@@ -551,9 +551,49 @@ class EmulatorJS {
         if (this.debug) console.log("[EJS STREAM] Manifest loaded:", s.files.length, "files, boot", s.boot, "system", this.config.system);
         return true;
     }
+    /**
+     * No manifest: stream the game URL when the core mounts zips itself (or EJS_streamGameUrl is true) and the
+     * server answers Range. Otherwise the game is loaded whole as before.
+     */
+    async openUrlStream() {
+        const url = this.config.gameUrl;
+        const v = this.config.streamGameUrl;
+        if (v === false || typeof url !== "string" || /^(blob|data):/i.test(url)) return;
+        if (v !== true && !CONSTS.zipStreamCores.includes(this.getCore())) return;
+        this.frontend.setLoadingText("Download Game List");
+        try {
+            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug);
+            if (s) this.stream = s;
+        } catch (e) {
+            if (this.debug) console.log("[EJS STREAM] Not streaming the game URL:", e);
+        }
+    }
+    // Waits for the server's seek index of a streamed boot zip, showing "Preparing game for first play" while it's built
+    async addSeekIndex() {
+        const s = this.stream;
+        if (!s || !/\.zip$/i.test(s.boot) || !CONSTS.zipStreamCores.includes(this.getCore())) return;
+        try {
+            await s.addSeekIndex(s.boot, (p) => {
+                let suffix = "";
+                if (p.queued > 0) suffix = " (" + this.frontend.localization("waiting for") + " " + p.queued + ")";
+                else if (p.total > 0) suffix = " " + Math.floor(p.done / p.total * 100) + "%" + (p.etaSeconds > 0 ? " (" + this.frontend.localization("about") + " " + this.formatSeconds(p.etaSeconds) + ")" : "");
+                this.frontend.setLoadingText("Preparing game for first play", suffix);
+            });
+        } catch (e) {
+            if (this.debug) console.log("[EJS STREAM] No seek index:", e);
+        }
+    }
+    formatSeconds(s) {
+        return s < 90 ? Math.ceil(s) + " s" : Math.ceil(s / 60) + " min";
+    }
     downloadGameCore() {
         if (this.config.gameManifest && !this.stream) {
-            this.openStreamManifest().then((ok) => { if (ok) this.downloadGameCore(); });
+            this.openStreamManifest().then((ok) => { if (ok) this.addSeekIndex().then(() => this.downloadGameCore()); });
+            return;
+        }
+        if (!this.config.gameManifest && !this.urlStreamChecked) {
+            this.urlStreamChecked = true;
+            this.openUrlStream().then(() => this.addSeekIndex()).then(() => this.downloadGameCore());
             return;
         }
         this.frontend.setLoadingText("Download Game Core");

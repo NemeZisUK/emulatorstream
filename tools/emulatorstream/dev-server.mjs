@@ -13,9 +13,12 @@
 //   --host H        address to listen on (default 127.0.0.1; e.g. a LAN IP to test from other devices)
 //   --throttle MBIT limit /games/ and /bios/ to MBIT megabits/s in total (one shared link), to test slow networks
 //   --latency MS    wait MS before answering each /games/ and /bios/ request (added round-trip time)
+//   --index-dir DIR serve seek indexes for /games/<zip>.esidx from DIR too (mirrors the game folder; written by the indexer)
+//   --auto-index    with --index-dir: build a missing index when it's asked for (answers 202 + progress until ready)
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { AutoIndexer } from "./indexer.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
@@ -36,6 +39,10 @@ const host = opt("--host", "127.0.0.1");
 const throttle = Number(opt("--throttle", "0"));
 const latency = Number(opt("--latency", "0"));
 if (!(throttle >= 0) || !(latency >= 0)) { console.error("--throttle and --latency must be numbers >= 0"); process.exit(2); }
+const indexDir = opt("--index-dir", null) ? path.resolve(opt("--index-dir")) : null;
+if (flag("--auto-index") && !indexDir) { console.error("--auto-index needs --index-dir"); process.exit(2); }
+if (indexDir && games && (indexDir === games || indexDir.startsWith(games + path.sep))) { console.error("--index-dir must be outside the game folder"); process.exit(2); }
+const indexer = indexDir && games ? new AutoIndexer({ gamesDir: games, indexDir, auto: flag("--auto-index") }) : null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -105,6 +112,16 @@ const server = http.createServer(async (req, res) => {
     if (token && isGame && req.headers.authorization !== "Bearer " + token) { res.writeHead(401, headers).end(); log(401, 0); return; }
 
     let target = file;
+    if (indexer && isGame && !isBios && target && /\.zip\.esidx$/i.test(target)) {
+        const s = indexer.status(target.slice(0, -".esidx".length));
+        if (s && s.job) {
+            const body = JSON.stringify({ emulatorstream: "indexing", ...s.job, retryMs: 1000 });
+            res.writeHead(202, { ...headers, "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
+            log(202, 0);
+            return;
+        }
+        target = s ? s.file : null;
+    }
     if (target && fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, "index.html");
     if (!target || !fs.existsSync(target)) { res.writeHead(404, headers).end("not found"); log(404, 0); return; }
     const st = fs.statSync(target);
@@ -135,5 +152,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-    console.log(`EmulatorStream.js dev server: http://${host}:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}${throttle ? "  throttle " + throttle + " Mbit/s" : ""}${latency ? "  latency " + latency + " ms" : ""}`);
+    console.log(`EmulatorStream.js dev server: http://${host}:${port}/  root=${root}${games ? "  games=" + games + " (read-only)" : ""}${bios ? "  bios=" + bios + " (read-only)" : ""}${isolate ? "  COOP/COEP (" + coep + ") on" : ""}${noStore ? "  no-store on /games/ + /bios/" : "  game cache allowed"}${throttle ? "  throttle " + throttle + " Mbit/s" : ""}${latency ? "  latency " + latency + " ms" : ""}${indexer ? "  indexes=" + indexDir + (indexer.auto ? " (auto-build)" : "") : ""}`);
 });

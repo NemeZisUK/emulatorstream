@@ -3,7 +3,7 @@
 A Deflate stream can only be decoded from its start. A DOS game zip with a 640 MB CD image inside is one Deflate
 member, so a read near the end of the image means inflating everything before it, and over the network it means
 downloading it. The seek index stores **restart points**: places where decoding can begin without anything before them.
-With restart points every 512 KiB, a jump costs one ~32 KiB window plus on average ~150-250 KiB of compressed data.
+With restart points every 256 KiB, a jump costs one ~32 KiB window plus on average ~75-125 KiB of compressed data.
 
 The zip is never changed. The index is a separate file, built once per zip, served by any plain HTTP server.
 
@@ -17,7 +17,7 @@ node tools/emulatorstream/seekindex.mjs verify "Full Throttle (1995).zip" --inde
 | Option | Default | |
 |---|---|---|
 | `--out-dir DIR` | next to the zip | where `<zip name>.esidx` goes |
-| `--step KIB` | 512 | output distance between restart points (smaller = faster seeks, bigger index) |
+| `--step KIB` | 256 | output distance between restart points (smaller = faster seeks, bigger index) |
 | `--min-size MIB` | 8 | only Deflate members at least this big get restart points |
 | `--add-to FILE` | | add the index to a manifest (sets `boot` to the zip if missing) |
 | `--url URL` | | with `--add-to`: where the index is served |
@@ -25,12 +25,23 @@ node tools/emulatorstream/seekindex.mjs verify "Full Throttle (1995).zip" --inde
 `build` inflates each big member once and checks its size and CRC against the zip, so a broken zip fails here.
 `verify` restarts decoding at every point and checks 4 KiB against a CRC stored at build time.
 
-Measured on eXoDOS zips (Deflate CD images, 512 KiB step):
+A whole library in one go (same relative paths under the output folder; up-to-date indexes are skipped, zips with
+nothing to index are remembered in a small `<zip>.esidx.none` file, `--force` rebuilds everything):
 
-| Game | Zip | Index | % of zip | Build |
-|---|---|---|---|---|
-| Ultima VIII | 70 MB | 3.6 MB | 5.4 % | 10 s |
-| Full Throttle | 405 MB | 24.4 MB | 6.3 % | 60 s |
+```
+node tools/emulatorstream/seekindex.mjs build-all /srv/roms/dos --out-dir /srv/esidx/dos
+```
+
+Or let the server build them when a game is first played: `dev-server.mjs --index-dir DIR --auto-index`
+(streaming-protocol.md §2.5.2). The player sees "Preparing game for first play NN%" once per game.
+
+Measured on eXoDOS zips (Deflate CD images; build time is mostly reading the zip, here from a ~3.5 MB/s share):
+
+| Game | Zip | Step | Index | % of zip | Build |
+|---|---|---|---|---|---|
+| Ultima VIII | 70 MB | 512 KiB | 3.6 MB | 5.4 % | 10 s |
+| Full Throttle | 405 MB | 512 KiB | 24.4 MB | 6.3 % | 60 s |
+| Discworld | 226 MB | 256 KiB | 26.8 MB | 12.4 % | 66 s |
 
 Points sit on Deflate block boundaries, so very compressible data can have fewer points than size / step. That is fine:
 the compressed distance between them is what costs time, and that stays small.

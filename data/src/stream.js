@@ -82,6 +82,69 @@ class EJS_Stream {
         return new EJS_Stream(manifest, manifestUrl, auth, debug);
     }
 
+    /**
+     * No manifest: stream a single game file from its URL when the server answers Range and the file is big enough
+     * to be worth it. Returns null when it isn't (the caller loads the file whole as usual).
+     */
+    static async fromUrl(url, auth, debug) {
+        const abs = new URL(url, document.baseURI);
+        let name;
+        try { name = decodeURIComponent(abs.pathname.split("/").pop() || ""); } catch (e) { return null; }
+        if (checkPath(name)) return null;
+        const s = new EJS_Stream({ emulatorstream: PROTOCOL_VERSION, files: [{ path: name, size: 0, url: abs.href }] }, null, auth, debug);
+        const r = await s.sizeOf(abs.href);
+        if (!r || r.status !== 206 || !(r.size >= WHOLE_FILE_LIMIT)) {
+            if (debug) console.log("[EJS STREAM] Not streaming " + name + " (" + (r ? "status " + r.status + ", size " + r.size : "no answer") + ")");
+            return null;
+        }
+        s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [{ path: name, size: r.size, url: abs.href, stream: true }], boot: name });
+        return s;
+    }
+
+    // 1-byte Range request: { status, size (total from Content-Range, or null), body (parsed JSON for a 202) }, or null
+    async sizeOf(url) {
+        let res;
+        try {
+            res = await fetch(url, { headers: await this.requestHeaders({ Range: "bytes=0-0" }), credentials: this.authType === "cookie" ? "include" : "same-origin", cache: "no-store" });
+        } catch (e) {
+            return null;
+        }
+        let body = null;
+        if (res.status === 202) {
+            try { body = await res.json(); } catch (e) { body = null; }
+        } else {
+            res.body?.cancel();
+        }
+        const cr = res.status === 206 ? parseContentRange(res.headers.get("Content-Range")) : null;
+        return { status: res.status, size: cr ? cr.total : null, body };
+    }
+
+    /**
+     * Seek index for a streamed zip (docs/streaming-protocol.md §2.5.1-2.5.2): adds "<zip>.esidx" when the server has
+     * one. While the server is still building it (202), onProgress(info) is called and the request repeated.
+     * Returns true when an index was added.
+     */
+    async addSeekIndex(zipPath, onProgress) {
+        const zip = this.files.find((f) => f.path === zipPath);
+        const idxPath = zipPath + ".esidx";
+        if (!zip || !zip.stream || this.files.some((f) => f.path === idxPath)) return false;
+        const u = new URL(zip.url);
+        u.pathname += ".esidx";
+        for (;;) {
+            const r = await this.sizeOf(u.href);
+            if (r && r.status === 206 && r.size > 0) {
+                const m = Object.assign({}, this.manifest, { files: this.manifest.files.concat([{ path: idxPath, size: r.size, url: u.href, role: "support", stream: true }]) });
+                if (!m.boot) m.boot = this.boot;
+                this.setManifest(m);
+                if (this.debug) console.log("[EJS STREAM] Seek index " + idxPath + " (" + r.size + " bytes)");
+                return true;
+            }
+            if (!r || r.status !== 202 || !r.body || r.body.emulatorstream !== "indexing") return false;
+            if (onProgress) onProgress(r.body);
+            await sleep(Math.min(Math.max(Number(r.body.retryMs) || 1000, 250), 5000));
+        }
+    }
+
     static async fetchManifest(url, auth) {
         const authType = auth?.type || null;
         const canRefresh = authType === "bearer" && typeof auth.getToken === "function";

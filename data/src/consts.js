@@ -53,6 +53,9 @@ export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro
 
 export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 
+// Cores that mount a game zip themselves: a big zip is streamed even without a manifest, and its seek index is used
+export const zipStreamCores = ["dosbox_pure"];
+
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")
 export const biosSubdir = {
     "neocd": "neocd"

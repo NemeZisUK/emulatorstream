@@ -4,11 +4,14 @@
 //
 // node tools/emulatorstream/seekindex.mjs build <zip> [zip...] [options]
 //   --out-dir DIR     write <zip name>.esidx here (default: next to the zip)
-//   --step KIB        output distance between restart points (default 512)
+//   --step KIB        output distance between restart points (default 256)
 //   --min-size MIB    only index Deflate members at least this big (default 8)
 //   --add-to FILE     add the index to this manifest (as a streamed "support" file next to the zip)
 //   --url URL         with --add-to: the index file's "url" (when it isn't served next to the zip)
 //   --quiet
+// node tools/emulatorstream/seekindex.mjs build-all <dir> --out-dir DIR [--step KIB] [--min-size MIB] [--force]
+//   indexes every zip under <dir> into the same relative paths under DIR; skips zips whose index is up to date
+//   and remembers zips with nothing to index (<zip>.esidx.none)
 // node tools/emulatorstream/seekindex.mjs verify <zip> [--index FILE] [--every N]
 //   restarts inflating from every Nth restart point (default 1) and checks 4 KiB against the stored CRC
 // node tools/emulatorstream/seekindex.mjs info <index>
@@ -210,11 +213,18 @@ function memberReader(fd, dataOffset) {
     return (pos, buf, len) => fs.readSync(fd, buf, 0, len, dataOffset + pos);
 }
 
+export const DEFAULT_STEP_KIB = 256, DEFAULT_MIN_SIZE_MIB = 8;
+
+// Deflate members big enough to get restart points (reads only the zip's central directory)
+export function indexableMembers(zipFile, minSizeMiB = DEFAULT_MIN_SIZE_MIB) {
+    const minSize = minSizeMiB * 1048576;
+    return zipIndex(zipFile).entries.filter((e) => e.method === 8 && e.size >= minSize && e.size < 2 ** 32 && e.csize < 2 ** 32);
+}
+
 export function buildIndex(zipFile, outFile, o = {}) {
-    const step = (o.stepKiB ?? 512) * 1024, minSize = (o.minSizeMiB ?? 8) * 1048576;
+    const step = (o.stepKiB ?? DEFAULT_STEP_KIB) * 1024;
     const zsize = fs.statSync(zipFile).size;
-    const { entries } = zipIndex(zipFile);
-    const members = entries.filter((e) => e.method === 8 && e.size >= minSize && e.size < 2 ** 32 && e.csize < 2 ** 32);
+    const members = indexableMembers(zipFile, o.minSizeMiB ?? DEFAULT_MIN_SIZE_MIB);
     if (!members.length) return null;
     const maxCount = (m) => Math.ceil(m.size / step) + 2;
     let entriesOfs = HEADER + members.length * MEMBER;
@@ -222,6 +232,13 @@ export function buildIndex(zipFile, outFile, o = {}) {
     const tmp = outFile + ".tmp";
     const fd = fs.openSync(zipFile, "r"), wfd = fs.openSync(tmp, "w");
     const stats = [];
+    // o.onProgress(done, total): uncompressed bytes inflated so far, at most every 250 ms
+    const totalBytes = members.reduce((n, m) => n + m.size, 0);
+    let doneBefore = 0, lastReport = 0;
+    const report = (done) => {
+        const now = Date.now();
+        if (o.onProgress && now - lastReport >= 250) { lastReport = now; o.onProgress(done, totalBytes); }
+    };
     try {
         let blobPos = entriesOfs;
         const head = Buffer.alloc(HEADER + members.length * MEMBER);
@@ -240,6 +257,7 @@ export function buildIndex(zipFile, outFile, o = {}) {
                 // CRC of the first CHECK_LEN bytes after each restart point (for verify)
                 const chunkStart = produced;
                 produced += chunk.length;
+                report(doneBefore + produced);
                 for (const p of pendingChecks) {
                     if (p.done) continue;
                     const a = Math.max(p.from, chunkStart), b = Math.min(p.from + CHECK_LEN, produced);
@@ -281,6 +299,7 @@ export function buildIndex(zipFile, outFile, o = {}) {
             head.writeUInt32LE(parseInt(m.crc32, 16), mo + 16);
             head.writeUInt32LE(pts.length, mo + 20);
             head.writeBigUInt64LE(BigInt(layout[mi]), mo + 24);
+            doneBefore += m.size;
             const secs = (Date.now() - t0) / 1000;
             stats.push({ name: m.name, size: m.size, points: pts.length, seconds: +secs.toFixed(1) });
             if (!o.quiet) console.error(`  ${m.name}: ${pts.length} points, ${(m.size / 1048576).toFixed(0)} MB in ${secs.toFixed(1)} s`);
@@ -353,6 +372,74 @@ export function verifyIndex(zipFile, indexFile, every = 1) {
     return { checked, failed };
 }
 
+// ---------- up-to-date checks (auto-indexer, build-all) ----------
+
+const statOrNull = (f) => { try { return fs.statSync(f); } catch { return null; } };
+
+function headerZipSize(indexFile) {
+    const fd = fs.openSync(indexFile, "r");
+    try {
+        const b = Buffer.alloc(HEADER);
+        if (fs.readSync(fd, b, 0, HEADER, 0) < HEADER || !b.subarray(0, 8).equals(MAGIC)) return -1;
+        return Number(b.readBigUInt64LE(8));
+    } finally { fs.closeSync(fd); }
+}
+
+/**
+ * "fresh" = index matches the zip (size in the header, written after the zip), "none" = the zip was checked and has
+ * nothing to index (marker <index>.none), "missing" = build one, "nozip" = the zip doesn't exist
+ */
+export function indexState(zipFile, indexFile) {
+    const zst = statOrNull(zipFile);
+    if (!zst || !zst.isFile()) return "nozip";
+    const ist = statOrNull(indexFile);
+    if (ist && ist.mtimeMs >= zst.mtimeMs && headerZipSize(indexFile) === zst.size) return "fresh";
+    try {
+        const n = JSON.parse(fs.readFileSync(indexFile + ".none", "utf8"));
+        if (n.zipSize === zst.size && n.zipMtimeMs === Math.floor(zst.mtimeMs)) return "none";
+    } catch { /* no marker */ }
+    return "missing";
+}
+
+// Builds the index, or writes the "nothing to index" marker. Creates the output folder.
+export function buildOrMark(zipFile, indexFile, o = {}) {
+    fs.mkdirSync(path.dirname(indexFile), { recursive: true });
+    const zst = fs.statSync(zipFile);
+    const r = buildIndex(zipFile, indexFile, o);
+    if (r) { fs.rmSync(indexFile + ".none", { force: true }); return r; }
+    fs.rmSync(indexFile, { force: true });
+    fs.writeFileSync(indexFile + ".none", JSON.stringify({ zipSize: zst.size, zipMtimeMs: Math.floor(zst.mtimeMs) }) + "\n");
+    return null;
+}
+
+function* zipsUnder(dir, rel = "") {
+    for (const d of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+        const r = rel ? rel + "/" + d.name : d.name;
+        if (d.isDirectory()) yield* zipsUnder(dir, r);
+        else if (d.isFile() && /\.zip$/i.test(d.name)) yield r;
+    }
+}
+
+export function buildAll(dir, outDir, o = {}) {
+    const counts = { built: 0, fresh: 0, none: 0, failed: 0 };
+    for (const rel of zipsUnder(dir)) {
+        const zip = path.join(dir, rel), idx = path.join(outDir, rel + ".esidx");
+        const state = o.force ? "missing" : indexState(zip, idx);
+        if (state === "fresh" || state === "none") { counts[state]++; continue; }
+        const t0 = Date.now();
+        try {
+            if (!indexableMembers(zip, o.minSizeMiB ?? DEFAULT_MIN_SIZE_MIB).length) { buildOrMark(zip, idx, o); counts.none++; continue; }
+            const r = buildOrMark(zip, idx, { ...o, quiet: true });
+            counts.built++;
+            if (!o.quiet) console.log(`${rel}: ${(r.size / 1048576).toFixed(1)} MB index (${(r.size / r.zipSize * 100).toFixed(1)} %), ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+        } catch (e) {
+            counts.failed++;
+            console.error(`${rel}: ${e.message}`);
+        }
+    }
+    return counts;
+}
+
 // ---------- manifest ----------
 
 export function addToManifest(manifestFile, zipPathInManifest, indexFile, url) {
@@ -377,7 +464,7 @@ function parseArgs(argv) {
         const a = argv[i];
         if (!a.startsWith("--")) { o._.push(a); continue; }
         const k = a.slice(2);
-        if (["quiet"].includes(k)) o[k] = true;
+        if (["quiet", "force"].includes(k)) o[k] = true;
         else o[k] = argv[++i];
     }
     return o;
@@ -393,10 +480,16 @@ async function main(argv) {
             const t0 = Date.now();
             if (!o.quiet) console.error(path.basename(z));
             const r = buildIndex(z, out, { stepKiB: o.step ? +o.step : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, quiet: o.quiet });
-            if (!r) { console.error(`  no Deflate member ≥ ${o["min-size"] ?? 8} MiB, no index written`); continue; }
+            if (!r) { console.error(`  no Deflate member ≥ ${o["min-size"] ?? DEFAULT_MIN_SIZE_MIB} MiB, no index written`); continue; }
             console.log(`${out}: ${(r.size / 1048576).toFixed(1)} MB (${(r.size / r.zipSize * 100).toFixed(1)} % of the zip), ${((Date.now() - t0) / 1000).toFixed(0)} s`);
             if (o["add-to"]) addToManifest(o["add-to"], null, out, o.url);
         }
+    } else if (cmd === "build-all") {
+        if (o._.length !== 1 || !o["out-dir"]) throw new Error("build-all: give one folder and --out-dir");
+        const t0 = Date.now();
+        const c = buildAll(o._[0], o["out-dir"], { stepKiB: o.step ? +o.step : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, force: o.force, quiet: o.quiet });
+        console.log(`${c.built} built, ${c.fresh} already up to date, ${c.none} with nothing to index, ${c.failed} failed (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+        if (c.failed) process.exitCode = 1;
     } else if (cmd === "verify") {
         const z = o._[0];
         const r = verifyIndex(z, o.index ?? z + ".esidx", o.every ? +o.every : 1);
@@ -406,7 +499,7 @@ async function main(argv) {
         const idx = readIndex(o._[0]);
         console.log(JSON.stringify({ zipSize: idx.zipSize, step: idx.step, members: idx.members.map((m) => ({ dataOffset: m.dataOffset, csize: m.csize, size: m.size, crc32: m.crc32, points: m.count })) }, null, 2));
     } else {
-        console.error("usage: seekindex.mjs build <zip>... [--out-dir DIR] [--step KIB] [--min-size MIB] [--add-to MANIFEST] [--url URL]\n       seekindex.mjs verify <zip> [--index FILE] [--every N]\n       seekindex.mjs info <index>");
+        console.error("usage: seekindex.mjs build <zip>... [--out-dir DIR] [--step KIB] [--min-size MIB] [--add-to MANIFEST] [--url URL]\n       seekindex.mjs build-all <dir> --out-dir DIR [--step KIB] [--min-size MIB] [--force]\n       seekindex.mjs verify <zip> [--index FILE] [--every N]\n       seekindex.mjs info <index>");
         process.exitCode = 2;
     }
 }
