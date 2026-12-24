@@ -10,6 +10,8 @@
 //   --no-hash         skip sha1/crc32 (fast on big discs)
 //   --no-zip-index    don't add zip indexes
 //   --no-siblings     a single "(Disc N)" file doesn't pull in its other discs
+//   --index-dir DIR   look for "<zip>.esidx" seek indexes here instead of next to the zip (seekindex.mjs)
+//   --index-url URL   with --index-dir: URL prefix the index files are served from
 //
 // node tools/emulatorstream/manifest.mjs validate <manifest.json> [options]
 //   --dir DIR         check every file exists in DIR with the listed size
@@ -278,7 +280,18 @@ export async function generate(inputs, o = {}) {
                 warnings.push(...z.warnings.map((w) => `${rel}: ${w}`));
             } catch (e) { warnings.push(`${rel}: no zip index (${e.message})`); }
         }
+        if (/\.esidx$/i.test(rel)) Object.assign(entry, { role: "support", stream: true });
         m.files.push(entry);
+    }
+    // Seek index sidecars (seekindex.mjs): "<zip>.esidx" next to the zip or in --index-dir
+    for (const entry of [...m.files]) {
+        if (!/\.zip$/i.test(entry.path) || set.has(entry.path + ".esidx")) continue;
+        const name = path.basename(entry.path) + ".esidx";
+        const f = path.join(o.indexDir ? path.resolve(o.indexDir) : path.dirname(set.get(entry.path)), name);
+        if (!fs.existsSync(f)) continue;
+        const ie = { path: entry.path + ".esidx", size: fs.statSync(f).size, role: "support", stream: true };
+        if (o.indexUrl) ie.url = o.indexUrl.replace(/\/?$/, "/") + encodeURIComponent(name);
+        m.files.push(ie);
     }
     if (m.files.length === 1 && !m.generated) delete m.boot;
     return { manifest: m, warnings };
@@ -460,10 +473,10 @@ export async function probe(m, base, origin) {
 async function main(argv) {
     const [cmd, ...rest] = argv;
     const pos = [], o = {};
-    const valued = new Set(["--out", "--base", "--boot", "--system", "--core", "--title", "--id", "--dir", "--origin"]);
+    const valued = new Set(["--out", "--base", "--boot", "--system", "--core", "--title", "--id", "--dir", "--origin", "--index-dir", "--index-url"]);
     for (let i = 0; i < rest.length; i++) {
         const a = rest[i];
-        if (valued.has(a)) o[a.slice(2)] = rest[++i];
+        if (valued.has(a)) o[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = rest[++i];
         else if (a === "--probe") o.probe = rest[i + 1] && !rest[i + 1].startsWith("--") ? rest[++i] : true;
         else if (a.startsWith("--")) o[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = true;
         else pos.push(a);

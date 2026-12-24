@@ -134,6 +134,8 @@ class EJS_StreamFile {
         this.validator = null;
         this.syncGet = opts.syncGet || xhrSyncGet;
         this.debug = !!opts.debug;
+        // Random-access files (seek indexes): fetch only the pages a read needs, no read-ahead
+        this.randomAccess = !!opts.randomAccess;
         this.nextPos = -1;
         this.ahead = this.lim.aheadMin;
         this.inflight = new Set();
@@ -177,7 +179,9 @@ class EJS_StreamFile {
             const off = p - i * this.blockSize;
             const want = Math.floor((pos + n - 1) / this.blockSize) - i + 1;
             let b = this.cache.get(this.key(i));
-            if (!b) {
+            if (!b && this.randomAccess) {
+                b = this.fetchSync(i, Math.min(this.lim.max, want));
+            } else if (!b) {
                 this.cancelAhead(i);
                 const run = sequential ? this.syncRun(SYNC_TARGET_MS, this.lim.run) : this.syncRun(this.randomTargetMs(), this.lim.random);
                 b = this.fetchSync(i, Math.min(this.lim.max, Math.max(want, run)));
@@ -188,6 +192,7 @@ class EJS_StreamFile {
             done += take;
         }
         this.nextPos = pos + n;
+        if (this.randomAccess) return n;
         if (sequential) {
             this.readAhead(Math.floor((pos + n - 1) / this.blockSize) + 1);
         } else {

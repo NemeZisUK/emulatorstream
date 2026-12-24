@@ -1,0 +1,156 @@
+diff --git a/src/dos/drive_zip.cpp b/src/dos/drive_zip.cpp
+index 18ffa64..5b53015 100644
+--- a/src/dos/drive_zip.cpp
++++ b/src/dos/drive_zip.cpp
+@@ -1069,11 +1069,50 @@ struct Zip_Archive
+ 	
+ 	~Zip_Archive()
+ 	{
++		if (seekidx) fclose(seekidx);
+ 		if (!zip) return;
+ 		if (zip->IsOpen()) zip->Close();
+ 		if (zip->RemoveRef() <= 0) delete zip;
+ 	}
+ 
++	// Optional seek index sidecar "<zip>.esidx" (EmulatorStream.js): inflate restart points for big Deflate members
++	struct SeekIdxMember { Bit64u data_ofs, entries_ofs; Bit32u comp_size, decomp_size, crc, count; };
++	FILE* seekidx = NULL;
++	std::vector<SeekIdxMember> seekidx_members;
++
++	static Bit32u LE32(const Bit8u* p) { return (Bit32u)p[0] | ((Bit32u)p[1] << 8) | ((Bit32u)p[2] << 16) | ((Bit32u)p[3] << 24); }
++	static Bit64u LE64(const Bit8u* p) { return (Bit64u)LE32(p) | ((Bit64u)LE32(p + 4) << 32); }
++
++	bool SeekIdxRead(Bit64u pos, void* buf, Bit32u n)
++	{
++		return (seekidx && !fseek_wrap(seekidx, (Bit64s)pos, SEEK_SET) && fread(buf, 1, n, seekidx) == n);
++	}
++
++	void LoadSeekIndex(const char* zip_path)
++	{
++		std::string p(zip_path);
++		p.append(".esidx");
++		if (!(seekidx = fopen_wrap(p.c_str(), "rb"))) return;
++		Bit8u hdr[24];
++		Bit32u count = 0;
++		bool ok = (SeekIdxRead(0, hdr, sizeof(hdr)) && !memcmp(hdr, "ESIDX\0\1\0", 8) && LE64(hdr + 8) == size && (count = LE32(hdr + 16)) && count < 65536);
++		for (Bit32u i = 0; ok && i != count; i++)
++		{
++			Bit8u m[32];
++			if (!SeekIdxRead(24 + (Bit64u)i * 32, m, 32)) { ok = false; break; }
++			SeekIdxMember sm = { LE64(m), LE64(m + 24), LE32(m + 8), LE32(m + 12), LE32(m + 16), LE32(m + 20) };
++			seekidx_members.push_back(sm);
++		}
++		if (!ok)
++		{
++			LOG_MSG("[DOSBOX] Ignoring seek index %s (does not match the zip)", p.c_str());
++			fclose(seekidx);
++			seekidx = NULL;
++			seekidx_members.clear();
++		}
++		else LOG_MSG("[DOSBOX] Using seek index %s (%u members)", p.c_str(), count);
++	}
++
+ 	Bit32u Read(Bit64u seek_ofs, void *pBuf, Bit32u n)
+ 	{
+ 		if (seek_ofs >= size) n = 0;
+@@ -1298,6 +1337,11 @@ struct Zip_DeflateUnpacker : ZIP_Unpacker
+ 	Bit32u cursor_block;
+ 	SeekCursor* cursors;
+ 
++	// Restart points from the seek index sidecar, sorted by output offset
++	struct SeekIdxEntry { Bit32u out, clen; Bit64u in_bit, blob_ofs; };
++	std::vector<SeekIdxEntry> seekidx;
++	enum { SEEKIDX_MIN_GAIN = 128*1024 };
++
+ 	Bit8u read_buf[READ_BLOCK];
+ 	Bit8u write_buf[WRITE_BLOCK];
+ 
+@@ -1316,10 +1360,11 @@ struct Zip_DeflateUnpacker : ZIP_Unpacker
+ 		Bit32u cursor_count = (f.decomp_size + (cursor_block - 1)) / cursor_block;
+ 		cursors = (SeekCursor*)calloc(cursor_count, sizeof(SeekCursor));
+ 		Reset(f);
++		LoadSeekIndex(f);
+ 
+ 		// Read seek cache file for larger files
+ 		Bit8u drive_idx;
+-		if (cursor_count > SEEK_CACHE_CURSOR_NEED && (drive_idx = DriveGetIndex(drv)) != DOS_DRIVES)
++		if (seekidx.empty() && cursor_count > SEEK_CACHE_CURSOR_NEED && (drive_idx = DriveGetIndex(drv)) != DOS_DRIVES)
+ 		{
+ 			seek_cache = new SeekCache;
+ 			seek_cache->drv = drv;
+@@ -1374,6 +1419,58 @@ struct Zip_DeflateUnpacker : ZIP_Unpacker
+ 		comp_remaining = f.comp_size;
+ 	}
+ 
++	void LoadSeekIndex(const Zip_File& f)
++	{
++		for (const Zip_Archive::SeekIdxMember& m : archive.seekidx_members)
++		{
++			if (m.data_ofs != f.data_ofs || m.comp_size != f.comp_size || m.decomp_size != f.decomp_size || m.crc != f.crc) continue;
++			std::vector<Bit8u> raw((size_t)m.count * 32);
++			if (!m.count || !archive.SeekIdxRead(m.entries_ofs, &raw[0], (Bit32u)raw.size())) return;
++			seekidx.resize(m.count);
++			for (Bit32u i = 0; i != m.count; i++)
++			{
++				const Bit8u* p = &raw[(size_t)i * 32];
++				SeekIdxEntry& e = seekidx[i];
++				e.out = Zip_Archive::LE32(p); e.clen = Zip_Archive::LE32(p + 4); e.in_bit = Zip_Archive::LE64(p + 8); e.blob_ofs = Zip_Archive::LE64(p + 16);
++				if (e.out > f.decomp_size || (e.in_bit >> 3) >= f.comp_size || e.clen > WRITE_BLOCK + 1024 || (i && e.out <= seekidx[i - 1].out)) { seekidx.clear(); return; }
++			}
++			return;
++		}
++	}
++
++	// Restart inflating at the last index point at or before want_from, if that skips enough data
++	bool SeekIndexJump(const Zip_File& f, Bit32u want_from, Bit32u start_from)
++	{
++		size_t lo = 0, hi = seekidx.size();
++		while (lo < hi) { size_t mid = (lo + hi) / 2; if (seekidx[mid].out <= want_from) lo = mid + 1; else hi = mid; }
++		if (!lo) return false;
++		const SeekIdxEntry& e = seekidx[lo - 1];
++		if (e.out < start_from + SEEKIDX_MIN_GAIN) return false;
++		std::vector<Bit8u> blob(e.clen ? e.clen : (Bit32u)WRITE_BLOCK);
++		if (!archive.SeekIdxRead(e.blob_ofs, &blob[0], (Bit32u)blob.size())) return false;
++		if (e.clen) zipDrive::Uncompress(&blob[0], e.clen, write_buf, WRITE_BLOCK);
++		else memcpy(write_buf, &blob[0], WRITE_BLOCK);
++		Bit32u shift = (Bit32u)(e.in_bit & 7);
++		ofs = f.data_ofs + (e.in_bit >> 3);
++		inflator.m_bit_buf = 0;
++		inflator.m_num_bits = 0;
++		if (shift)
++		{
++			Bit8u b;
++			if (archive.Read(ofs, &b, 1) != 1) { Reset(f); return false; }
++			inflator.m_bit_buf = (miniz::tinfl_bit_buf_t)(b >> shift);
++			inflator.m_num_bits = 8 - shift;
++			ofs++;
++		}
++		inflator.m_dist = inflator.m_counter = inflator.m_num_extra = 0;
++		inflator.m_dist_from_out_buf_start = e.out;
++		inflator.m_state = miniz::TINFL_STATE_INDEX_BLOCK_BOUNDRY;
++		out_buf_ofs = e.out;
++		read_buf_avail = 0;
++		comp_remaining = f.comp_size - (Bit32u)(ofs - f.data_ofs);
++		return true;
++	}
++
+ 	Bit32u Read(const Zip_File& f, Bit32u seek_ofs, void *res_buf, Bit32u res_n)
+ 	{
+ 		if (crc_failed) return 0;
+@@ -1409,6 +1506,8 @@ struct Zip_DeflateUnpacker : ZIP_Unpacker
+ 				Reset(f);
+ 			}
+ 		}
++		if (!seekidx.empty() && want_from > out_buf_ofs)
++			SeekIndexJump(f, want_from, out_buf_ofs);
+ 
+ 		Bit8u* p_res = (Bit8u*)res_buf;
+ 		for (miniz::tinfl_status status = miniz::TINFL_STATUS_NEEDS_MORE_INPUT; status == miniz::TINFL_STATUS_NEEDS_MORE_INPUT || status == miniz::TINFL_STATUS_HAS_MORE_OUTPUT || status == miniz::TINFL_STATUS_DONE;)
+@@ -1965,6 +2064,7 @@ DOS_Drive* zipDrive::MountWithDependencies(const char* path, std::string*& error
+ 			std::string* parent = NULL;
+ 			DOS_Drive* parent_drive = NULL;
+ 			zipDriveImpl* impl = new zipDriveImpl(new rawFile(zip_file_h, false), enable_crc_check, enter_solo_root_dir, &parent, &multi_parent, z.child_impl);
++			impl->archive.LoadSeekIndex(path);
+ 
+ 			if (parent)
+ 			{

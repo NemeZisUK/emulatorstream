@@ -1184,7 +1184,7 @@ class EmulatorJS {
                 const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
                 const fsPath = subdir ? subdir + "/" + f.path : f.path;
                 if (streamed(f)) {
-                    const sf = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug });
+                    const sf = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug, randomAccess: /\.esidx$/i.test(f.path) });
                     if (sf) {
                         this.makeStreamDirs(fsPath);
                         mountStreamFile(this.gameManager.FS, "/" + fsPath, sf, (e) => this.onStreamError(e));

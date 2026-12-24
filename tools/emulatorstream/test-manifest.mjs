@@ -185,6 +185,23 @@ async function withServer(extra, fn) {
     });
 }
 
+// ---------- seek index sidecars ----------
+{
+    mk("idx/Dos Game.zip", makeZip(zipEntries));
+    mk("idx/Dos Game.zip.esidx", "index bytes");
+    mk("idxdir/Dos Game.zip.esidx", "other index");
+    const { manifest: m } = await generate([path.join(tmp, "idx/Dos Game.zip")], { noHash: true });
+    eq(m.boot, "Dos Game.zip", "index: boot kept with 2 files");
+    eq(m.files[1], { path: "Dos Game.zip.esidx", size: 11, role: "support", stream: true }, "index next to zip added");
+    eq(validate(m).errors, [], "index: validates");
+    const { manifest: d } = await generate([path.join(tmp, "idx")], { noHash: true, boot: "Dos Game.zip" });
+    eq(d.files.filter((f) => f.path.endsWith(".esidx")).map((f) => [f.role, f.stream]), [["support", true]], "index: dir input lists it once as support");
+    const { manifest: e } = await generate([path.join(tmp, "idx/Dos Game.zip")], { noHash: true, indexDir: path.join(tmp, "idxdir"), indexUrl: "https://i.example/idx" });
+    eq([e.files[1].size, e.files[1].url], [11, "https://i.example/idx/Dos%20Game.zip.esidx"], "index: --index-dir + --index-url");
+    const { manifest: n } = await generate([path.join(tmp, "zip/Game.zip")], { noHash: true });
+    eq(n.files.length, 1, "no index, no extra file");
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

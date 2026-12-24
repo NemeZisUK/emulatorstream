@@ -230,6 +230,24 @@ Lets the client read files out of a zip by range without first downloading the c
 - Without an index, the client reads the zip's end-of-central-directory (last 64 KiB) and central directory by range
   itself: works on any server, costs 2 round trips.
 
+#### 2.5.1 Seek index (big Deflate members, e.g. zipped CD images)
+A Deflate member can only be read from its start. To jump into the middle of a zipped 600 MB CD image, a core needs
+restart points. `tools/emulatorstream/seekindex.mjs build` writes them to a sidecar file `<zip>.esidx`, listed as a
+streamed support file whose path is the zip's path + `.esidx`:
+
+```json
+{ "path": "Full Throttle (1995).zip.esidx", "size": 25551012, "role": "support", "stream": true,
+  "url": "https://idx.example/dos/Full%20Throttle%20(1995).zip.esidx" }
+```
+- The client mounts it next to the zip and reads it with random-access paging (no read-ahead). Cores that know the
+  format use it (DOSBox Pure, patched); a core that doesn't just ignores the file.
+- `url` is optional: without it the index is served next to the zip. The index can live outside the game library (the
+  library stays read-only).
+- The index is bound to the zip by size and to each member by offset, sizes and CRC. A stale index is ignored, never
+  used to decode the wrong data.
+- `manifest.mjs generate` adds the index when it finds `<zip>.esidx` next to the zip (or in `--index-dir`).
+- File format: [seek-index.md](seek-index.md).
+
 ### 2.6 Auth
 The protocol carries no passwords. Three options, chosen by the host:
 

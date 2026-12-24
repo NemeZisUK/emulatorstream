@@ -138,6 +138,21 @@ await withServer(8794, [], async (base) => {
     eq(sf.inflight.size, 0, "no read-ahead left in flight");
 });
 
+// ---------- random-access files (seek indexes): only the pages a read touches ----------
+await withServer(8800, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: BS, randomAccess: true });
+    syncCalls = [];
+    ok(same(readAt(sf, BS * 20 + 100, 40000), big.subarray(BS * 20 + 100, BS * 20 + 40100)), "random-access read");
+    eq(syncCalls, [`bytes=${BS * 20}-${BS * 21 - 1}`], "random-access miss = just that page");
+    syncCalls = [];
+    ok(same(readAt(sf, BS * 21, 1000), big.subarray(BS * 21, BS * 21 + 1000)), "sequential random-access read");
+    eq(syncCalls, [`bytes=${BS * 21}-${BS * 22 - 1}`], "no sync run on sequential misses");
+    ok(same(readAt(sf, BS * 25 - 10, 20), big.subarray(BS * 25 - 10, BS * 25 + 10)), "random-access read across pages");
+    await wait(50);
+    eq([sf.stats.aheadRequests, sf.inflight.size, sf.prefetches.size], [0, 0, 0], "random-access = no read-ahead or prefetch");
+});
+
 // ---------- miss size follows the measured link (small pages) ----------
 await withServer(8801, [], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
