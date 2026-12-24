@@ -289,6 +289,50 @@ await withServer(8804, [], async (base) => {
     eq(kindOf(() => readAt(changed, 0, 10)), "changed", "error is sticky");
 });
 
+// ---------- on-demand disk inside a zip (one member, unpacked in RAM) ----------
+{
+    const zlib = await import("node:zlib");
+    const st = bytes(819200, 5);
+    const deflated = zlib.deflateRawSync(st, { level: 9 });
+    const head = bytes(100, 9);
+    // [100 bytes stand-in for the local header][deflated member][stored member]
+    fs.writeFileSync(path.join(tmp, "g/disk.zip"), Buffer.concat([head, deflated, st]));
+    const zipSize = head.length + deflated.length + st.length;
+    const crc = zlib.crc32(st).toString(16).padStart(8, "0");
+    const deflMember = { name: "DISK.ST", method: 8, dataOffset: 100, csize: deflated.length, size: st.length, crc32: crc };
+    const storedMember = { name: "DISK.ST", method: 0, dataOffset: 100 + deflated.length, csize: st.length, size: st.length, crc32: crc };
+    const zipManifest = (base) => ({ emulatorstream: 1, base, boot: "disc.bin", files: [{ path: "disc.bin", size: big.length }, { path: "disk.zip", size: zipSize }] });
+    for (const [port, extra, label] of [[8805, [], "Range"], [8806, ["--no-range"], "no Range"]]) {
+        await withServer(port, extra, async (base) => {
+            const s = await EJS_Stream.open(zipManifest(base));
+            syncCalls = [];
+            const lf = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: deflMember });
+            eq([lf.size, lf.loaded, syncCalls.length], [st.length, false, 0], `zip ${label}: unpacked size, nothing fetched yet`);
+            ok(same(readAt(lf, 5000, 64), st.subarray(5000, 5064)), `zip ${label}: first read unpacks the member`);
+            eq([syncCalls, lf.stats.syncBytes], [[`bytes=100-${100 + deflated.length - 1}`], extra.length ? zipSize : deflated.length], `zip ${label}: one request for the member's bytes only`);
+            ok(same(readAt(lf, 0, st.length), st), `zip ${label}: whole member`);
+            const stored = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: storedMember });
+            ok(same(readAt(stored, 0, st.length), st), `zip ${label}: stored member`);
+        });
+    }
+    await withServer(8807, [], async (base) => {
+        const s = await EJS_Stream.open(zipManifest(base));
+        syncCalls = [];
+        const lf = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: deflMember });
+        await lf.fetch();
+        eq([lf.loaded, lf.stats.aheadBytes, syncCalls.length], [true, deflated.length, 0], "zip: background fetch unpacks");
+        ok(same(readAt(lf, 819100, 200), st.subarray(819100)), "zip: read after background fetch");
+        eq([lf.write(10, new Uint8Array([1, 2])), lf.dirty, fs.statSync(path.join(tmp, "g/disk.zip")).size], [2, true, zipSize], "zip: writes stay in RAM");
+        const badCrc = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: { ...deflMember, crc32: "00000000" } });
+        eq(kindOf(() => readAt(badCrc, 0, 10)), "corrupt", "zip: checksum mismatch = corrupt");
+        const badData = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: { ...deflMember, dataOffset: 0, crc32: null } });
+        eq(kindOf(() => readAt(badData, 0, 10)), "corrupt", "zip: not deflate data = corrupt");
+        const bg = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: { ...deflMember, crc32: "00000000" } });
+        await bg.fetch();
+        eq([bg.loaded, bg.error], [false, null], "zip: failed background unpack leaves nothing behind");
+    });
+}
+
 // ---------- FS node ----------
 await withServer(8800, [], async (base) => {
     fs.writeFileSync(path.join(tmp, "g/disc.bin"), big);

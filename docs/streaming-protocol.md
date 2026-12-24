@@ -250,6 +250,10 @@ Lets the client read files out of a zip by range without first downloading the c
   (`dataOffset`…`+csize`) and inflated in memory. Big compressed archives belong to step 10 (server unpack helper).
 - Without an index, the client reads the zip's end-of-central-directory (last 64 KiB) and central directory by range
   itself: works on any server, costs 2 round trips.
+- A disk of a set (`discs`, 2+ entries) that is a zip holding one image (one non-directory entry, `method` 0 or 8,
+  listed in the zip index) is fetched on demand like any other disk, but only `dataOffset`…`+csize` is requested. The
+  client unpacks it in RAM, checks `crc32` and gives the core `<zip path without .zip>.<entry extension>`; m3u lines
+  naming the zip are rewritten to that name. Cores that open zips themselves (DOSBox Pure, arcade) get the zip as is.
 
 #### 2.5.1 Seek index (big Deflate members, e.g. zipped CD images)
 A Deflate member can only be read from its start. To jump into the middle of a zipped 600 MB CD image, a core needs

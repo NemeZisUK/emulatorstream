@@ -3,6 +3,7 @@
 // Range XHR sized to the measured link speed; sequential reads trigger async read-ahead with fetch so most
 // reads hit the cache. The cache holds small pages so a miss on a slow link can fetch less than a block.
 import { EJS_StreamError, parseContentRange, ifRangeValue } from "./stream.js";
+import { inflateRaw, crc32 } from "./inflate.js";
 
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 const DEFAULT_PAGE = 32 * 1024;
@@ -32,6 +33,7 @@ const ENOSPC = 51;
 const CHANGED = "The game file changed on the server while playing. Reload to start again.";
 const AUTH = "Not allowed to read the game files (signed in? link expired?).";
 const NETWORK = "Lost the connection to the game server.";
+const CORRUPT = "A game file from the server is damaged (zip data or checksum wrong).";
 
 class EJS_BlockCache {
     constructor(limitBytes) {
@@ -397,12 +399,18 @@ class EJS_StreamFile {
  * A small file (e.g. one floppy of a multi-disk set) that is fetched whole, in one request, the first time it
  * is read or when fetch() is called (on insert). Until then it costs no network or memory. The bytes live in
  * RAM only; writes change that copy and are never sent to the server.
+ * opts.member = an entry of the file's zip index: only that member's bytes are fetched, then unpacked in RAM, and
+ * the file presents the unpacked member (its size, its contents).
  */
 class EJS_LazyFile {
     constructor(stream, file, opts = {}) {
         this.stream = stream;
         this.file = file;
-        this.size = file.size;
+        this.member = opts.member || null;
+        this.size = this.member ? this.member.size : file.size;
+        // Byte range fetched from the server file
+        this.start = this.member ? this.member.dataOffset : 0;
+        this.length = this.member ? this.member.csize : file.size;
         this.id = nextFileId++;
         this.syncGet = opts.syncGet || xhrSyncGet;
         this.debug = !!opts.debug;
@@ -432,18 +440,38 @@ class EJS_LazyFile {
         throw this.error;
     }
 
-    // A full-file body: 206 for the whole range, or 200 from a server that ignores Range
+    range() {
+        return "bytes=" + this.start + "-" + (this.start + this.length - 1);
+    }
+
+    // The fetched range: 206 for exactly that range, or 200 with the whole file from a server that ignores Range
     accept(status, contentRange, bytes) {
         if (status === 401 || status === 403) this.fail(AUTH, "auth");
         if (status === 206) {
             const cr = parseContentRange(contentRange);
-            if (!cr || cr.start !== 0 || cr.end !== this.size - 1 || (cr.total !== null && cr.total !== this.size)) this.fail(CHANGED, "changed");
-        } else if (status !== 200) {
+            if (!cr || cr.start !== this.start || cr.end !== this.start + this.length - 1 || (cr.total !== null && cr.total !== this.file.size)) this.fail(CHANGED, "changed");
+            if (bytes.length !== this.length) this.fail(CHANGED, "changed");
+        } else if (status === 200) {
+            if (bytes.length !== this.file.size) this.fail(CHANGED, "changed");
+            if (this.member) bytes = bytes.subarray(this.start, this.start + this.length);
+        } else {
             return false;
         }
-        if (bytes.length !== this.size) this.fail(CHANGED, "changed");
-        this.bytes = bytes;
+        this.bytes = this.member ? this.unpack(bytes) : bytes;
         return true;
+    }
+
+    unpack(raw) {
+        const m = this.member;
+        let out = null;
+        try {
+            if (m.method === 0 && raw.length === m.size) out = raw.slice();
+            else if (m.method === 8) out = inflateRaw(raw, m.size);
+        } catch (e) {
+            if (this.debug) console.warn("[EJS STREAM] " + this.file.path + ": " + e.message);
+        }
+        if (!out || (m.crc32 && crc32(out) !== parseInt(m.crc32, 16))) this.fail(CORRUPT, "corrupt");
+        return out;
     }
 
     // Background fetch, e.g. when the disk goes into the drive, so the core's first read doesn't block
@@ -452,12 +480,13 @@ class EJS_LazyFile {
         const t0 = now();
         this.pending = (async () => {
             try {
-                const res = await this.stream.request(this.file, "bytes=0-" + (this.size - 1), ifRangeValue(this.file.etag, null));
-                const buf = new Uint8Array(this.size);
+                const res = await this.stream.request(this.file, this.range(), ifRangeValue(this.file.etag, null));
                 if (res.status === 200 || res.status === 206) {
-                    await this.stream.readInto(res, buf, 0, this.size, null);
+                    const n = res.status === 206 ? this.length : this.file.size;
+                    const buf = new Uint8Array(n);
+                    await this.stream.readInto(res, buf, 0, n, null);
                     this.stats.aheadRequests++;
-                    this.stats.aheadBytes += this.size;
+                    this.stats.aheadBytes += n;
                     if (!this.bytes) this.accept(res.status, res.headers.get("Content-Range"), buf);
                     if (this.debug) console.log("[EJS STREAM] fetched " + this.file.path + " in the background, " + Math.round(now() - t0) + "ms");
                 } else {
@@ -481,7 +510,7 @@ class EJS_LazyFile {
             this.bytes = new Uint8Array(0);
             return;
         }
-        const h = { Range: "bytes=0-" + (this.size - 1) };
+        const h = { Range: this.range() };
         const v = ifRangeValue(this.file.etag, null);
         if (v) h["If-Range"] = v;
         if (this.stream.authType === "bearer" && this.stream.token) h.Authorization = "Bearer " + this.stream.token;
@@ -503,7 +532,7 @@ class EJS_LazyFile {
         if (ms >= SLOW_MS) this.stats.syncSlow++;
         if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) this.fail(NETWORK, "network");
         if (!this.accept(res.status, res.header("Content-Range"), res.bytes)) this.fail("The game server answered " + res.status + " for " + this.file.path, "http");
-        this.stats.syncBytes += this.size;
+        this.stats.syncBytes += res.bytes.length;
         if (this.debug) console.log("[EJS STREAM] sync whole " + this.file.path + " " + Math.round(ms) + "ms");
     }
 

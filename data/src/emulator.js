@@ -1161,11 +1161,19 @@ class EmulatorJS {
         const gm = this.gameManager;
         index = Number(index);
         if (!gm || !Number.isInteger(index) || index < 0 || index >= gm.getDiskCount() || index === gm.getCurrentDisk()) return false;
-        // Start fetching an on-demand disk now so the core's first read doesn't wait for it
+        // An on-demand disk goes into the drive once its background fetch is done, so the core never blocks on it
         const path = this.stream && this.stream.discs[index]?.path;
         const lf = path && (this.streamFiles || []).find((sf) => sf instanceof EJS_LazyFile && sf.file.path === path);
-        if (lf) lf.fetch();
-        gm.setCurrentDisk(index);
+        const pending = lf && lf.fetch();
+        if (pending) {
+            const token = (this.discInsertToken = (this.discInsertToken || 0) + 1);
+            pending.then(() => {
+                if (token === this.discInsertToken) gm.setCurrentDisk(index);
+            });
+        } else {
+            this.discInsertToken = (this.discInsertToken || 0) + 1;
+            gm.setCurrentDisk(index);
+        }
         const name = this.discName(index);
         this.frontend.displayMessage(name + " " + this.frontend.localization("inserted"), 3000);
         if (this.debug) console.log("[EJS DISC] " + name + " inserted" + (rule ? (rule.index === "detector" ? " (disk prompt detector)" : " (autoSwap rule " + rule.index + ")") : ""));
@@ -1240,6 +1248,24 @@ class EmulatorJS {
         const setPaths = s.discs.length > 1 ? new Set(s.discs.map((d) => d && d.path)) : new Set();
         const firstDisc = s.discs[0]?.path;
         const lazy = (f) => this.config.lazyDiscs !== false && setPaths.has(f.path) && !f.stream && f.size > 0 && f.role === "rom" && !isBootArchive(f);
+        // A set's disk zipped on its own (one image per zip, listed in the zip index) is unpacked in RAM and given to
+        // the core as "<zip name>.<image extension>"; m3u lines are renamed to match
+        const renamed = new Map();
+        const zipMember = (f) => {
+            if (dontExtract || !lazy(f) || !/\.zip$/i.test(f.path) || !f.zip) return null;
+            const entries = f.zip.entries.filter((e) => !e.name.endsWith("/"));
+            const e = entries.length === 1 ? entries[0] : null;
+            const ext = e && /\.([A-Za-z0-9]{1,8})$/.exec(e.name);
+            if (!ext || (e.method !== 0 && e.method !== 8)) return null;
+            const unzipped = f.path.slice(0, -4) + "." + ext[1];
+            if (s.files.some((o) => o.path === unzipped)) return null;
+            renamed.set(f.path, unzipped);
+            return e;
+        };
+        const members = new Map(s.files.map((f) => [f.path, zipMember(f)]));
+        const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+        const renamedBase = new Map([...renamed].map(([from, to]) => [base(from), base(to)]));
+        const renameLines = (text) => (renamed.size ? text.split(/(\r?\n)/).map((l) => renamed.get(l.trim()) || renamedBase.get(l.trim()) || l).join("") : text);
         let total = s.files.reduce((sum, f) => sum + (lazy(f) ? (f.path === firstDisc ? f.size : 0) : streamed(f) ? Math.min(f.size, s.blockSize) : f.size), 0) || 1;
         let loaded = 0, shown = -1;
         const onBytes = (n) => {
@@ -1257,9 +1283,11 @@ class EmulatorJS {
         try {
             for (const f of s.files) {
                 const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
-                const fsPath = subdir ? subdir + "/" + f.path : f.path;
+                let fsPath = subdir ? subdir + "/" + f.path : f.path;
                 if (lazy(f)) {
-                    const lf = new EJS_LazyFile(s, f, { debug: this.debug });
+                    const member = members.get(f.path);
+                    if (member) fsPath = renamed.get(f.path);
+                    const lf = new EJS_LazyFile(s, f, { debug: this.debug, member });
                     this.makeStreamDirs(fsPath);
                     mountStreamFile(this.gameManager.FS, "/" + fsPath, lf, (e) => this.onStreamError(e));
                     this.streamFiles.push(lf);
@@ -1267,7 +1295,7 @@ class EmulatorJS {
                         await lf.fetch();
                         onBytes(f.size);
                     }
-                    if (this.debug) console.log("[EJS STREAM] On demand " + f.path + " (" + f.size + " bytes" + (lf.loaded ? ", loaded" : "") + ")");
+                    if (this.debug) console.log("[EJS STREAM] On demand " + f.path + " (" + f.size + " bytes" + (member ? ", unzipped as " + fsPath : "") + (lf.loaded ? ", loaded" : "") + ")");
                     continue;
                 }
                 if (streamed(f)) {
@@ -1298,10 +1326,14 @@ class EmulatorJS {
                     });
                     continue;
                 }
+                if (renamed.size && /\.m3u$/i.test(f.path)) {
+                    this.writeStreamFile(fsPath, renameLines(new TextDecoder().decode(bytes)));
+                    continue;
+                }
                 this.writeStreamFile(fsPath, bytes);
             }
             for (const [path, text] of Object.entries(s.generated)) {
-                this.writeStreamFile(path, text);
+                this.writeStreamFile(path, /\.m3u$/i.test(path) ? renameLines(text) : text);
             }
             this.setupDiscSwap();
         } catch (e) {
