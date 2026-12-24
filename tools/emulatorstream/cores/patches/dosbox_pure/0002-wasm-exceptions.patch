@@ -1,0 +1,14 @@
+diff --git a/Makefile b/Makefile
+index 1c2439f..0357715 100644
+--- a/Makefile
++++ b/Makefile
+@@ -74,7 +74,8 @@ else ifeq ($(platform), emscripten)
+   OUTNAME := dosbox_pure_libretro_$(platform).bc
+   STATIC_LINKING = 1
+   CXX += -std=gnu++11
+-  COMMONFLAGS += -DEMSCRIPTEN -pthread
++  # guest page faults are C++ throws (paging.h)
++  COMMONFLAGS += -DEMSCRIPTEN -pthread -fwasm-exceptions
+ else ifneq ($(ISMAC),)
+   OUTNAME := dosbox_pure_libretro.dylib
+   CXX     ?= c++
