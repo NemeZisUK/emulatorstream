@@ -49,11 +49,14 @@ const discTitle = (name) => {
     const m = /\s*\((?:Disc|Disk|CD)\s*\d+/i.exec(base);
     return (m ? base.slice(0, m.index) : base).trim();
 };
-// "X (Disc 2) (Soviet).chd" → "Disc 2 (Soviet)"
+// Floppy image formats: their sets are named "Disk N"
+const FLOPPY_EXT = new Set([".adf", ".adz", ".dms", ".ipf", ".fdi", ".d64", ".g64", ".d81", ".st", ".msa", ".stx", ".dsk", ".dim", ".d88", ".xdf", ".hdm", ".fdd", ".ssd", ".dsd", ".atr", ".atx", ".ima"]);
+// "X (Disc 2) (Soviet).chd" → "Disc 2 (Soviet)", "X (Disk 2 of 4).adf" → "Disk 2"
 const discName = (p, i) => {
     const base = path.basename(p, path.extname(p));
-    const m = /\((?:Disc|Disk|CD)\s*(\d+)[^)]*\)(.*)$/i.exec(base);
-    return m ? `Disc ${Number(m[1])}${m[2] ? " " + m[2].trim() : ""}` : `Disc ${i + 1}`;
+    const word = /\(Disk\s*\d/i.test(base) || FLOPPY_EXT.has(path.extname(p).toLowerCase()) ? "Disk" : "Disc";
+    const m = /\((?:Disc|Disk|CD)\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)(.*)$/i.exec(base);
+    return m ? `${word} ${Number(m[1])}${m[2] ? " " + m[2].trim() : ""}` : `${word} ${i + 1}`;
 };
 const naturalSort = (a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
 

@@ -185,7 +185,12 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
   it in `files`.
 - `discs[]` gives the disc-swap menu its names. A disc that is not in the drive is never fetched (beyond the probe,
   which is skipped when `size` is known).
-- Floppy sets use the same structure (`name: "Disk 2"`).
+- Floppy sets use the same structure (`name: "Disk 2"`). Small disks/discs of a set (`stream: false`) are
+  **fetched on demand**: the first one before boot, every other one in one request the first time the core reads it
+  (or in the background as soon as it's inserted, so the core doesn't wait). Writes (disk saves) change only the
+  in-memory copy of that disk; it never grows and is never sent to the server. Hosts turn this off with
+  `EJS_lazyDiscs = false` (every file of the set loads at start, as before). Note: some cores open every disk of an
+  m3u at boot anyway, e.g. puae with its default `puae_floppy_multidrive=enabled` (disks 2-4 go into DF1-DF3).
 - `discs[]` must be in the same order as the m3u: disc index `0` = first line.
 - Every disc change (menu or auto) shows "`<name>` inserted" and fires the `discchange` event
   (`{ disc, name, auto, rule }`). Hosts can call `EJS_emulator.insertDisc(index)` themselves.
@@ -217,6 +222,17 @@ when it asks for the other disc, e.g. the "insert disc 2" picture or sound, or t
   (`[ms, offset, length]` per file). Take a range that only shows up there, then check that normal play doesn't read it.
 - Most PS1 "insert disc" screens wait for the lid and read little or nothing while they wait, so the rule usually
   has to watch what the game reads *just before* the prompt (the prompt picture/text), not the wait itself.
+
+#### 2.4.2 Floppy "insert disk N" detector (no manifest rules needed)
+For floppy sets (every disk fetched on demand, 2.4) the client also detects disk prompts by itself. At an "insert
+disk N, press fire" screen the game waits without reading, then checks the disk in the drive by reading only its
+first cylinder (bytes 0-11263 of a DD image) and waits again. Once the game has read past the first cylinder at least
+once (it's past booting), such a check (no reads for 1 s before and after it, no read starting past the cylinder)
+puts the **next** disk of the set in the drive and shows "Disk N inserted". The detector can't know which disk the
+game wants: a wrong guess is rejected by the game's next check, which moves on to the disk after (wrapping to disk 1).
+On Mortal Kombat II (4 disks, asks for disk 3): fire → Disk 2 → fire → Disk 3 → fire → game continues; disk 4 is never
+fetched. Only the disk in the drive counts, so multi-drive setups never swap. `EJS_autoDiscSwap = false` turns it off
+along with the manifest rules. `EJS_emulator.diskDetector.fired` lists the swaps it made.
 
 ### 2.5 Zip index
 Lets the client read files out of a zip by range without first downloading the central directory.

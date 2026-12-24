@@ -86,4 +86,79 @@ class EJS_DiscSwapper {
     }
 }
 
-export { parseAutoSwap, EJS_DiscSwapper, DEFAULT_DELAY_MS, DEFAULT_COOLDOWN_MS };
+// One cylinder of a double-density floppy image (2 sides x 11 sectors x 512 bytes)
+const CHECK_BYTES = 11264;
+const IDLE_MS = 1000;
+
+/**
+ * Generic "insert disk N" detector for floppy sets. At a disk prompt the game waits, then checks the disk in
+ * the drive by reading only its first cylinder and stops again. Once the game has read past the first
+ * cylinder at least once (so it's past booting), such an isolated check means the disk is wrong: the next disk
+ * of the set goes in. A wrong guess is corrected by the game's next check, which moves on to the disk after.
+ * host = { getCurrent(), count(), insert(index, info), schedule(fn, ms) (default setTimeout), now() }
+ */
+class EJS_DiskPromptDetector {
+    constructor(host, opts = {}) {
+        this.host = host;
+        this.checkBytes = opts.checkBytes || CHECK_BYTES;
+        this.idleMs = opts.idleMs || IDLE_MS;
+        this.enabled = true;
+        this.pastBoot = false;
+        this.lastRead = null;
+        this.burst = null;
+        this.timerArmed = false;
+        this.fired = [];
+    }
+
+    now() {
+        return this.host.now ? this.host.now() : Date.now();
+    }
+
+    // Read observer for the file of disk `index`; reads of disks not in the drive are only used for pastBoot
+    watcher(index) {
+        return (pos, n) => {
+            // By start position: buffered readers overrun the last sector of the cylinder a little
+            const beyond = pos >= this.checkBytes;
+            if (index !== this.host.getCurrent()) {
+                if (beyond) this.pastBoot = true;
+                return;
+            }
+            const t = this.now();
+            if (!this.burst || t - this.lastRead >= this.idleMs) {
+                this.burst = { quietBefore: this.lastRead === null || t - this.lastRead >= this.idleMs, pastBoot: this.pastBoot, onlyCheck: true, disk: index };
+            }
+            if (beyond) {
+                this.burst.onlyCheck = false;
+                this.pastBoot = true;
+            }
+            this.lastRead = t;
+            this.arm(this.idleMs);
+        };
+    }
+
+    arm(ms) {
+        if (this.timerArmed) return;
+        this.timerArmed = true;
+        const schedule = this.host.schedule || ((fn, d) => setTimeout(fn, d));
+        schedule(() => {
+            this.timerArmed = false;
+            const left = this.idleMs - (this.now() - this.lastRead);
+            if (left > 0) return this.arm(left);
+            this.burstEnded();
+        }, ms);
+    }
+
+    burstEnded() {
+        const b = this.burst;
+        this.burst = null;
+        if (!b || !this.enabled || !b.onlyCheck || !b.quietBefore || !b.pastBoot) return;
+        const cur = this.host.getCurrent();
+        const count = this.host.count();
+        if (cur !== b.disk || count < 2) return;
+        const to = (cur + 1) % count;
+        this.fired.push({ from: cur, to, at: this.now() });
+        this.host.insert(to, { index: "detector" });
+    }
+}
+
+export { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector, DEFAULT_DELAY_MS, DEFAULT_COOLDOWN_MS, CHECK_BYTES };

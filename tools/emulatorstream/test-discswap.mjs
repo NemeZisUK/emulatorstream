@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for auto disc switching (data/src/discswap.js) and the manifest tool's autoSwap checks.
 // node tools/emulatorstream/test-discswap.mjs
-import { parseAutoSwap, EJS_DiscSwapper } from "../../data/src/discswap.js";
+import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector, CHECK_BYTES } from "../../data/src/discswap.js";
 import { validate } from "./manifest.mjs";
 
 let pass = 0, fail = 0;
@@ -104,6 +104,79 @@ function rig(list, start = 0) {
     ok(st.cur === 1, "rule 0 → disc 2");
     sw.watcher("d2.chd")(105, 1); st.run();
     ok(st.cur === 0 && st.inserts.map((x) => x[1]).join() === "0,1", "rule 1 → back to disc 1");
+}
+
+// ---- EJS_DiskPromptDetector (floppy "insert disk N") ----
+// Fake clock + timer queue: run(ms) advances time and fires due timers in order
+function drig(count = 4) {
+    const st = { cur: 0, t: 0, timers: [], inserts: [] };
+    const d = new EJS_DiskPromptDetector({
+        getCurrent: () => st.cur,
+        count: () => count,
+        insert: (i, info) => { st.inserts.push([i, info.index]); st.cur = i; },
+        schedule: (fn, ms) => st.timers.push({ at: st.t + ms, fn }),
+        now: () => st.t
+    });
+    const w = Array.from({ length: count }, (_, i) => d.watcher(i));
+    const run = (ms) => {
+        const end = st.t + ms;
+        for (;;) {
+            st.timers.sort((a, b) => a.at - b.at);
+            if (!st.timers.length || st.timers[0].at > end) break;
+            const x = st.timers.shift();
+            st.t = x.at;
+            x.fn();
+        }
+        st.t = end;
+    };
+    // A disk check like MK2's: cylinder 0 in 511/1024-byte stdio reads (last one runs past the cylinder)
+    const check = (disk) => { for (let p = 0; p < CHECK_BYTES; p += 512) { w[disk](p, 511); w[disk](p + 511, 1024); } run(300); };
+    const load = (disk, from = 200000) => { for (let i = 0; i < 20; i++) w[disk](from + i * 5632, 5632); run(100); };
+    return { d, st, w, run, check, load };
+}
+{
+    const { st, run, check, load } = drig();
+    check(0); load(0); run(2000);
+    ok(st.inserts.length === 0, "detector: boot (check then load) = no swap");
+    check(0); run(1500);
+    ok(JSON.stringify(st.inserts) === '[[1,"detector"]]', "detector: isolated cylinder-0 check after boot = next disk");
+    check(1); run(1500);
+    ok(JSON.stringify(st.inserts.map((x) => x[0])) === "[1,2]", "detector: wrong guess corrected on the next check");
+    check(2); load(2); run(1500);
+    ok(st.inserts.length === 2, "detector: right disk (check then load) = stays");
+}
+{
+    const { st, run, check } = drig();
+    check(0); run(1500);
+    ok(st.inserts.length === 0, "detector: no swap before the game is past boot");
+}
+{
+    const { st, run, check, load, w } = drig();
+    load(0); run(2000);
+    w[0](300000, 512); check(0); run(1500);
+    ok(st.inserts.length === 0, "detector: check right after other reads (not quiet before) = no swap");
+    load(0, 400000); run(2000);
+    check(0); w[0](500000, 512); run(1500);
+    ok(st.inserts.length === 0, "detector: check followed by more reads in the same burst = no swap");
+}
+{
+    const { st, run, check, load } = drig(2);
+    load(0); run(2000);
+    check(0); run(1500); check(1); run(1500);
+    ok(JSON.stringify(st.inserts.map((x) => x[0])) === "[1,0]", "detector: wraps to disk 1 after the last disk");
+}
+{
+    const { d, st, run, check, load } = drig();
+    load(0); run(2000);
+    d.enabled = false;
+    check(0); run(1500);
+    ok(st.inserts.length === 0, "detector: disabled = no swap");
+}
+{
+    const { st, run, check, load, w } = drig();
+    load(0); run(2000);
+    w[3](0, 511); w[3](300000, 512); run(1500);
+    ok(st.inserts.length === 0, "detector: reads of a disk not in the drive (multi-drive) never swap");
 }
 
 // ---- manifest tool ----

@@ -8,8 +8,8 @@ import { EJS_SETUP } from "./setup.js";
 import { Netplay } from "./netplay.js";
 import { EJS_Frontend } from "./frontend.js";
 import { EJS_Stream } from "./stream.js";
-import { EJS_BlockCache, EJS_StreamFile, mountStreamFile, DEFAULT_CACHE_BYTES } from "./streamfs.js";
-import { parseAutoSwap, EJS_DiscSwapper } from "./discswap.js";
+import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, mountStreamFile, DEFAULT_CACHE_BYTES } from "./streamfs.js";
+import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1131,7 +1131,11 @@ class EmulatorJS {
      * Totals for every streamed file: bytes fetched (sync + read-ahead), requests, time blocked on misses, cache counters
      */
     streamStats() {
-        const files = (this.streamFiles || []).map((sf) => Object.assign({ path: sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null, mbit: +((sf.bytesPerMs * 8) / 1000).toFixed(1), rttMs: Math.round(sf.rttMs) }, sf.stats));
+        const files = (this.streamFiles || []).map((sf) => {
+            const f = Object.assign({ path: sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null, mbit: +((sf.bytesPerMs * 8) / 1000).toFixed(1), rttMs: Math.round(sf.rttMs) }, sf.stats);
+            if (sf instanceof EJS_LazyFile) Object.assign(f, { onDemand: true, loaded: sf.loaded, writtenBytes: sf.writtenBytes });
+            return f;
+        });
         const c = this.streamCache;
         return {
             files,
@@ -1155,10 +1159,14 @@ class EmulatorJS {
         const gm = this.gameManager;
         index = Number(index);
         if (!gm || !Number.isInteger(index) || index < 0 || index >= gm.getDiskCount() || index === gm.getCurrentDisk()) return false;
+        // Start fetching an on-demand disk now so the core's first read doesn't wait for it
+        const path = this.stream && this.stream.discs[index]?.path;
+        const lf = path && (this.streamFiles || []).find((sf) => sf instanceof EJS_LazyFile && sf.file.path === path);
+        if (lf) lf.fetch();
         gm.setCurrentDisk(index);
         const name = this.discName(index);
         this.frontend.displayMessage(name + " " + this.frontend.localization("inserted"), 3000);
-        if (this.debug) console.log("[EJS DISC] " + name + " inserted" + (rule ? " (autoSwap rule " + rule.index + ")" : ""));
+        if (this.debug) console.log("[EJS DISC] " + name + " inserted" + (rule ? (rule.index === "detector" ? " (disk prompt detector)" : " (autoSwap rule " + rule.index + ")") : ""));
         this.callEvent("discchange", { disc: index, name, auto: !!rule, rule: rule ? rule.index : null });
         return true;
     }
@@ -1177,6 +1185,7 @@ class EmulatorJS {
     // EJS_autoDiscSwap: false turns the manifest autoSwap rules off (default on)
     setupDiscSwap() {
         const s = this.stream;
+        this.setupDiskPromptDetector();
         const { rules, errors } = parseAutoSwap(s.manifest.autoSwap, s.files, s.discs.length);
         for (const e of errors) console.warn("[EJS DISC] Ignored manifest " + e);
         if (!rules.length) return;
@@ -1189,12 +1198,27 @@ class EmulatorJS {
         for (const sf of this.streamFiles) {
             const w = this.discSwapper.watcher(sf.file.path);
             if (w) {
-                sf.onRead = w;
+                const other = sf.onRead;
+                sf.onRead = other ? (pos, n) => { other(pos, n); w(pos, n); } : w;
                 watched++;
             }
         }
         if (watched < new Set(rules.map((r) => r.file)).size) console.warn("[EJS DISC] Some autoSwap rules watch a file that is not streamed; they never fire");
         if (this.debug) console.log("[EJS DISC] " + rules.length + " autoSwap rule(s), " + (this.discSwapper.enabled ? "on" : "off (EJS_autoDiscSwap=false)"));
+    }
+    // Floppy sets (every disk an on-demand file): swap disks at "insert disk N" prompts. Off with EJS_autoDiscSwap=false
+    setupDiskPromptDetector() {
+        const s = this.stream;
+        if (this.config.autoDiscSwap === false || s.discs.length < 2) return;
+        const files = s.discs.map((d) => this.streamFiles.find((sf) => sf instanceof EJS_LazyFile && sf.file.path === d?.path));
+        if (files.some((f) => !f)) return;
+        this.diskDetector = new EJS_DiskPromptDetector({
+            getCurrent: () => this.gameManager.getCurrentDisk(),
+            count: () => s.discs.length,
+            insert: (index, info) => this.insertDisc(index, info)
+        });
+        files.forEach((sf, i) => (sf.onRead = this.diskDetector.watcher(i)));
+        if (this.debug) console.log("[EJS DISC] Disk prompt detector on for " + files.length + " disks");
     }
     /**
      * Manifest mode: files marked `stream` are mounted as block-streamed nodes, the rest are fetched whole into
@@ -1206,7 +1230,11 @@ class EmulatorJS {
         const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(this.getCore()) || this.config.dontExtractRom === true;
         const isBootArchive = (f) => f.path === s.boot && ["zip", "7z", "rar"].includes(f.path.split(".").pop().toLowerCase()) && !dontExtract;
         const streamed = (f) => f.stream && f.size > 0 && !isBootArchive(f);
-        let total = s.files.reduce((sum, f) => sum + (streamed(f) ? Math.min(f.size, s.blockSize) : f.size), 0) || 1;
+        // Small discs/disks of a set are fetched whole when the core first reads them (the first one before boot)
+        const setPaths = s.discs.length > 1 ? new Set(s.discs.map((d) => d && d.path)) : new Set();
+        const firstDisc = s.discs[0]?.path;
+        const lazy = (f) => this.config.lazyDiscs !== false && setPaths.has(f.path) && !f.stream && f.size > 0 && f.role === "rom" && !isBootArchive(f);
+        let total = s.files.reduce((sum, f) => sum + (lazy(f) ? (f.path === firstDisc ? f.size : 0) : streamed(f) ? Math.min(f.size, s.blockSize) : f.size), 0) || 1;
         let loaded = 0, shown = -1;
         const onBytes = (n) => {
             loaded += n;
@@ -1224,6 +1252,18 @@ class EmulatorJS {
             for (const f of s.files) {
                 const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
                 const fsPath = subdir ? subdir + "/" + f.path : f.path;
+                if (lazy(f)) {
+                    const lf = new EJS_LazyFile(s, f, { debug: this.debug });
+                    this.makeStreamDirs(fsPath);
+                    mountStreamFile(this.gameManager.FS, "/" + fsPath, lf, (e) => this.onStreamError(e));
+                    this.streamFiles.push(lf);
+                    if (f.path === firstDisc) {
+                        await lf.fetch();
+                        onBytes(f.size);
+                    }
+                    if (this.debug) console.log("[EJS STREAM] On demand " + f.path + " (" + f.size + " bytes" + (lf.loaded ? ", loaded" : "") + ")");
+                    continue;
+                }
                 if (streamed(f)) {
                     const sf = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug, randomAccess: /\.esidx$/i.test(f.path) });
                     if (sf) {

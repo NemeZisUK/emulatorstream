@@ -13,7 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "es-streamfs-"));
 globalThis.document = { baseURI: "http://127.0.0.1/" };
 const { EJS_Stream } = await import("../../data/src/stream.js");
-const { EJS_BlockCache, EJS_StreamFile, mountStreamFile } = await import("../../data/src/streamfs.js");
+const { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, mountStreamFile } = await import("../../data/src/streamfs.js");
 
 let pass = 0, fail = 0;
 const ok = (cond, name, extra = "") => { if (cond) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
@@ -250,6 +250,45 @@ await withServer(8799, ["--no-range"], async (base) => {
     eq(await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS }), null, "no Range server = null (load whole)");
 });
 
+// ---------- on-demand whole files (floppy disks of a set) ----------
+const disk = bytes(901120, 11);
+fs.writeFileSync(path.join(tmp, "g/disk2.adf"), disk);
+const diskManifest = (base) => ({ emulatorstream: 1, base, boot: "disc.bin", files: [{ path: "disc.bin", size: big.length }, { path: "disk2.adf", size: disk.length }] });
+for (const [port, extra, label] of [[8802, [], "Range"], [8803, ["--no-range"], "no Range"]]) {
+    await withServer(port, extra, async (base) => {
+        const s = await EJS_Stream.open(diskManifest(base));
+        syncCalls = [];
+        const lf = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange });
+        eq([lf.loaded, syncCalls.length], [false, 0], `${label}: nothing fetched until read`);
+        ok(same(readAt(lf, 1000, 31), disk.subarray(1000, 1031)), `${label}: first read`);
+        eq([syncCalls, lf.loaded, lf.stats.syncBytes], [[`bytes=0-${disk.length - 1}`], true, disk.length], `${label}: one request for the whole file`);
+        ok(same(readAt(lf, 0, disk.length + 10), disk), `${label}: whole file, short at end`);
+        eq([syncCalls.length, readAt(lf, disk.length, 5).length], [1, 0], `${label}: later reads from RAM, EOF = 0`);
+        const w = new Uint8Array([1, 2, 3, 4]);
+        eq([lf.write(500, w), lf.writtenBytes, lf.dirty], [4, 4, true], `${label}: write into RAM copy`);
+        ok(same(readAt(lf, 498, 8), Buffer.from([disk[498], disk[499], 1, 2, 3, 4, disk[504], disk[505]])), `${label}: read sees the write`);
+        eq([lf.write(disk.length - 2, w), lf.write(disk.length, w)], [2, 0], `${label}: writes never grow the file`);
+        ok(same(fs.readFileSync(path.join(tmp, "g/disk2.adf")), disk), `${label}: server file untouched`);
+    });
+}
+await withServer(8804, [], async (base) => {
+    const s = await EJS_Stream.open(diskManifest(base));
+    syncCalls = [];
+    const lf = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange });
+    const p = lf.fetch();
+    eq(lf.fetch(), p, "background fetch: one at a time");
+    await p;
+    eq([lf.loaded, lf.stats.aheadBytes], [true, disk.length], "background fetch loads it");
+    ok(same(readAt(lf, 7, 100), disk.subarray(7, 107)) && syncCalls.length === 0, "read after background fetch = no sync request");
+    const unwritten = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange });
+    eq([unwritten.write(0, new Uint8Array([9])), syncCalls.length], [1, 1], "write before any read fetches first");
+    const gone = new EJS_LazyFile(s, { ...s.files[1], path: "missing.adf", url: base + "missing.adf" }, { syncGet: syncGetWithRange });
+    eq(kindOf(() => readAt(gone, 0, 10)), "http", "404 = http error");
+    const changed = new EJS_LazyFile(s, { ...s.files[1], size: disk.length - 1 }, { syncGet: syncGetWithRange });
+    eq(kindOf(() => readAt(changed, 0, 10)), "changed", "size mismatch = changed");
+    eq(kindOf(() => readAt(changed, 0, 10)), "changed", "error is sticky");
+});
+
 // ---------- FS node ----------
 await withServer(8800, [], async (base) => {
     fs.writeFileSync(path.join(tmp, "g/disc.bin"), big);
@@ -278,6 +317,25 @@ await withServer(8800, [], async (base) => {
     eq(kindOf(() => node.stream_ops.read({ node }, heap, 0, 10, 0)), "errno 29", "stream error = EIO");
     kindOf(() => node.stream_ops.read({ node }, heap, 0, 10, 0));
     eq(reported, ["network"], "error reported once");
+
+    // Writable node for an on-demand disk
+    s.files.push({ path: "disk2.adf", url: base + "disk2.adf", size: disk.length, role: "rom", etag: null });
+    const lf = new EJS_LazyFile(s, s.files[2], { syncGet: syncGetWithRange });
+    const setattrs = [];
+    FS.createFile = (dir, name, props, r, w) => {
+        created.push([dir, name, r, w]);
+        return { node_ops: { setattr: (n, a) => setattrs.push(a) }, stream_ops: { llseek: () => 0 } };
+    };
+    const wn = mountStreamFile(FS, "/disk2.adf", lf);
+    eq(created.at(-1), ["/", "disk2.adf", true, true], "disk node created writable");
+    const wheap = new Int8Array(16);
+    wheap.set([5, 6, 7], 4);
+    eq(wn.stream_ops.write({ node: wn }, wheap, 4, 3, 100), 3, "FS write goes to the RAM copy");
+    eq(Array.from(readAt(lf, 99, 5)), [disk[99], 5, 6, 7, disk[103]], "FS write visible to reads");
+    eq(kindOf(() => wn.stream_ops.write({ node: wn }, wheap, 0, 4, disk.length)), "errno 51", "write past end = ENOSPC");
+    eq(kindOf(() => wn.node_ops.setattr(wn, { size: 10 })), "errno 2", "truncate refused");
+    wn.node_ops.setattr(wn, { size: disk.length, timestamp: 1 });
+    eq(setattrs, [{ timestamp: 1 }], "same-size setattr passes the rest on");
 });
 
 worker.terminate();

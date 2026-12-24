@@ -107,6 +107,12 @@ mk("broken/Broken.cue", 'FILE "Nope.bin" BINARY\n');
     ok(one.files.length === 1 && !one.generated, "--no-siblings");
 }
 {
+    for (const n of [1, 2, 3]) mk(`floppy/Fight Game (Disk ${n} of 3).adf`, bytes(901120 / 64, n));
+    const { manifest: m } = await generate([path.join(tmp, "floppy/Fight Game (Disk 1 of 3).adf")], { noHash: true });
+    eq(m.boot, "Fight Game.m3u", "floppy set: generated m3u");
+    eq(m.discs.map((d) => d.name), ["Disk 1", "Disk 2", "Disk 3"], "floppy set: named Disk N, no 'of 3'");
+}
+{
     const { manifest: m } = await generate([path.join(tmp, "m3u/Set.m3u")], { noHash: true });
     eq(m.boot, "Set.m3u", "m3u: boot");
     eq(m.files.length, 5, "m3u: m3u + 2 cue + 2 bin");

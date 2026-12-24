@@ -27,6 +27,7 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 const EACCES = 2;
 const EIO = 29;
 const ENODEV = 43;
+const ENOSPC = 51;
 
 const CHANGED = "The game file changed on the server while playing. Reload to start again.";
 const AUTH = "Not allowed to read the game files (signed in? link expired?).";
@@ -393,16 +394,173 @@ class EJS_StreamFile {
 }
 
 /**
- * Create a read-only file at `path` in the Emscripten FS whose reads go to `sfile`.
+ * A small file (e.g. one floppy of a multi-disk set) that is fetched whole, in one request, the first time it
+ * is read or when fetch() is called (on insert). Until then it costs no network or memory. The bytes live in
+ * RAM only; writes change that copy and are never sent to the server.
+ */
+class EJS_LazyFile {
+    constructor(stream, file, opts = {}) {
+        this.stream = stream;
+        this.file = file;
+        this.size = file.size;
+        this.id = nextFileId++;
+        this.syncGet = opts.syncGet || xhrSyncGet;
+        this.debug = !!opts.debug;
+        this.bytes = null;
+        this.pending = null;
+        this.error = null;
+        this.onRead = null;
+        this.trace = null;
+        this.bytesPerMs = 0;
+        this.rttMs = 0;
+        // writtenBytes counts bytes the core wrote (disk saves); dirty = the RAM copy differs from the server file
+        this.writtenBytes = 0;
+        this.dirty = false;
+        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0 };
+    }
+
+    get loaded() {
+        return this.bytes !== null;
+    }
+
+    url() {
+        return this.stream.files.find((f) => f.path === this.file.path)?.url || this.file.url;
+    }
+
+    fail(message, kind) {
+        this.error = new EJS_StreamError(message, kind);
+        throw this.error;
+    }
+
+    // A full-file body: 206 for the whole range, or 200 from a server that ignores Range
+    accept(status, contentRange, bytes) {
+        if (status === 401 || status === 403) this.fail(AUTH, "auth");
+        if (status === 206) {
+            const cr = parseContentRange(contentRange);
+            if (!cr || cr.start !== 0 || cr.end !== this.size - 1 || (cr.total !== null && cr.total !== this.size)) this.fail(CHANGED, "changed");
+        } else if (status !== 200) {
+            return false;
+        }
+        if (bytes.length !== this.size) this.fail(CHANGED, "changed");
+        this.bytes = bytes;
+        return true;
+    }
+
+    // Background fetch, e.g. when the disk goes into the drive, so the core's first read doesn't block
+    fetch() {
+        if (this.bytes || this.pending || this.error || this.size === 0) return this.pending;
+        const t0 = now();
+        this.pending = (async () => {
+            try {
+                const res = await this.stream.request(this.file, "bytes=0-" + (this.size - 1), ifRangeValue(this.file.etag, null));
+                const buf = new Uint8Array(this.size);
+                if (res.status === 200 || res.status === 206) {
+                    await this.stream.readInto(res, buf, 0, this.size, null);
+                    this.stats.aheadRequests++;
+                    this.stats.aheadBytes += this.size;
+                    if (!this.bytes) this.accept(res.status, res.headers.get("Content-Range"), buf);
+                    if (this.debug) console.log("[EJS STREAM] fetched " + this.file.path + " in the background, " + Math.round(now() - t0) + "ms");
+                } else {
+                    res.body?.cancel();
+                }
+            } catch (e) {
+                // A failed background fetch leaves the blocking fetch on first read to retry and report
+                this.error = null;
+                if (this.debug) console.warn("[EJS STREAM] background fetch failed for " + this.file.path, e);
+            } finally {
+                this.pending = null;
+            }
+        })();
+        return this.pending;
+    }
+
+    load() {
+        if (this.error) throw this.error;
+        if (this.bytes) return;
+        if (this.size === 0) {
+            this.bytes = new Uint8Array(0);
+            return;
+        }
+        const h = { Range: "bytes=0-" + (this.size - 1) };
+        const v = ifRangeValue(this.file.etag, null);
+        if (v) h["If-Range"] = v;
+        if (this.stream.authType === "bearer" && this.stream.token) h.Authorization = "Bearer " + this.stream.token;
+        const t0 = now();
+        let res = null;
+        for (let attempt = 0; attempt <= SYNC_RETRIES; attempt++) {
+            res = this.syncGet(this.url(), h, this.stream.authType === "cookie");
+            this.stats.syncRequests++;
+            if (res.status === 401 || res.status === 403) {
+                this.stream.refreshAuth().catch(() => {});
+                this.fail(AUTH, "auth");
+            }
+            if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) continue;
+            break;
+        }
+        const ms = now() - t0;
+        this.stats.syncMs += ms;
+        this.stats.syncMaxMs = Math.max(this.stats.syncMaxMs, ms);
+        if (ms >= SLOW_MS) this.stats.syncSlow++;
+        if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) this.fail(NETWORK, "network");
+        if (!this.accept(res.status, res.header("Content-Range"), res.bytes)) this.fail("The game server answered " + res.status + " for " + this.file.path, "http");
+        this.stats.syncBytes += this.size;
+        if (this.debug) console.log("[EJS STREAM] sync whole " + this.file.path + " " + Math.round(ms) + "ms");
+    }
+
+    read(pos, out, length) {
+        if (this.error) throw this.error;
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        this.stats.reads++;
+        if (this.onRead) this.onRead(pos, n);
+        if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
+        this.load();
+        out.set(this.bytes.subarray(pos, pos + n));
+        return n;
+    }
+
+    // Writes stay inside the file's size (a disk image never grows); returns the byte count written
+    write(pos, data) {
+        if (this.error) throw this.error;
+        if (pos >= this.size) return 0;
+        this.load();
+        const n = Math.min(data.length, this.size - pos);
+        this.bytes.set(data.subarray(0, n), pos);
+        this.writtenBytes += n;
+        this.dirty = true;
+        return n;
+    }
+}
+
+/**
+ * Create a file at `path` in the Emscripten FS whose reads go to `sfile`. It is writable when sfile has a
+ * write(pos, data) method, read-only otherwise. Its size never changes.
  * onError(err) is called once with the first stream error (the core just sees EIO).
  */
 function mountStreamFile(FS, path, sfile, onError) {
     const slash = path.lastIndexOf("/");
     const dir = slash > 0 ? path.slice(0, slash) : "/";
-    const node = FS.createFile(dir, path.slice(slash + 1), {}, true, false);
+    const writable = typeof sfile.write === "function";
+    const node = FS.createFile(dir, path.slice(slash + 1), {}, true, writable);
     node.contents = null;
     Object.defineProperty(node, "usedBytes", { get: () => sfile.size, configurable: true });
     let reported = false;
+    const report = (e) => {
+        if (!reported && onError) {
+            reported = true;
+            onError(e);
+        }
+        return new FS.ErrnoError(EIO);
+    };
+    const baseNode = node.node_ops;
+    node.node_ops = Object.assign({}, baseNode, {
+        setattr(n, attr) {
+            if (attr.size !== undefined && attr.size !== sfile.size) throw new FS.ErrnoError(EACCES);
+            const rest = Object.assign({}, attr);
+            delete rest.size;
+            return baseNode.setattr(n, rest);
+        }
+    });
     const base = node.stream_ops;
     node.stream_ops = {
         llseek: base.llseek,
@@ -410,15 +568,17 @@ function mountStreamFile(FS, path, sfile, onError) {
             try {
                 return sfile.read(position, new Uint8Array(buffer.buffer, buffer.byteOffset + offset, length), length);
             } catch (e) {
-                if (!reported && onError) {
-                    reported = true;
-                    onError(e);
-                }
-                throw new FS.ErrnoError(EIO);
+                throw report(e);
             }
         },
-        write() {
-            throw new FS.ErrnoError(EACCES);
+        write(stream, buffer, offset, length, position) {
+            if (!writable) throw new FS.ErrnoError(EACCES);
+            if (position >= sfile.size && length > 0) throw new FS.ErrnoError(ENOSPC);
+            try {
+                return sfile.write(position, new Uint8Array(buffer.buffer, buffer.byteOffset + offset, length));
+            } catch (e) {
+                throw report(e);
+            }
         },
         allocate() {
             throw new FS.ErrnoError(EACCES);
@@ -430,4 +590,4 @@ function mountStreamFile(FS, path, sfile, onError) {
     return node;
 }
 
-export { EJS_BlockCache, EJS_StreamFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };
+export { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };
