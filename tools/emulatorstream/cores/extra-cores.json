@@ -28,5 +28,18 @@
         "save": "srm",
         "license": "LICENSE.md",
         "repo": "https://github.com/EmulatorJS/neocd_libretro"
+    },
+    {
+        "name": "px68k",
+        "extensions": ["dim", "zip", "img", "d88", "88d", "hdm", "dup", "2hd", "xdf", "hdf", "m3u", "cmd"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile.libretro"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "COPYING",
+        "repo": "https://github.com/libretro/px68k-libretro"
     }
 ]

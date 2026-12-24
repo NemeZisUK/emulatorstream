@@ -39,6 +39,7 @@ export const cores = {
     "jaguar": ["virtualjaguar"],
     "segaSaturn": ["yabause", "yabasanshiro"],
     "amiga": ["puae"],
+    "x68000": ["px68k"],
     "c64": ["vice_x64sc"],
     "c128": ["vice_x128"],
     "pet": ["vice_xpet"],
@@ -56,7 +57,11 @@ export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 // Cores that mount a game zip themselves: a big zip is streamed even without a manifest, and its seek index is used
 export const zipStreamCores = ["dosbox_pure"];
 
+// Cores that copy a whole floppy image into their own memory on insert, so disk reads can't show a disk prompt
+export const wholeDiskCores = ["px68k"];
+
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")
 export const biosSubdir = {
-    "neocd": "neocd"
+    "neocd": "neocd",
+    "px68k": "keropi"
 };

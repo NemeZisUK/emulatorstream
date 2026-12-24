@@ -959,7 +959,9 @@ class EmulatorJS {
 
             // extract to the file system
             if (returnData && returnData.files) {
-                const subdir = (type === this.downloadType.bios) ? CONSTS.biosSubdir[this.getCore()] : null;
+                let subdir = (type === this.downloadType.bios) ? CONSTS.biosSubdir[this.getCore()] : null;
+                // A BIOS zip that already holds the core's folder is extracted as-is
+                if (subdir && returnData.files.every(f => f.filename.startsWith(`${subdir}/`))) subdir = null;
                 for (let i = 0; i < returnData.files.length; i++) {
                     const name = returnData.files[i].filename;
                     writeFilesToFS(subdir ? `${subdir}/${name}` : name, returnData.files[i].bytes)
@@ -1210,6 +1212,10 @@ class EmulatorJS {
     setupDiskPromptDetector() {
         const s = this.stream;
         if (this.config.autoDiscSwap === false || s.discs.length < 2) return;
+        if (CONSTS.wholeDiskCores.includes(this.getCore())) {
+            if (this.debug) console.log("[EJS DISC] Disk prompt detector off: " + this.getCore() + " reads each disk whole on insert");
+            return;
+        }
         const files = s.discs.map((d) => this.streamFiles.find((sf) => sf instanceof EJS_LazyFile && sf.file.path === d?.path));
         if (files.some((f) => !f)) return;
         this.diskDetector = new EJS_DiskPromptDetector({

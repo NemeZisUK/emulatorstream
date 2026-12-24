@@ -1,0 +1,20 @@
+diff --git a/Makefile.libretro b/Makefile.libretro
+index 3658247..b79c848 100644
+--- a/Makefile.libretro
++++ b/Makefile.libretro
+@@ -382,6 +382,15 @@ else ifeq ($(platform), qnx)
+ 	CC = qcc -Vgcc_ntoarmv7le
+ 	CXX = QCC -Vgcc_ntoarmv7le
+ 	LDFLAGS += -lm
++# Emscripten (EmulatorJS)
++else ifeq ($(platform), emscripten)
++	TARGET := $(TARGET_NAME)_libretro_$(platform).bc
++	STATIC_LINKING = 1
++	FLAGS += -D__LINUX__
++	ifeq ($(EMULATORJS_THREADS), 1)
++		CFLAGS += -pthread
++		CXXFLAGS += -pthread
++	endif
+ # Windows
+ else
+ 	TARGET :=  $(TARGET_NAME)_libretro.dll

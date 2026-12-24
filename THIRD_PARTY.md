@@ -62,6 +62,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | yabasanshiro | **Saturn** | *libretro/yabause*, branch `yabasanshiro` (not an EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0-or-later | licence at `LICENSE`; our build patch in `tools/emulatorstream/cores/patches/yabasanshiro/` |
 | opera | **3DO** | opera-libretro | **NC** (FreeDO "modified LGPL": commercial use forbidden without the owners' approval; credits required) | no licence file; terms are in the `libopera/*.c` headers |
 | neocd | **Neo Geo CD** | neocd_libretro (EmulatorJS fork, not in upstream `cores.json`; see `tools/emulatorstream/cores/extra-cores.json`) | LGPL-3.0 | licence at `LICENSE.md`; bundled code in `deps/` (libchdr, zstd, zlib, LZMA, libogg/libvorbis, minizip) and `src/3rdparty/` (Musashi 68k, Z80, YM2610) not yet checked file by file; our build patch in `tools/emulatorstream/cores/patches/neocd/` |
+| px68k | **Sharp X68000** | *libretro/px68k-libretro* (not an EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0, **NC part: `fmgen/`** (cisc's licence: free redistribution as free software only, modifications marked, readme kept unchanged; commercial use needs the author's consent) | licence at `COPYING` + `fmgen/readme.txt`; bundled Munt `midi/mt32emu/` is LGPL-2.1-or-later; our build patch in `tools/emulatorstream/cores/patches/px68k/` |
 | same_cdi | **CD-i** | same_cdi | GPL-2.0-or-later (MAME-based; BSD-3 parts) | |
 | ppsspp | **PSP** | ppsspp | GPL-2.0-or-later (+ BSD PSPSDK parts) | |
 | puae | Amiga, **CD32**, **CDTV** | libretro-uae | GPL-2.0 | **built + patched** (see below) |
@@ -80,8 +81,8 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | azahar | 3DS | azahar | GPL-2.0 | |
 
 **NC (non-commercial) cores:** snes9x, genesis_plus_gx(+_wide), picodrive, fbneo, fbalpha2012_cps1/2, mame2003(+_plus),
-opera. Three of them are CD cores: genesis_plus_gx and picodrive (Mega CD) and opera (3DO). No other core in the
-pack runs Mega CD or 3DO, so hosting those systems is non-commercial only.
+opera, px68k (its fmgen sound code). Three of them are CD cores: genesis_plus_gx and picodrive (Mega CD) and opera (3DO). No other core in the
+pack runs Mega CD, 3DO or X68000, so hosting those systems is non-commercial only.
 
 ### Our patches to third-party code
 Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they patch):
@@ -94,6 +95,8 @@ Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they pat
   zstd-capable libchdr. `opera/deps.sh` copies that libchdr (BSD-3-Clause) and zstd (BSD-3-Clause / GPL-2.0 dual)
   from EmulatorJS/beetle-pce-libretro at a pinned commit, the same copies the mednafen_pce core already builds.
 - `neocd/0001-emscripten-pthreads.patch`: compiles neocd with `-pthread` for the threaded web variants.
+- `px68k/0001-emscripten-target.patch`: adds an emscripten target (static `.bc`, `-pthread` on threaded variants) to
+  `Makefile.libretro`.
 - `mednafen_psx_hw/0001-emscripten-cd-access-option.patch`: the web build uses the desktop CD access default
   (synchronous reads) and honours the CD Access Method option, so discs stream instead of being pre-cached whole.
 
