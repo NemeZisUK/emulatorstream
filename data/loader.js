@@ -149,6 +149,7 @@ const config = {
     gameManifest: window.EJS_gameManifest,
     streamAuth: window.EJS_streamAuth,
     streamCacheSize: window.EJS_streamCacheSize,
+    autoDiscSwap: window.EJS_autoDiscSwap,
     dataPath: scriptPath,
     system: window.EJS_core,
     biosUrl: window.EJS_biosUrl,

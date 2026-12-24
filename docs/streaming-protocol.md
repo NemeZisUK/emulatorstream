@@ -146,6 +146,7 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
 | `boot` | yes* | `path` of the file handed to the core (cue, chd, m3u, zip, exe…). *Optional when there is one file. |
 | `files[]` | yes | Every file the game may open (see 2.3). |
 | `discs[]` | no | Multi-disc sets (2.4). |
+| `autoSwap[]` | no | Auto disc switching rules (2.4.1). |
 | `generated` | no | Small text files built by the client in memory, e.g. an m3u (2.4). |
 | `auth` | no | Auth options (2.6). |
 | `expires` | no | ISO 8601 time the signed URLs stop working (2.6). |
@@ -180,6 +181,37 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
 - `discs[]` gives the disc-swap menu its names. A disc that is not in the drive is never fetched (beyond the probe,
   which is skipped when `size` is known).
 - Floppy sets use the same structure (`name: "Disk 2"`).
+- `discs[]` must be in the same order as the m3u: disc index `0` = first line.
+- Every disc change (menu or auto) shows "`<name>` inserted" and fires the `discchange` event
+  (`{ disc, name, auto, rule }`). Hosts can call `EJS_emulator.insertDisc(index)` themselves.
+
+#### 2.4.1 Auto disc switching
+A rule says "when the game reads this part of this file, put disc `to` in the drive". Pick a range the game only reads
+when it asks for the other disc, e.g. the "insert disc 2" picture or sound, or the file it checks for on that disc.
+```json
+"autoSwap": [
+  { "from": 0, "to": 1, "file": "Final Fantasy VII (Disc 1).chd", "offset": 401014784, "length": 32768,
+    "label": "insert disc 2 screen" }
+]
+```
+| Field | Req. | Meaning |
+|---|---|---|
+| `to` | yes | Disc index to insert (0-based, `discs[]` order). |
+| `from` | no | Only fire while this disc is in the drive. Default: any disc but `to`. |
+| `file` | yes | A streamed file from `files[]`. Offsets are bytes of that file as served (for CHD: the compressed file). |
+| `offset`, `length` | yes, no | Byte range; any read that overlaps it fires the rule. `length` default 1. |
+| `delayMs` | no | Wait before swapping (default 1000 ms, max 60000), so the game reaches its "insert disc" wait first. |
+| `label` | no | Note for people; shown in debug logs. |
+
+- Rules only see reads of files that are streamed (not `stream: false`, not loaded whole because the server ignored
+  `Range`). The manifest tool warns about rules on files that won't stream.
+- A rule fires once, then waits 5 s before it can fire again. The swap is lid open → swap → lid close.
+- Hosts turn every rule off with `EJS_autoDiscSwap = false` (default on). Bad rules are skipped with a console warning.
+- To find a range: just before the game asks for the disc, run `EJS_emulator.streamReadTrace(true)` in the console;
+  once the "insert disc" screen is up, `EJS_emulator.streamReadTrace(false)` returns every read
+  (`[ms, offset, length]` per file). Take a range that only shows up there, then check that normal play doesn't read it.
+- Most PS1 "insert disc" screens wait for the lid and read little or nothing while they wait, so the rule usually
+  has to watch what the game reads *just before* the prompt (the prompt picture/text), not the wait itself.
 
 ### 2.5 Zip index
 Lets the client read files out of a zip by range without first downloading the central directory.

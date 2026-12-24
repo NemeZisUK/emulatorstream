@@ -9,6 +9,7 @@ import { Netplay } from "./netplay.js";
 import { EJS_Frontend } from "./frontend.js";
 import { EJS_Stream } from "./stream.js";
 import { EJS_BlockCache, EJS_StreamFile, mountStreamFile, DEFAULT_CACHE_BYTES } from "./streamfs.js";
+import { parseAutoSwap, EJS_DiscSwapper } from "./discswap.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1100,6 +1101,60 @@ class EmulatorJS {
             cache: c ? { limit: c.limit, bytes: c.bytes, blocks: c.map.size, hits: c.hits, misses: c.misses, evicted: c.evicted } : null
         };
     }
+    // Disc name from the manifest discs[], else "Disc N"
+    discName(index) {
+        const d = this.stream && this.stream.discs[index];
+        return d && typeof d.name === "string" && d.name ? d.name : this.frontend.localization("Disc") + " " + (index + 1);
+    }
+    /**
+     * Put another disc in the drive (lid open, swap, close) and show "<name> inserted".
+     * rule = the autoSwap rule that asked for it, null for a manual swap. Returns false when nothing changed.
+     */
+    insertDisc(index, rule = null) {
+        const gm = this.gameManager;
+        index = Number(index);
+        if (!gm || !Number.isInteger(index) || index < 0 || index >= gm.getDiskCount() || index === gm.getCurrentDisk()) return false;
+        gm.setCurrentDisk(index);
+        const name = this.discName(index);
+        this.frontend.displayMessage(name + " " + this.frontend.localization("inserted"), 3000);
+        if (this.debug) console.log("[EJS DISC] " + name + " inserted" + (rule ? " (autoSwap rule " + rule.index + ")" : ""));
+        this.callEvent("discchange", { disc: index, name, auto: !!rule, rule: rule ? rule.index : null });
+        return true;
+    }
+    /**
+     * Read trace for writing autoSwap rules: streamReadTrace(true) starts (clears) it, streamReadTrace() returns
+     * { "<file path>": [[ms, offset, length], …] } so far, streamReadTrace(false) returns it and stops.
+     */
+    streamReadTrace(start) {
+        const files = this.streamFiles || [];
+        const out = {};
+        for (const sf of files) out[sf.file.path] = sf.trace || [];
+        if (start === true) files.forEach((sf) => (sf.trace = []));
+        if (start === false) files.forEach((sf) => (sf.trace = null));
+        return out;
+    }
+    // EJS_autoDiscSwap: false turns the manifest autoSwap rules off (default on)
+    setupDiscSwap() {
+        const s = this.stream;
+        const { rules, errors } = parseAutoSwap(s.manifest.autoSwap, s.files, s.discs.length);
+        for (const e of errors) console.warn("[EJS DISC] Ignored manifest " + e);
+        if (!rules.length) return;
+        this.discSwapper = new EJS_DiscSwapper(rules, {
+            getCurrent: () => this.gameManager.getCurrentDisk(),
+            insert: (index, rule) => this.insertDisc(index, rule)
+        });
+        this.discSwapper.enabled = this.config.autoDiscSwap !== false;
+        let watched = 0;
+        for (const sf of this.streamFiles) {
+            const w = this.discSwapper.watcher(sf.file.path);
+            if (w) {
+                sf.onRead = w;
+                watched++;
+            }
+        }
+        if (watched < new Set(rules.map((r) => r.file)).size) console.warn("[EJS DISC] Some autoSwap rules watch a file that is not streamed; they never fire");
+        if (this.debug) console.log("[EJS DISC] " + rules.length + " autoSwap rule(s), " + (this.discSwapper.enabled ? "on" : "off (EJS_autoDiscSwap=false)"));
+    }
     /**
      * Manifest mode: files marked `stream` are mounted as block-streamed nodes, the rest are fetched whole into
      * the emulator filesystem. Never touches IndexedDB.
@@ -1161,6 +1216,7 @@ class EmulatorJS {
             for (const [path, text] of Object.entries(s.generated)) {
                 this.writeStreamFile(path, text);
             }
+            this.setupDiscSwap();
         } catch (e) {
             console.error("[EJS STREAM]", e);
             this.startGameError(e.name === "EJS_StreamError" ? e.message : "Network Error");
@@ -2136,7 +2192,7 @@ class EmulatorJS {
         if (option === "shader") {
             this.enableShader(value);
         } else if (option === "disk") {
-            this.gameManager.setCurrentDisk(value);
+            this.insertDisc(value);
         } else if (option === "virtual-gamepad") {
             this.frontend.toggleVirtualGamepad(value !== "disabled");
         } else if (option === "menu-bar-button") {

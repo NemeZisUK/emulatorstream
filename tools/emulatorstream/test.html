@@ -41,6 +41,8 @@
   }
   // Stream block cache size in MB: &cache=16
   if (q.get("cache")) window.EJS_streamCacheSize = Number(q.get("cache"));
+  // Manifest autoSwap rules off: &autoswap=0
+  if (q.get("autoswap") === "0") window.EJS_autoDiscSwap = false;
   // Bearer auth test: &token=T, &gettoken=T (getToken returns T; with &token=old it tests the 401 refresh)
   if (q.get("token") || q.get("gettoken")) {
     window.EJS_streamAuth = { type: "bearer" };

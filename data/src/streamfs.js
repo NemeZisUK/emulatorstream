@@ -20,6 +20,7 @@ const SLOW_MS = 50;
 const RANDOM_TARGET_MS = 100;
 const RANDOM_MIN_MS = 20;
 const SYNC_TARGET_MS = 250;
+const TRACE_MAX = 100000;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 // Emscripten (WASI) errno values
@@ -139,6 +140,10 @@ class EJS_StreamFile {
         this.prefetches = new Set();
         this.aheadRunning = 0;
         this.error = null;
+        // Optional (pos, length) observer called on every read, e.g. auto disc switching
+        this.onRead = null;
+        // Array of [ms, pos, length] while a read trace is running, else null
+        this.trace = null;
         this.bytesPerMs = 0;
         this.rttMs = 0;
         this.rttSamples = 0;
@@ -162,6 +167,8 @@ class EJS_StreamFile {
         const n = Math.min(length, this.size - pos);
         const sequential = pos === this.nextPos;
         this.stats.reads++;
+        if (this.onRead) this.onRead(pos, n);
+        if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
         let done = 0;
         let jumped = -1;
         while (done < n) {

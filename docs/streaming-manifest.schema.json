@@ -34,6 +34,22 @@
         "refresh": { "type": "string", "format": "uri-reference" }
       }
     },
+    "autoSwap": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["to", "file", "offset"],
+        "properties": {
+          "from": { "type": "integer", "minimum": 0 },
+          "to": { "type": "integer", "minimum": 0 },
+          "file": { "$ref": "#/$defs/path" },
+          "offset": { "type": "integer", "minimum": 0 },
+          "length": { "type": "integer", "minimum": 1 },
+          "delayMs": { "type": "number", "minimum": 0, "maximum": 60000 },
+          "label": { "type": "string" }
+        }
+      }
+    },
     "expires": { "type": "string", "format": "date-time" },
     "blockSize": { "enum": [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304] }
   },

@@ -21,13 +21,14 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseAutoSwap } from "../../data/src/discswap.js";
 
 export const PROTOCOL_VERSION = 1;
 export const BLOCK_SIZES = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304];
 const ROLES = ["rom", "bios", "parent", "patch", "support"];
 const AUTH_TYPES = ["none", "cookie", "bearer", "signed"];
 const KNOWN_TOP = new Set(["emulatorstream", "id", "title", "system", "core", "base", "boot", "files", "discs",
-    "generated", "auth", "expires", "blockSize"]);
+    "generated", "auth", "expires", "blockSize", "autoSwap"]);
 const KNOWN_FILE = new Set(["path", "url", "size", "role", "sha1", "crc32", "md5", "etag", "stream", "zip"]);
 const DISC_EXT = new Set([".chd", ".cue", ".iso", ".pbp", ".cso", ".ccd", ".gdi", ".mds", ".img", ".adf", ".ipf",
     ".dsk", ".d64", ".g64", ".fdi", ".d88", ".hdm", ".xdf", ".st", ".msa", ".stx", ".zip", ".7z"]);
@@ -367,6 +368,19 @@ export function validate(m) {
             else if (!known(d.path)) err(`discs[${i}].path "${d.path}" isn't in files`);
             if ("name" in (d ?? {}) && typeof d.name !== "string") err(`discs[${i}].name must be a string`);
         });
+    }
+    if ("autoSwap" in m) {
+        const discCount = Array.isArray(m.discs) ? m.discs.length : 0;
+        if (discCount < 2) err("autoSwap needs discs[] with at least 2 discs");
+        else if (Array.isArray(m.files)) {
+            const { rules, errors: bad } = parseAutoSwap(m.autoSwap, m.files.filter((f) => f && typeof f === "object"), discCount);
+            bad.forEach(err);
+            for (const r of rules) {
+                const f = m.files.find((x) => x.path === r.file);
+                const streamed = "stream" in f ? f.stream : f.size >= 8 * 1048576;
+                if (!streamed) warn(`autoSwap[${r.index}]: ${r.file} isn't streamed (stream:false or < 8 MiB), so the rule never fires`);
+            }
+        }
     }
     return { errors, warnings };
 }
