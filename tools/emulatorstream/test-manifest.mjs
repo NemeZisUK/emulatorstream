@@ -113,6 +113,11 @@ mk("broken/Broken.cue", 'FILE "Nope.bin" BINARY\n');
     eq(m.discs.map((d) => d.name), ["Disk 1", "Disk 2", "Disk 3"], "floppy set: named Disk N, no 'of 3'");
 }
 {
+    for (const n of [1, 2]) mk(`tosec/Space Game (1991)(Pub)(Disk ${n} of 2)(Disk ${"AB"[n - 1]})[cr X][t].st`, bytes(737280 / 64, n));
+    const { manifest: m } = await generate([path.join(tmp, "tosec/Space Game (1991)(Pub)(Disk 1 of 2)(Disk A)[cr X][t].st")], { noHash: true });
+    eq(m.discs.map((d) => d.name), ["Disk 1 (Disk A)", "Disk 2 (Disk B)"], "floppy set: [] dump tags dropped from names");
+}
+{
     const { manifest: m } = await generate([path.join(tmp, "m3u/Set.m3u")], { noHash: true });
     eq(m.boot, "Set.m3u", "m3u: boot");
     eq(m.files.length, 5, "m3u: m3u + 2 cue + 2 bin");

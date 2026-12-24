@@ -1,3 +1,21 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4645e31..5e7ae21 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -224,10 +224,12 @@ if(NOT ENABLE_HATARI AND ENABLE_LIBRETRO)
+ 	set(HAVE_LIBARCHIVE 0)
+ 
+ 	# remove from static platforms
+-	if(LIBRETRO_STATIC)
++	if(LIBRETRO_STATIC AND NOT EMSCRIPTEN)
+ 		set(ZLIB_FOUND FALSE)
+ 		set(HAVE_LIBZ 0)
+ 		set(HAVE_ZLIB_H 0)
++	endif()
++	if(LIBRETRO_STATIC)
+ 		set(HAVE_FLOCK FALSE)
+ 
+ 		# wii toolchain
 diff --git a/Makefile.emulatorjs b/Makefile.emulatorjs
 new file mode 100644
 index 0000000..776c0fd

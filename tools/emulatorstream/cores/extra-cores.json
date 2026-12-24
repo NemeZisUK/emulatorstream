@@ -50,7 +50,9 @@
             "buildpath": "./",
             "makescript": "Makefile.emulatorjs"
         },
-        "options": {},
+        "options": {
+            "useKeyboard": true
+        },
         "save": "srm",
         "license": "gpl.txt",
         "repo": "https://github.com/libretro/hatari",
