@@ -1079,8 +1079,9 @@ class EmulatorJS {
             this.fileName = this.gameManager.createCueFile(fileNames);
         }
 
-        // Special handling for DOS
-        if (this.getCore(true) === "dos" && !this.config.disableBatchBootup) {
+        // Special handling for DOS; a zip that the core mounts itself is passed as-is
+        const coreMountsZip = CONSTS.zipStreamCores.includes(this.getCore()) && /\.zip$/i.test(this.fileName);
+        if (this.getCore(true) === "dos" && !this.config.disableBatchBootup && !coreMountsZip) {
             this.fileName = this.gameManager.writeBootupBatchFile();
         }
     }

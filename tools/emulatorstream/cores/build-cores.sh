@@ -17,6 +17,9 @@
 # If $PATCHES/<core>/deps.sh exists it runs after the patches (bash deps.sh <core src dir>) to add pinned
 # third-party sources that a patch builds against.
 #
+# Toolchain: emsdk in $WORK/emsdk (the version upstream's build_env.sh pins). If $PATCHES/<core>/emsdk exists
+# it holds another emsdk version for that core; it is installed into $WORK/emsdk-<version> on first use.
+#
 # Extra cores: entries in extra-cores.json (next to this script) are added to upstream cores.json, so cores
 # that EmulatorJS doesn't list yet build the same way. cores.json is reset to upstream first.
 WORK="${WORK:-/work}"
@@ -60,13 +63,27 @@ apply_retroarch_patches() {
   [ -d "$src" ] || { echo "RetroArch not cloned yet: run build.sh once first"; return 1; }
   (cd "$src" && git checkout -- . && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done)
 }
+# Switch to the core's own emsdk version, if it has one
+use_core_emsdk() {
+  local f="$PATCHES/$1/emsdk" v d
+  [ -f "$f" ] || return 0
+  v=$(tr -d ' \r\n' < "$f")
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad emsdk version in $f: $v"; return 1; }
+  d="$WORK/emsdk-$v"
+  if [ ! -x "$d/upstream/emscripten/emcc" ]; then
+    { [ -d "$d" ] || git clone -q --depth 1 https://github.com/emscripten-core/emsdk.git "$d"; } \
+      && (cd "$d" && ./emsdk install "$v" && ./emsdk activate "$v") || return 1
+  fi
+  source "$d/emsdk_env.sh" >/dev/null 2>&1
+  echo "emsdk: $(emcc --version | head -1)"
+}
 fail=0
 for c in "${cores[@]}"; do
   if ! jq -e --arg n "$c" 'any(.[]; .name==$n)' cores.json >/dev/null; then
     echo "unknown core: $c (not in cores.json)"; fail=1; continue
   fi
   s=$(date +%s)
-  { apply_retroarch_patches && apply_patches "$c" && bash build.sh --core="$c"; } > "$WORK/build-$c.log" 2>&1
+  ( use_core_emsdk "$c" && apply_retroarch_patches && apply_patches "$c" && bash build.sh --core="$c" ) > "$WORK/build-$c.log" 2>&1
   rc=$?
   # build.sh ignores a failing custom build_command and links the previous objects; catch that here
   if [ "$rc" = 0 ] && grep -qE 'make(\[[0-9]+\])?: \*\*\*' "$WORK/build-$c.log"; then
