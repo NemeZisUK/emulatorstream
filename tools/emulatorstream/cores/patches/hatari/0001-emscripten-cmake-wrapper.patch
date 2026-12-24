@@ -1,0 +1,29 @@
+diff --git a/Makefile.emulatorjs b/Makefile.emulatorjs
+new file mode 100644
+index 0000000..776c0fd
+--- /dev/null
++++ b/Makefile.emulatorjs
+@@ -0,0 +1,23 @@
++# EmulatorJS build: static libretro core through CMake, one variant per call
++BUILD_DIR := build-emulatorjs
++CORE_BC := hatari_libretro_emscripten.bc
++CMAKE_ARGS := -DENABLE_LIBRETRO=ON -DENABLE_HATARI=OFF -DENABLE_TOOLS=OFF -DLIBRETRO_STATIC=ON \
++	-DENABLE_STATIC_CAPSIMAGE=OFF -DENABLE_STATIC_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release
++
++# RetroArch's 7-Zip code has File_Read/File_Close too
++EJS_CFLAGS := -DFile_Read=hatari_File_Read -DFile_Close=hatari_File_Close
++ifeq ($(EMULATORJS_THREADS), 1)
++EJS_CFLAGS += -pthread
++endif
++
++all: $(CORE_BC)
++
++$(CORE_BC):
++	emcmake cmake -S . -B $(BUILD_DIR) $(CMAKE_ARGS) "-DCMAKE_C_FLAGS=$(EJS_CFLAGS)" "-DCMAKE_CXX_FLAGS=$(EJS_CFLAGS)"
++	$(MAKE) -C $(BUILD_DIR)
++	cp $(BUILD_DIR)/src/hatari_libretro.a $@
++
++clean:
++	rm -rf $(BUILD_DIR) $(CORE_BC)
++
++.PHONY: all clean $(CORE_BC)

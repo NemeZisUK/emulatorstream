@@ -40,6 +40,7 @@ export const cores = {
     "segaSaturn": ["yabause", "yabasanshiro"],
     "amiga": ["puae"],
     "x68000": ["px68k"],
+    "atarist": ["hatari"],
     "c64": ["vice_x64sc"],
     "c128": ["vice_x128"],
     "pet": ["vice_xpet"],
@@ -58,7 +59,7 @@ export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 export const zipStreamCores = ["dosbox_pure"];
 
 // Cores that copy a whole floppy image into their own memory on insert, so disk reads can't show a disk prompt
-export const wholeDiskCores = ["px68k"];
+export const wholeDiskCores = ["px68k", "hatari"];
 
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")
 export const biosSubdir = {

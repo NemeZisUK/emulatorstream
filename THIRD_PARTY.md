@@ -63,6 +63,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | opera | **3DO** | opera-libretro | **NC** (FreeDO "modified LGPL": commercial use forbidden without the owners' approval; credits required) | no licence file; terms are in the `libopera/*.c` headers |
 | neocd | **Neo Geo CD** | neocd_libretro (EmulatorJS fork, not in upstream `cores.json`; see `tools/emulatorstream/cores/extra-cores.json`) | LGPL-3.0 | licence at `LICENSE.md`; bundled code in `deps/` (libchdr, zstd, zlib, LZMA, libogg/libvorbis, minizip) and `src/3rdparty/` (Musashi 68k, Z80, YM2610) not yet checked file by file; our build patch in `tools/emulatorstream/cores/patches/neocd/` |
 | px68k | **Sharp X68000** | *libretro/px68k-libretro* (not an EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0, **NC part: `fmgen/`** (cisc's licence: free redistribution as free software only, modifications marked, readme kept unchanged; commercial use needs the author's consent) | licence at `COPYING` + `fmgen/readme.txt`; bundled Munt `midi/mt32emu/` is LGPL-2.1-or-later; our build patch in `tools/emulatorstream/cores/patches/px68k/` |
+| hatari | **Atari ST/STE/TT/Falcon** | *libretro/hatari*, branch `main` (not an EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0-or-later (with an exception for linking the SPS IPF library; our build leaves it out, so no IPF/CTR images) | licence at `gpl.txt` + `readme.txt`; our build patch in `tools/emulatorstream/cores/patches/hatari/` |
 | same_cdi | **CD-i** | same_cdi | GPL-2.0-or-later (MAME-based; BSD-3 parts) | |
 | ppsspp | **PSP** | ppsspp | GPL-2.0-or-later (+ BSD PSPSDK parts) | |
 | puae | Amiga, **CD32**, **CDTV** | libretro-uae | GPL-2.0 | **built + patched** (see below) |
@@ -97,6 +98,9 @@ Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they pat
 - `neocd/0001-emscripten-pthreads.patch`: compiles neocd with `-pthread` for the threaded web variants.
 - `px68k/0001-emscripten-target.patch`: adds an emscripten target (static `.bc`, `-pthread` on threaded variants) to
   `Makefile.libretro`.
+- `hatari/0001-emscripten-cmake-wrapper.patch`: adds `Makefile.emulatorjs`, which builds the static libretro core with
+  CMake (no capsimage, no zlib), `-pthread` on threaded variants, and renames `File_Read`/`File_Close` so they don't
+  clash with RetroArch's 7-Zip code.
 - `mednafen_psx_hw/0001-emscripten-cd-access-option.patch`: the web build uses the desktop CD access default
   (synchronous reads) and honours the CD Access Method option, so discs stream instead of being pre-cached whole.
 

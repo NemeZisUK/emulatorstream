@@ -41,5 +41,19 @@
         "save": "srm",
         "license": "COPYING",
         "repo": "https://github.com/libretro/px68k-libretro"
+    },
+    {
+        "name": "hatari",
+        "extensions": ["st", "msa", "stx", "dim", "m3u", "zip", "hd", "gem", "vhd"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile.emulatorjs"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "gpl.txt",
+        "repo": "https://github.com/libretro/hatari",
+        "branch": "main"
     }
 ]
