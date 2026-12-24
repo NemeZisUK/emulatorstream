@@ -49,12 +49,20 @@ needs refreshing.
 | `opera/0001-emscripten-static-chd.patch` + `opera/deps.sh` | opera compiles its own `intfstream`/`chd_stream` (renamed `*_core`) and a zstd-capable libchdr copied from beetle-pce by `deps.sh`, so zstd (`cdzs`) 3DO CHDs open. |
 | `yabasanshiro/0001-emscripten-gles3-pthreads.patch` | GLES3/WebGL2 + pthreads build, `glMapBufferRange` shim, SCSP audio through a ring buffer. |
 | `ppsspp/0001-emscripten-chd.patch` | Builds libchdr and `CHDFileBlockDevice` on emscripten (the fork left both out), with `-U_M_IX86` for libchdr because PPSSPP's wasm flags define it. |
+| `dosbox_pure/0001-zip-seek-index.patch` | Reads the `<zip>.esidx` seek index sidecar, so big Deflate members (CD images in zips) restart inflating near the wanted offset. |
+| `dosbox_pure/emsdk` | Builds dosbox_pure with emsdk 5.0.7 (see below). |
 | `RetroArch/0001-core-lists.patch` | `noCHD` additions (puae, mednafen_psx_hw, picodrive, mednafen_pce, mednafen_pcfx, yabause, yabasanshiro, opera, ppsspp) and yabasanshiro's thread/GLES3/heap lists in `emulatorjs/build-emulatorjs.sh`. |
 
 `build-cores.sh` also rewrites `zip -r <out> *` in `cores.json` build commands to `zip -r <out> .`, because
 `build.sh` glob-expands the `*` too early (ppsspp's assets zip came out empty). It marks a build failed when the
 log has a `make: ***` line, since `build.sh` returns success for a failed custom build command. Cores with an extra
 `<core>-assets.zip` (ppsspp) get it fetched and installed too.
+
+**Per-core emsdk:** cores build with the emsdk in `$WORK/emsdk` (the version upstream's `build_env.sh` pins,
+3.1.74). A file `patches/<core>/emsdk` holding a version (e.g. `5.0.7`) makes that core build with that emsdk
+instead; it is installed into `$WORK/emsdk-<version>` on first use. dosbox_pure needs this: built with 3.1.74, its
+emulation thread deadlocks with the main thread when a DOS extender starts (Red Alert's DOS/4GW); upstream's own
+CI builds use a newer emsdk.
 
 **`noCHD` rule:** RetroArch is built with its own libchdr unless the core is on `noCHD`. That copy has no FLAC,
 and it wins the static link over the core's own libchdr, so CHDs with CD audio (`cdfl`) fail with
