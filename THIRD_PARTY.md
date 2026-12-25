@@ -111,3 +111,8 @@ files are never shipped; users supply their own.
 | File | Component | Licence | Source | sha256 |
 |---|---|---|---|---|
 | `data/bios/emutos/etos1024k.img` | EmuTOS 1.4 (official release binary, unmodified) | GPL-2.0-or-later (`data/bios/emutos/COPYING`) | https://downloads.sourceforge.net/project/emutos/emutos/1.4/emutos-src-1.4.tar.gz (sha256 `98977ab2…49702`) | `154803e3…8939d5` |
+| `bluemsx-*.data` → `Machines/MSX*/ - C-BIOS/*.rom` | C-BIOS 0.29a ROMs (official release binaries, unmodified), packed into the bluemsx core by `tools/emulatorstream/cores/patches/bluemsx/deps.sh` | BSD-2-Clause (`cbios.txt` next to the ROMs) | https://downloads.sourceforge.net/project/cbios/cbios/0.29/cbios-0.29a.zip (source included, sha256 `c585a2f4…baed73`) | main_msx1 `921d35ed…40cd9c`, logo_msx1 `8ad88a46…9932b3`, main_msx2 `8767fca1…85766b`, logo_msx2 `a6ecf0be…f03ef4`, sub `95db2581…c3c0f1`, main_msx2+ `f65adce7…b440e3`, logo_msx2+ `cc89b76c…a1ab87b`, music `8b4adaea…d4bc4` |
+
+The bluemsx core archive also carries blueMSX's machine `config.ini` files and `Databases/*.xml` (blueMSX licence).
+Upstream's `Machines` folder also holds commercial MSX/SVI/Coleco/Sega BIOS dumps; `deps.sh` deletes those before
+the core is packed, so our bluemsx build ships none of them.

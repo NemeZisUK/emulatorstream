@@ -49,6 +49,7 @@ A real BIOS always wins; the free one is only the fallback. Files, licences and 
 |---|---|
 | Atari ST/STE/TT/Falcon (`hatari`) | **EmuTOS 1.4** (GPL-2.0-or-later), shipped as `data/bios/emutos/etos1024k.img` |
 | Amiga (`puae`) | AROS Kickstart replacement built into the core (not for CD32/CDTV) |
+| MSX (`bluemsx`) | **C-BIOS 0.29a** (BSD-2-Clause) packed into the core: cartridges (`.rom/.mx1/.mx2`) and tapes (`.cas`). Disk games (`.dsk/.m3u`) need the real MSX2+ set (C-BIOS has no disk ROM). The real set is only used when all 8 files are there; otherwise cartridges run on C-BIOS. Some cartridges (e.g. disk-to-ROM conversions that call BASIC/BIOS internals) only run on the real BIOS |
 | PlayStation (`pcsx_rearmed`) | HLE BIOS built into the core |
 | Saturn (`yabause`, `yabasanshiro`) | HLE BIOS built into the core |
 | GBA (`mgba`), Nintendo DS (`melonds`, `desmume`) | free BIOS/HLE built into the core |
@@ -242,6 +243,31 @@ Needed: tos.img. Without a BIOS: the free EmuTOS 1.4 shipped in `data/bios/emuto
 
 A file that matches nothing above is tried as `tos.img`.
 
+### MSX (`bluemsx`)
+
+Needed: .dsk games: MSX2P.rom + MSX2PEXT.rom + MSX2PMUS.rom + KANJI.rom + MSXKANJI.rom + PANASONICDISK.rom + XBASIC2.rom + MOONSOUND.rom; .m3u games: MSX2P.rom + MSX2PEXT.rom + MSX2PMUS.rom + KANJI.rom + MSXKANJI.rom + PANASONICDISK.rom + XBASIC2.rom + MOONSOUND.rom. Without a BIOS: C-BIOS 0.29a (free, cartridges and tapes).
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `Machines/Shared Roms/MSX2P.rom` | MSX2+ BIOS + BASIC `847cc025ffae665487940ff2639540e5` |
+| `Machines/Shared Roms/MSX2PEXT.rom` | MSX2+ sub ROM `7c8243c71d8f143b2531f01afa6a05dc` |
+| `Machines/Shared Roms/MSX2PMUS.rom` | MSX-MUSIC (FM-BASIC) ROM `f877f32e6d8687474ac5ee83e40de23b` |
+| `Machines/Shared Roms/KANJI.rom` | MSX Kanji font ROM `acf53887c2d2783dc059a9b442c86b90` |
+| `Machines/Shared Roms/MSXKANJI.rom` | MSX Kanji BASIC ROM `9dfdebfaa6b547222a40aab8bb2e29f8` |
+| `Machines/Shared Roms/PANASONICDISK.rom` | MSX disk ROM (Panasonic) `00aa02b6077de40a0b51d71a3c3e1d5f` |
+| `Machines/Shared Roms/XBASIC2.rom` | MSX-BASIC compiler (X-BASIC 2) `0b6120f289336538bc564548109f97c6` |
+| `Machines/Shared Roms/MOONSOUND.rom` | Moonsound (YRW801) sample ROM `42af93619160ef2116416f74a6cb12f2` |
+| `Machines/Shared Roms/MSX.rom` | MSX1 BIOS + BASIC `364a1a579fe5cb8dba54519bcfcdac0d` |
+| `Machines/Shared Roms/MSX2.rom` | MSX2 BIOS + BASIC `ec3a01c91f24fbddcbcab0ad301bc9ef` |
+| `Machines/Shared Roms/MSX2EXT.rom` | MSX2 sub ROM `2183c2aff17cf4297bdb496de78c2e8a` |
+| `Machines/Shared Roms/PHILIPSDISK.rom` | MSX disk ROM (Philips) `01dd1d72ed9bb6afe8a9b441c198a1cd` |
+| `Machines/Shared Roms/FMPAC.rom` | FM-PAC ROM `6f69cc8b5ed761b03afd78000dfb0e19` |
+| `Machines/Shared Roms/MSXTR.ROM` | MSX turbo R BIOS + BASIC `fd9513736823e470965949f2a3ec6a43` |
+| `Machines/Shared Roms/MSXTREXT.ROM` | MSX turbo R sub ROM `824b1c4475a3bd3b91c5ae81ea940aa2` |
+| `Machines/Shared Roms/MSXTRMUS.ROM` | MSX turbo R MSX-MUSIC ROM `c688a229f834f95f8c64df7d33188cd8` |
+| `Machines/Shared Roms/MSXTROPT.ROM` | MSX turbo R option ROM `2cba0d812ec445cfe63ffa2cac8d42c2` |
+| `Machines/Shared Roms/MSXDOS23.ROM` | MSX-DOS 2.3 ROM `56bf5b02fed377b7bb9d91f914965431` |
+
 ### Intellivision (`freeintv`)
 
 Needed: exec.bin + grom.bin.
@@ -356,4 +382,3 @@ Needed: no.
 | File name the core reads | Accepted dumps (md5) |
 |---|---|
 | `bios.sms` | Master System BIOS (Europe/USA) `840481177270d5642a14ca71ee72844c`<br>Master System BIOS (Japan) `24a519c53f67b00640d0048ef7089105` |
-

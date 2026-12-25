@@ -115,7 +115,26 @@ const DUMPS = [
     ["ca30b50f880eb660a320674ed365ef7a", "disksys.rom", "Famicom Disk System BIOS"],
     ["8d3d9f294b6e174bc7b1d2fd1c727530", "IPL.n64", "64DD IPL ROM", "64dd"],
     ["fed4d8242cfbed61343d53d48432aced", "BS-X.bin", "Satellaview BS-X BIOS"],
-    ["d3a44ba7d42a74d3ac58cb9c14c6a5ca", "STBIOS.bin", "Sufami Turbo BIOS"]
+    ["d3a44ba7d42a74d3ac58cb9c14c6a5ca", "STBIOS.bin", "Sufami Turbo BIOS"],
+    // MSX (blueMSX "Machines/Shared Roms" set)
+    ["364a1a579fe5cb8dba54519bcfcdac0d", "MSX.rom", "MSX1 BIOS + BASIC"],
+    ["ec3a01c91f24fbddcbcab0ad301bc9ef", "MSX2.rom", "MSX2 BIOS + BASIC"],
+    ["2183c2aff17cf4297bdb496de78c2e8a", "MSX2EXT.rom", "MSX2 sub ROM"],
+    ["847cc025ffae665487940ff2639540e5", "MSX2P.rom", "MSX2+ BIOS + BASIC"],
+    ["7c8243c71d8f143b2531f01afa6a05dc", "MSX2PEXT.rom", "MSX2+ sub ROM"],
+    ["f877f32e6d8687474ac5ee83e40de23b", "MSX2PMUS.rom", "MSX-MUSIC (FM-BASIC) ROM"],
+    ["acf53887c2d2783dc059a9b442c86b90", "KANJI.rom", "MSX Kanji font ROM"],
+    ["9dfdebfaa6b547222a40aab8bb2e29f8", "MSXKANJI.rom", "MSX Kanji BASIC ROM"],
+    ["00aa02b6077de40a0b51d71a3c3e1d5f", "PANASONICDISK.rom", "MSX disk ROM (Panasonic)"],
+    ["01dd1d72ed9bb6afe8a9b441c198a1cd", "PHILIPSDISK.rom", "MSX disk ROM (Philips)"],
+    ["0b6120f289336538bc564548109f97c6", "XBASIC2.rom", "MSX-BASIC compiler (X-BASIC 2)"],
+    ["42af93619160ef2116416f74a6cb12f2", "MOONSOUND.rom", "Moonsound (YRW801) sample ROM"],
+    ["6f69cc8b5ed761b03afd78000dfb0e19", "FMPAC.rom", "FM-PAC ROM"],
+    ["fd9513736823e470965949f2a3ec6a43", "MSXTR.ROM", "MSX turbo R BIOS + BASIC"],
+    ["824b1c4475a3bd3b91c5ae81ea940aa2", "MSXTREXT.ROM", "MSX turbo R sub ROM"],
+    ["c688a229f834f95f8c64df7d33188cd8", "MSXTRMUS.ROM", "MSX turbo R MSX-MUSIC ROM"],
+    ["2cba0d812ec445cfe63ffa2cac8d42c2", "MSXTROPT.ROM", "MSX turbo R option ROM"],
+    ["56bf5b02fed377b7bb9d91f914965431", "MSXDOS23.ROM", "MSX-DOS 2.3 ROM"]
 ];
 
 // Free BIOS replacements shipped in data/bios/ (see data/bios/README.md), used when no real BIOS is given
@@ -167,6 +186,11 @@ const NDS = { system: "Nintendo DS", builtin: "built-in free BIOS", slots: names
 const FDS = { system: "NES / Famicom Disk System", slots: names(["disksys.rom"]), need: [{ when: "ext:fds", all: ["disksys.rom"] }] };
 const SNES = { system: "Super Nintendo", slots: names(["BS-X.bin", "STBIOS.bin"]) };
 const SATURN = { system: "Sega Saturn", builtin: "HLE BIOS", slots: [slot("saturn_bios.bin", "saturn")], unknownAs: "saturn_bios.bin" };
+// blueMSX picks its "MSX2+" machine for every MSX file and needs every ROM of it; cartridges and tapes
+// fall back to the C-BIOS shipped in the core, disks (no C-BIOS disk ROM) need the real set
+const MSX2P_SET = ["MSX2P.rom", "MSX2PEXT.rom", "MSX2PMUS.rom", "KANJI.rom", "MSXKANJI.rom", "PANASONICDISK.rom", "XBASIC2.rom", "MOONSOUND.rom"]
+    .map((n) => "Machines/Shared Roms/" + n);
+const MSX_ROMS = ["MSX.rom", "MSX2.rom", "MSX2EXT.rom", "PHILIPSDISK.rom", "FMPAC.rom", "MSXTR.ROM", "MSXTREXT.ROM", "MSXTRMUS.ROM", "MSXTROPT.ROM", "MSXDOS23.ROM"];
 
 // need: first rule whose `when` matches the game applies ("disc", "cdtv", "ext:<extension>", none = always);
 // all = every file, one = at least one of them. builtin = what the core uses when no BIOS is given.
@@ -227,6 +251,12 @@ export const CORES = {
         need: [{ all: ["keropi/iplrom.dat", "keropi/cgrom.dat"] }]
     },
     hatari: { system: "Atari ST", slots: [slot("tos.img", "tos")], need: [{ all: ["tos.img"] }], unknownAs: "tos.img" },
+    bluemsx: {
+        system: "MSX",
+        builtin: "C-BIOS 0.29a (free, cartridges and tapes)",
+        slots: MSX2P_SET.map((p) => slot(p)).concat(names(MSX_ROMS, "Machines/Shared Roms/")),
+        need: [{ when: "ext:dsk", all: MSX2P_SET }, { when: "ext:m3u", all: MSX2P_SET }]
+    },
     freeintv: { system: "Intellivision", slots: names(["exec.bin", "grom.bin"]), need: [{ all: ["exec.bin", "grom.bin"] }] },
     gearcoleco: {
         system: "ColecoVision",

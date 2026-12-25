@@ -41,6 +41,7 @@ export const cores = {
     "amiga": ["puae"],
     "x68000": ["px68k"],
     "atarist": ["hatari"],
+    "msx": ["bluemsx"],
     "c64": ["vice_x64sc"],
     "c128": ["vice_x128"],
     "pet": ["vice_xpet"],

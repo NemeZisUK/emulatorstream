@@ -1,0 +1,19 @@
+diff --git a/Makefile.common b/Makefile.common
+index ed6d457..a5c847c 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -312,6 +312,14 @@ SOURCES_CXX  := $(CORE_DIR)/Src/SoundChips/Moonsound.cpp \
+ # pulled in when the frontend leaves rxml symbols unresolved.
+ SOURCES_C += $(LIBRETRO_COMM_DIR)/formats/xml/rxml.c
+ 
++# A static frontend (Emscripten) links its own, older rxml: give the core's copy its own names
++ifeq ($(platform), emscripten)
++RXML_SYMBOLS := rxml_free_document rxml_load_document_owned rxml_load_document_owned_opts \
++	rxml_load_document_string rxml_load_document_string_opts rxml_node_attrib rxml_parse_abort \
++	rxml_parse_begin_owned rxml_parse_end rxml_parse_step rxml_root_node
++INCFLAGS += $(foreach s,$(RXML_SYMBOLS),-D$(s)=bluemsx_$(s))
++endif
++
+ ifneq ($(STATIC_LINKING), 1)
+ SOURCES_C += $(LIBRETRO_COMM_DIR)/file/retro_dirent.c \
+ 	     $(LIBRETRO_COMM_DIR)/file/file_path.c \

@@ -739,7 +739,13 @@ class EmulatorJS {
         this.processCore = (decompressedData) => {
             if (this.debug) console.log("[EJS Core] Decompressed files:", Object.keys(decompressedData));
             let js, thread, wasm;
+            this.coreSystemFiles = [];
             for (let k in decompressedData) {
+                // Files in folders (e.g. blueMSX Machines/ + Databases/) go into the system directory
+                if (k.includes("/")) {
+                    if (!k.endsWith("/") && decompressedData[k]) this.coreSystemFiles.push({ path: k.replace(/^\.?\//, ""), bytes: decompressedData[k] });
+                    continue;
+                }
                 if (k.endsWith(".wasm")) {
                     wasm = decompressedData[k];
                 } else if (k.endsWith(".worker.js")) {
@@ -1074,12 +1080,31 @@ class EmulatorJS {
         this.gameManager = new EJS_GameManager(this.Module, this);
         await this.gameManager.loadExternalFiles();
         await this.gameManager.mountFileSystems();
+        this.writeCoreSystemFiles();
         this.callEvent("saveDatabaseLoaded", this.gameManager.FS);
         if (this.getCore() === "ppsspp") {
             await this.gameManager.loadPpssppAssets();
         }
     }
 
+    // Support files packed in the core archive, written under "/" before any BIOS (a real BIOS may replace them)
+    writeCoreSystemFiles() {
+        const FS = this.gameManager.FS;
+        const files = this.coreSystemFiles || [];
+        this.coreSystemDirs = new Set();
+        for (const f of files) {
+            const parts = f.path.split("/");
+            this.coreSystemDirs.add(parts[0]);
+            let dir = "";
+            for (let i = 0; i < parts.length - 1; i++) {
+                dir += "/" + parts[i];
+                if (!FS.analyzePath(dir).exists) FS.mkdir(dir);
+            }
+            FS.writeFile("/" + f.path, f.bytes);
+        }
+        if (files.length && this.debug) console.log("[EJS Core] " + files.length + " system files from the core archive in " + [...this.coreSystemDirs].join(", "));
+        this.coreSystemFiles = null;
+    }
     /**
      * Determine CUE file handling settings based on core type and configuration
      */
@@ -1946,7 +1971,7 @@ class EmulatorJS {
             if (!(sf instanceof EJS_LazyFile) || !sf.mountPath || !isDisk(sf.mountPath)) continue;
             out.push({ path: sf.mountPath, bytes: () => sf.bytes, version: () => sf.version, setBytes: (b) => sf.replaceBytes(b) });
         }
-        const skip = new Set(["dev", "proc", "home", "tmp", "data", "shader"].concat(Object.values(CONSTS.biosSubdir)));
+        const skip = new Set(["dev", "proc", "home", "tmp", "data", "shader"].concat(Object.values(CONSTS.biosSubdir), [...(this.coreSystemDirs || [])]));
         const bios = this.biosFsPaths || new Set();
         const walk = (dir, depth) => {
             let names = [];

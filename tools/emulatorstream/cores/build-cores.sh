@@ -15,7 +15,7 @@
 # compile/RetroArch before build.sh runs. Both trees are reset first, so patches never stack. build.sh then
 # does `git pull`; that only fails if upstream changed a patched file -> the log shows it, refresh the patch.
 # If $PATCHES/<core>/deps.sh exists it runs after the patches (bash deps.sh <core src dir>) to add pinned
-# third-party sources that a patch builds against.
+# third-party sources that a patch builds against, or to change the files build.sh packs (also with no patches).
 #
 # Toolchain: emsdk in $WORK/emsdk (the version upstream's build_env.sh pins). If $PATCHES/<core>/emsdk exists
 # it holds another emsdk version for that core; it is installed into $WORK/emsdk-<version> on first use.
@@ -47,13 +47,15 @@ apply_patches() {
   repo=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .repo' cores.json)
   branch=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .branch // empty' cores.json)
   # build.sh clones --depth 1 before checking out the branch, so clone non-default branches here
-  if [ ! -d "$src" ] && { [ -n "$branch" ] || ls "$dir"/*.patch >/dev/null 2>&1; }; then
+  local work=0
+  { ls "$dir"/*.patch >/dev/null 2>&1 || [ -f "$dir/deps.sh" ]; } && work=1
+  if [ ! -d "$src" ] && { [ -n "$branch" ] || [ "$work" = 1 ]; }; then
     mkdir -p compile && git clone --depth 1 ${branch:+-b "$branch"} "$repo" "$src" \
       && (cd "$src" && git submodule update --init --recursive) || return 1
   fi
-  ls "$dir"/*.patch >/dev/null 2>&1 || return 0
-  # reset --hard + clean also drops files that a previous run's patches added
-  (cd "$src" && git reset -q --hard && git clean -fdq && for p in "$dir"/*.patch; do echo "patch: $p"; git apply "$p" || exit 1; done) || return 1
+  [ "$work" = 1 ] || return 0
+  # reset --hard + clean also drops files that a previous run's patches or deps.sh added or removed
+  (cd "$src" && git reset -q --hard && git clean -fdq && for p in "$dir"/*.patch; do [ -f "$p" ] || continue; echo "patch: $p"; git apply "$p" || exit 1; done) || return 1
   if [ -f "$dir/deps.sh" ]; then WORK="$WORK" bash "$dir/deps.sh" "$src" || return 1; fi
 }
 # RetroArch frontend patches (e.g. the noCHD list): reset + re-apply before every core.

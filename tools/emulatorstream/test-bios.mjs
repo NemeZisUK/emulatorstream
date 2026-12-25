@@ -180,6 +180,26 @@ check("64dd needs ipl", B.planBios("mupen64plus_next", [], { ext: "ndd" }).missi
 p = B.planBios("mupen64plus_next", [dump("IPL.n64", "64DD_IPL.bin")], { ext: "ndd" });
 check("64dd ipl moved to subdir", moved(p, "64DD_IPL.bin", "Mupen64plus/IPL.n64"), p.moves);
 
+// MSX: C-BIOS in the core for carts/tapes, real MSX2+ set for disks
+const SR = "Machines/Shared Roms/";
+const msx2p = ["MSX2P.rom", "MSX2PEXT.rom", "MSX2PMUS.rom", "KANJI.rom", "MSXKANJI.rom", "PANASONICDISK.rom", "XBASIC2.rom", "MOONSOUND.rom"];
+p = B.planBios("bluemsx", [], { ext: "rom" });
+check("msx cart no bios → builtin C-BIOS", p.status === "builtin" && /C-BIOS/.test(p.builtin), p);
+check("msx cas no bios → builtin", B.planBios("bluemsx", [], { ext: "cas" }).status === "builtin");
+p = B.planBios("bluemsx", [], { ext: "dsk" });
+check("msx disk no bios → missing 8", p.status === "missing" && p.missing.length === 8, p.missing);
+check("msx disk missing text", B.missingText("bluemsx", p).startsWith("MSX needs: MSX2P.rom, MSX2PEXT.rom"));
+check("msx m3u no bios → missing", B.planBios("bluemsx", [], { ext: "m3u" }).status === "missing");
+const loose = msx2p.map((n) => dump(n, n.toUpperCase()));
+p = B.planBios("bluemsx", loose, { ext: "dsk" });
+check("msx loose uppercase names → Shared Roms", p.status === "real" && msx2p.every((n) => moved(p, n.toUpperCase(), SR + n)), p.moves);
+p = B.planBios("bluemsx", msx2p.map((n) => dump(n, SR + n)), { ext: "dsk" });
+check("msx tree in place → no moves", p.status === "real" && p.moves.length === 0, p.moves);
+p = B.planBios("bluemsx", [dump("MSX2P.rom", "x/a.bin"), dump("MSX.rom", "b.rom")], { ext: "rom" });
+check("msx renamed by md5", moved(p, "x/a.bin", SR + "MSX2P.rom") && moved(p, "b.rom", SR + "MSX.rom"), p.moves);
+p = B.planBios("bluemsx", loose.slice(1), { ext: "dsk" });
+check("msx disk one missing", p.status === "missing" && p.missing.length === 1 && p.missing[0] === SR + "MSX2P.rom", p.missing);
+
 // identify known
 const scph = B.identify(new Uint8Array(0));
 check("identify unknown", scph.known === false && scph.md5 === "d41d8cd98f00b204e9800998ecf8427e");
