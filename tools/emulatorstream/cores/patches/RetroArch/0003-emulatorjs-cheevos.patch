@@ -1,0 +1,306 @@
+diff --git a/Makefile.emulatorjs b/Makefile.emulatorjs
+--- a/Makefile.emulatorjs
++++ b/Makefile.emulatorjs
+@@ -20,6 +20,8 @@ HAVE_DSP_FILTER = 1
+ HAVE_VIDEO_FILTER = 1
+ HAVE_OVERLAY = 1
+ HAVE_NETWORKING ?= 1
++# RetroAchievements; HTTP goes through the page (cheevos_client.c), needs HAVE_NETWORKING
++HAVE_CHEEVOS ?= 1
+ HAVE_LIBRETRODB = 1
+ HAVE_COMPRESSION = 1
+ HAVE_UPDATE_ASSETS = 1
+@@ -286,6 +288,9 @@ endif
+ include Makefile.common
+ 
+ CFLAGS += $(DEF_FLAGS) -Ideps -Ideps/stb
++ifeq ($(HAVE_CHEEVOS), 1)
++   CFLAGS += -Ideps/rcheevos/include
++endif
+ 
+ libretro     =
+ libretro_new =
+diff --git a/cheevos/cheevos.c b/cheevos/cheevos.c
+--- a/cheevos/cheevos.c
++++ b/cheevos/cheevos.c
+@@ -568,6 +568,10 @@ static void rcheevos_client_event_handler(const rc_client_event_t* event, rc_cli
+       break;
+ #endif
+    case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
++#ifdef EMULATORJS
++      rcheevos_client_js_event("unlock", (int)event->achievement->id, event->achievement->title,
++         event->achievement->description, (int)event->achievement->points);
++#endif
+       rcheevos_award_achievement(event->achievement);
+       break;
+    case RC_CLIENT_EVENT_LEADERBOARD_STARTED:
+@@ -994,6 +998,9 @@ Test all the achievements (call once per frame).
+ *****************************************************************************/
+ void rcheevos_test(void)
+ {
++#ifdef EMULATORJS
++   rcheevos_client_js_poll();
++#endif
+ #ifdef HAVE_THREADS
+    if (rcheevos_locals.queued_command != CMD_EVENT_NONE)
+    {
+@@ -1014,6 +1021,9 @@ void rcheevos_test(void)
+ 
+ void rcheevos_idle(void)
+ {
++#ifdef EMULATORJS
++   rcheevos_client_js_poll();
++#endif
+    rc_client_idle(rcheevos_locals.client);
+ }
+ 
+@@ -1342,6 +1352,12 @@ static void rcheevos_client_login_callback(int result,
+ {
+    const rc_client_user_t* user;
+ 
++#ifdef EMULATORJS
++   user = (result == RC_OK) ? rc_client_get_user_info(client) : NULL;
++   rcheevos_client_js_event("login", 0, user ? user->display_name : error_message,
++      NULL, result);
++#endif
++
+    if (result != RC_OK)
+    {
+       settings_t* settings = config_get_ptr();
+@@ -1451,6 +1467,18 @@ static void rcheevos_client_load_game_callback(int result,
+    gfx_widget_set_cheevos_set_loading(false);
+ #endif
+ 
++#ifdef EMULATORJS
++   if (result == RC_OK && game)
++   {
++      rc_client_user_game_summary_t summary;
++      rc_client_get_user_game_summary(client, &summary);
++      rcheevos_client_js_event("game", (int)game->id, game->title, game->hash,
++         (int)summary.num_core_achievements);
++   }
++   else
++      rcheevos_client_js_event("game", 0, error_message, NULL, result);
++#endif
++
+    if (result != RC_OK || !game)
+    {
+       size_t _len;
+@@ -1664,6 +1692,19 @@ bool rcheevos_load(const void *data)
+       }
+ #endif
+ 
++#ifdef EMULATORJS
++      {
++         char page_hash[33];
++         if (rcheevos_client_js_hash(page_hash, sizeof(page_hash)))
++         {
++            CHEEVOS_LOG(RCHEEVOS_TAG "Using game hash from the page: %s\n", page_hash);
++            rc_client_begin_load_game(rcheevos_locals.client, page_hash,
++               rcheevos_client_load_game_callback, NULL);
++            return true;
++         }
++      }
++#endif
++
+       rc_client_begin_identify_and_load_game(rcheevos_locals.client, console_id,
+          info->path, (const uint8_t*)info->data, info->size, rcheevos_client_load_game_callback, NULL);
+    }
+diff --git a/cheevos/cheevos_client.c b/cheevos/cheevos_client.c
+--- a/cheevos/cheevos_client.c
++++ b/cheevos/cheevos_client.c
+@@ -37,6 +37,131 @@
+ #include "../deps/rcheevos/include/rc_api_runtime.h"
+ #include "../deps/rcheevos/include/rc_api_user.h"
+ 
++#ifdef EMULATORJS
++#include <emscripten.h>
++
++#ifndef ES_CHEEVOS_CLIENT
++#define ES_CHEEVOS_CLIENT "EmulatorStream.js/0.1"
++#endif
++
++/* Starts a request through the page's Module.esCheevosRequest (the host's RetroAchievements proxy).
++ * Returns a request id (0 = no handler); the reply is queued for es_cheevos_js_take. */
++EM_JS(int, es_cheevos_js_request, (const char* url, const char* post, const char* ua), {
++   var f = Module.esCheevosRequest;
++   if (typeof f !== "function") return 0;
++   var id = Module.esCheevosNextId = (Module.esCheevosNextId || 0) + 1;
++   var q = Module.esCheevosDone = Module.esCheevosDone || [];
++   var u = UTF8ToString(url), p = post ? UTF8ToString(post) : null, a = UTF8ToString(ua);
++   Promise.resolve().then(function () { return f(u, p, a); }).then(function (r) {
++      q.push({ id: id, status: (r && r.status) | 0, body: (r && r.body) || new Uint8Array(0) });
++   }, function () {
++      q.push({ id: id, status: -1, body: new Uint8Array(0) });
++   });
++   return id;
++});
++
++/* Takes one finished reply: body is malloc'd and NUL-terminated (caller frees). Returns its id or 0. */
++EM_JS(int, es_cheevos_js_take, (int* status, char** body, size_t* len), {
++   var q = Module.esCheevosDone;
++   if (!q || !q.length) return 0;
++   var r = q.shift();
++   var b = r.body instanceof Uint8Array ? r.body : new Uint8Array(r.body);
++   var p = _malloc(b.length + 1);
++   HEAPU8.set(b, p);
++   HEAPU8[p + b.length] = 0;
++   HEAP32[status >> 2] = r.status;
++   HEAPU32[body >> 2] = p;
++   HEAPU32[len >> 2] = b.length;
++   return r.id;
++});
++
++EM_JS(void, es_cheevos_js_event, (const char* type, int id, const char* title, const char* desc, int value), {
++   var f = Module.esCheevosEvent;
++   if (typeof f !== "function") return;
++   try {
++      f({ type: UTF8ToString(type), id: id, title: title ? UTF8ToString(title) : "",
++          description: desc ? UTF8ToString(desc) : "", value: value });
++   } catch (e) { console.warn(e); }
++});
++
++EM_JS(int, es_cheevos_js_hash, (char* out, int n), {
++   var h = Module.esCheevosHash;
++   if (typeof h === "function") h = h();
++   if (typeof h !== "string" || !/^[0-9a-fA-F]{32}$/.test(h) || n < 33) return 0;
++   h = h.toLowerCase();
++   for (var i = 0; i < 32; i++) HEAPU8[out + i] = h.charCodeAt(i);
++   HEAPU8[out + 32] = 0;
++   return 1;
++});
++
++typedef struct es_cheevos_pending
++{
++   int id;
++   retro_task_callback_t cb;
++   void* user_data;
++   struct es_cheevos_pending* next;
++} es_cheevos_pending_t;
++
++static es_cheevos_pending_t* es_cheevos_pending_list = NULL;
++
++/* Same callbacks as the http task path: they get a http_transfer_data_t, or NULL on failure */
++static void es_cheevos_request(const char* url, const char* post, const char* ua,
++   retro_task_callback_t cb, void* user_data)
++{
++   es_cheevos_pending_t* p;
++   int id = es_cheevos_js_request(url, post, ua ? ua : "");
++   if (!id)
++   {
++      CHEEVOS_LOG(RCHEEVOS_TAG "No RetroAchievements proxy on this page\n");
++      cb(NULL, NULL, user_data, "no proxy");
++      return;
++   }
++   p            = (es_cheevos_pending_t*)malloc(sizeof(*p));
++   p->id        = id;
++   p->cb        = cb;
++   p->user_data = user_data;
++   p->next      = es_cheevos_pending_list;
++   es_cheevos_pending_list = p;
++}
++
++void rcheevos_client_js_poll(void)
++{
++   int id, status;
++   char* body;
++   size_t len;
++
++   while ((id = es_cheevos_js_take(&status, &body, &len)) != 0)
++   {
++      es_cheevos_pending_t** pp = &es_cheevos_pending_list;
++      es_cheevos_pending_t* p;
++      while (*pp && (*pp)->id != id)
++         pp = &(*pp)->next;
++      p = *pp;
++      if (p)
++      {
++         http_transfer_data_t data;
++         *pp         = p->next;
++         data.data   = body;
++         data.len    = len;
++         data.status = status;
++         p->cb(NULL, status > 0 ? &data : NULL, p->user_data, status > 0 ? NULL : "request failed");
++         free(p);
++      }
++      free(body);
++   }
++}
++
++void rcheevos_client_js_event(const char* type, int id, const char* title, const char* desc, int value)
++{
++   es_cheevos_js_event(type, id, title, desc, value);
++}
++
++bool rcheevos_client_js_hash(char* out, size_t len)
++{
++   return es_cheevos_js_hash(out, (int)len) != 0;
++}
++#endif
++
+ /* Define this macro to log URLs. */
+ #undef CHEEVOS_LOG_URLS
+ 
+@@ -96,6 +221,13 @@ void rcheevos_get_user_agent(rcheevos_locals_t *locals,
+    {
+       const frontend_ctx_driver_t *frontend = frontend_get_ptr();
+ 
++#ifdef EMULATORJS
++      /* Our own client name: this is a modified RetroArch, so it must not claim to be RetroArch */
++      if (true)
++         snprintf(locals->user_agent_prefix, sizeof(locals->user_agent_prefix),
++            "%s (Web) rcheevos", ES_CHEEVOS_CLIENT);
++      else
++#endif
+       if (frontend && frontend->get_os)
+       {
+          char tmp[64];
+@@ -317,6 +449,16 @@ void rcheevos_client_server_call(const rc_api_request_t* request,
+    taskdata->callback      = callback;
+    taskdata->callback_data = callback_data;
+ 
++#ifdef EMULATORJS
++   if (request->post_data)
++      rcheevos_log_post_url(request->url, request->post_data);
++   else
++      rcheevos_log_url(request->url);
++   es_cheevos_request(request->url, request->post_data, rcheevos_locals->user_agent_core,
++      rcheevos_client_http_task_callback, taskdata);
++   return;
++#endif
++
+    if (request->post_data)
+    {
+       rcheevos_log_post_url(request->url, request->post_data);
+@@ -460,6 +602,12 @@ bool rcheevos_client_download_badge(rc_client_download_queue_t* queue,
+    strlcpy(taskdata->badge_fullpath, badge_fullpath, sizeof(taskdata->badge_fullpath));
+    strlcpy(taskdata->badge_name, badge_name, sizeof(taskdata->badge_name));
+ 
++#ifdef EMULATORJS
++   es_cheevos_request(url, NULL, rcheevos_locals->user_agent_core,
++      rcheevos_client_download_task_callback, taskdata);
++   return true;
++#endif
++
+    task_push_http_transfer_with_user_agent(url,
+       true, "GET", rcheevos_locals->user_agent_core,
+       rcheevos_client_download_task_callback, taskdata);
+diff --git a/cheevos/cheevos_client.h b/cheevos/cheevos_client.h
+--- a/cheevos/cheevos_client.h
++++ b/cheevos/cheevos_client.h
+@@ -30,6 +30,15 @@ void rcheevos_client_server_call(const rc_api_request_t* request,
+ 
+ void rcheevos_get_user_agent(rcheevos_locals_t* locals, char* buffer, size_t len);
+ 
++#ifdef EMULATORJS
++/* Delivers finished JS requests to their callbacks; call once per frame */
++void rcheevos_client_js_poll(void);
++/* Tells the page about logins, game loads and unlocks (Module.esCheevosEvent) */
++void rcheevos_client_js_event(const char* type, int id, const char* title, const char* desc, int value);
++/* Game hash supplied by the page (Module.esCheevosHash), for images rhash can't read */
++bool rcheevos_client_js_hash(char* out, size_t len);
++#endif
++
+ RETRO_END_DECLS
+ 
+ #endif /* __RARCH_CHEEVOS_MENU_H */

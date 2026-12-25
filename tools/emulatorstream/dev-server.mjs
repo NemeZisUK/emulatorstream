@@ -16,11 +16,13 @@
 //   --index-dir DIR serve seek indexes for /games/<zip>.esidx from DIR too (mirrors the game folder; written by the indexer)
 //   --auto-index    with --index-dir: build a missing index when it's asked for (answers 202 + progress until ready)
 //   --save-dir DIR  reference save store under /saves/ (EJS_storageUrl, docs/storage-api.md); bearer token = account
+//   --ra-proxy      RetroAchievements proxy under /ra (EJS_raProxy, docs/retroachievements.md)
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { AutoIndexer } from "./indexer.mjs";
 import { createSaveStoreHandler } from "./savestore-server.mjs";
+import { createRaProxyHandler } from "./ra-proxy.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
@@ -48,6 +50,7 @@ const indexer = indexDir && games ? new AutoIndexer({ gamesDir: games, indexDir,
 const saveDir = opt("--save-dir", null) ? path.resolve(opt("--save-dir")) : null;
 if (saveDir && games && (saveDir === games || saveDir.startsWith(games + path.sep))) { console.error("--save-dir must be outside the game folder"); process.exit(2); }
 const saveStore = saveDir ? createSaveStoreHandler({ dir: saveDir }) : null;
+const raProxy = flag("--ra-proxy") ? createRaProxyHandler({ log: (m) => console.log(`${new Date().toISOString()} ra ${m}`) }) : null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -113,6 +116,7 @@ const server = http.createServer(async (req, res) => {
     // Game data is never stored; code and cores are revalidated on every load so a rebuilt core is picked up
     headers["Cache-Control"] = isGame && noStore ? "no-store" : "no-cache";
     if (saveStore && saveStore(req, res, urlPath, headers)) { log("save", 0); return; }
+    if (raProxy && raProxy(req, res, urlPath, { ...headers, "Access-Control-Allow-Headers": "X-RA-Target, X-RA-User-Agent, Content-Type", "Access-Control-Allow-Methods": "GET, POST" })) return;
     if (req.method === "OPTIONS") { res.writeHead(204, { ...headers, "Access-Control-Allow-Headers": "Range, If-Range, Authorization", "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Max-Age": "86400" }).end(); log(204, 0); return; }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); log(405, 0); return; }
     if (token && isGame && req.headers.authorization !== "Bearer " + token) { res.writeHead(401, headers).end(); log(401, 0); return; }

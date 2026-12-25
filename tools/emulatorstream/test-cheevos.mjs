@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+// Unit tests for the RetroAchievements glue (data/src/cheevos.js) and proxy (ra-proxy.mjs).
+// node tools/emulatorstream/test-cheevos.mjs
+import { EventEmitter } from "node:events";
+import { EJS_Cheevos, EJS_CheevosError } from "../../data/src/cheevos.js";
+import { checkTarget, clientUserAgent, createRaProxyHandler } from "./ra-proxy.mjs";
+
+let pass = 0, fail = 0;
+function check(name, cond, extra) {
+    if (cond) pass++;
+    else {
+        fail++;
+        console.log("FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : ""));
+    }
+}
+
+// checkTarget
+check("target dorequest", checkTarget("http://retroachievements.org/dorequest.php") === "https://retroachievements.org/dorequest.php");
+check("target https kept", checkTarget("https://retroachievements.org/dorequest.php?r=x") === "https://retroachievements.org/dorequest.php?r=x");
+check("target badge", checkTarget("https://media.retroachievements.org/Badge/123_lock.png") !== null);
+check("target other path", checkTarget("https://retroachievements.org/user/x") === null);
+check("target other host", checkTarget("https://example.com/dorequest.php") === null);
+check("target lookalike host", checkTarget("https://retroachievements.org.evil.com/dorequest.php") === null);
+check("target userinfo", checkTarget("https://a:b@retroachievements.org/dorequest.php") === null);
+check("target port", checkTarget("https://retroachievements.org:8443/dorequest.php") === null);
+check("target ftp", checkTarget("ftp://retroachievements.org/dorequest.php") === null);
+check("target junk", checkTarget("not a url") === null);
+check("target badge not png", checkTarget("https://media.retroachievements.org/Badge/1.js") === null);
+
+// clientUserAgent
+check("ua ours kept", clientUserAgent("EmulatorStream.js/0.1 (Web) rcheevos genesis_plus_gx/1.7") === "EmulatorStream.js/0.1 (Web) rcheevos genesis_plus_gx/1.7");
+check("ua retroarch replaced", clientUserAgent("RetroArch/1.19.1 (Linux)") === "EmulatorStream.js/0.1 (Web)");
+check("ua empty", clientUserAgent(undefined) === "EmulatorStream.js/0.1 (Web)");
+check("ua newline", clientUserAgent("EmulatorStream.js/0.1\r\nX: y") === "EmulatorStream.js/0.1 (Web)");
+check("ua no version", clientUserAgent("EmulatorStream.js (Web)") === "EmulatorStream.js/0.1 (Web)");
+
+// proxy handler with a fake upstream
+function fakeReq(method, headers, body) {
+    const r = new EventEmitter();
+    r.method = method;
+    r.headers = headers;
+    setImmediate(() => { if (body) r.emit("data", Buffer.from(body)); r.emit("end"); });
+    return r;
+}
+async function call(handler, method, headers, body) {
+    let res;
+    const done = new Promise((resolve) => { res = { writeHead(s, h) { this.s = s; this.h = h; return this; }, end(b) { resolve({ status: this.s, headers: this.h, body: b }); } }; });
+    const handled = handler(fakeReq(method, headers, body), res, "/ra", { "Access-Control-Allow-Origin": "*" });
+    return handled ? done : null;
+}
+const seen = [];
+const logs = [];
+const upstream = async (url, init) => {
+    seen.push({ url, init });
+    return new Response(JSON.stringify({ Success: true }), { status: 200, headers: { "content-type": "application/json" } });
+};
+const h = createRaProxyHandler({ fetchImpl: upstream, log: (m) => logs.push(m) });
+check("other path not handled", h(fakeReq("GET", {}), {}, "/games/x", {}) === false);
+let r = await call(h, "POST", { "x-ra-target": "http://retroachievements.org/dorequest.php", "x-ra-user-agent": "RetroArch/1.19" }, "r=login2&u=me&p=SECRETPW");
+check("post 200", r.status === 200, r.status);
+check("post upstream https", seen[0] && seen[0].url === "https://retroachievements.org/dorequest.php");
+check("post ua forced honest", seen[0] && seen[0].init.headers["User-Agent"] === "EmulatorStream.js/0.1 (Web)");
+check("post body passed", seen[0] && seen[0].init.body.toString() === "r=login2&u=me&p=SECRETPW");
+check("post cors", r.headers["Access-Control-Allow-Origin"] === "*");
+check("post no-store", r.headers["Cache-Control"] === "no-store");
+check("log has no body", logs.length === 1 && !/SECRETPW|login2/.test(logs[0]), logs);
+r = await call(h, "GET", { "x-ra-target": "https://evil.example/dorequest.php" });
+check("bad target 403", r.status === 403 && seen.length === 1);
+r = await call(h, "PUT", { "x-ra-target": "https://retroachievements.org/dorequest.php" });
+check("put 405", r.status === 405);
+r = await call(h, "OPTIONS", {});
+check("options 204", r.status === 204);
+r = await call(h, "POST", { "x-ra-target": "https://retroachievements.org/dorequest.php" }, "x".repeat(70000));
+check("big body 413", r.status === 413);
+const hDown = createRaProxyHandler({ fetchImpl: async () => { throw new Error("down"); } });
+r = await call(hDown, "GET", { "x-ra-target": "https://media.retroachievements.org/Badge/1.png" });
+check("upstream down 502", r.status === 502);
+
+// EJS_Cheevos
+const c0 = new EJS_Cheevos({ proxy: "https://host/ra" });
+check("not configured", !c0.configured && c0.cfgLines() === "cheevos_enable = false\n");
+const c = new EJS_Cheevos({ proxy: "https://host/ra", user: ' me"\n', token: "tok\\en", hash: "8E2C29A1E65111FE2078359E685E7943" });
+check("configured", c.configured);
+const cfg = c.cfgLines();
+check("cfg enable", /^cheevos_enable = true$/m.test(cfg));
+check("cfg softcore", /^cheevos_hardcore_mode_enable = false$/m.test(cfg));
+check("cfg user cleaned", /^cheevos_username = "me"$/m.test(cfg), cfg);
+check("cfg token cleaned", /^cheevos_token = "token"$/m.test(cfg), cfg);
+check("cfg no password", !/password/.test(cfg));
+check("hash lower", c.gameHash() === "8e2c29a1e65111fe2078359e685e7943");
+check("hash fn", new EJS_Cheevos({ hash: () => "0123456789abcdef0123456789abcdef" }).gameHash() === "0123456789abcdef0123456789abcdef");
+check("hash bad", new EJS_Cheevos({ hash: "xyz" }).gameHash() === null && new EJS_Cheevos({}).gameHash() === null);
+
+const calls = [];
+const cf = new EJS_Cheevos({ proxy: "https://host/ra", user: "u", token: "t", fetch: async (url, init) => { calls.push({ url, init }); return new Response(new Uint8Array([1, 2, 3]), { status: 200 }); } });
+let resp = await cf.request("http://retroachievements.org/dorequest.php", "r=ping", "EmulatorStream.js/0.1 (Web) x/1");
+check("request post", calls[0].init.method === "POST" && calls[0].init.body === "r=ping" && calls[0].url === "https://host/ra");
+check("request target header", calls[0].init.headers["X-RA-Target"] === "http://retroachievements.org/dorequest.php");
+check("request ua header", calls[0].init.headers["X-RA-User-Agent"] === "EmulatorStream.js/0.1 (Web) x/1");
+check("request no credentials", calls[0].init.credentials === "omit" && calls[0].init.cache === "no-store");
+check("request body bytes", resp.status === 200 && resp.body.length === 3);
+resp = await cf.request("https://media.retroachievements.org/Badge/1.png", null, "");
+check("request get", calls[1].init.method === "GET" && calls[1].init.body === undefined);
+check("request count", cf.requests === 2);
+const hooks = cf.moduleHooks();
+check("hooks", typeof hooks.esCheevosRequest === "function" && typeof hooks.esCheevosEvent === "function" && typeof hooks.esCheevosHash === "function");
+let got = null;
+const ce = new EJS_Cheevos({ onEvent: (e) => { got = e; } });
+ce.moduleHooks().esCheevosEvent({ type: "unlock", id: 5, title: "T", description: "D", value: 10 });
+check("event forwarded", got && got.type === "unlock" && ce.events.length === 1);
+const cThrow = new EJS_Cheevos({ onEvent: () => { throw new Error("x"); } });
+const warn = console.warn; console.warn = () => {};
+cThrow.event({ type: "x" });
+console.warn = warn;
+check("event handler error contained", cThrow.events.length === 1);
+
+// login
+const ok = await EJS_Cheevos.login({ proxy: "https://host/ra", user: "me", password: "pw", fetch: async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ Success: true, User: "Me", Token: "abc" })); } });
+check("login ok", ok.token === "abc" && ok.user === "Me");
+check("login body", /r=login2/.test(calls[2].init.body) && calls[2].init.headers["X-RA-Target"] === "https://retroachievements.org/dorequest.php");
+try {
+    await EJS_Cheevos.login({ proxy: "p", user: "me", password: "bad", fetch: async () => new Response(JSON.stringify({ Success: false, Error: "Invalid user/password combination.", Code: "invalid_credentials" }), { status: 401 }) });
+    check("login bad throws", false);
+} catch (e) {
+    check("login bad throws", e instanceof EJS_CheevosError && e.code === "invalid_credentials" && /Invalid/.test(e.message), e.message);
+}
+try {
+    await EJS_Cheevos.login({ proxy: "p", user: "me", password: "x", fetch: async () => new Response("<html>", { status: 502 }) });
+    check("login non-json throws", false);
+} catch (e) {
+    check("login non-json throws", e instanceof EJS_CheevosError && /HTTP 502/.test(e.message), e.message);
+}
+
+console.log(`${pass}/${pass + fail} passed`);
+process.exit(fail ? 1 : 0);

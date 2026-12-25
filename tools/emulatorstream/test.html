@@ -55,6 +55,11 @@
     };
   }
   if (q.get("storeurl")) window.EJS_storageUrl = q.get("storeurl");
+  // RetroAchievements: &raproxy=/ra&rauser=NAME&ratoken=TOKEN[&rahash=MD5]
+  if (q.get("raproxy")) window.EJS_raProxy = q.get("raproxy");
+  if (q.get("rauser")) window.EJS_raUser = q.get("rauser");
+  if (q.get("ratoken")) window.EJS_raToken = q.get("ratoken");
+  if (q.get("rahash")) window.EJS_raHash = q.get("rahash");
   if (q.get("storetoken")) window.EJS_storageToken = q.get("storetoken");
   if (q.get("savenotice") === "0") window.EJS_saveNotice = false;
   // Auto save state on exit / tab hidden, resumed on the next start: &autostate=1

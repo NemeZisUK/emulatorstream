@@ -14,6 +14,7 @@ import * as POLICY from "./streampolicy.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import { EJS_StateSlots, slotId } from "./statestore.js";
+import { EJS_Cheevos } from "./cheevos.js";
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
@@ -1735,7 +1736,9 @@ class EmulatorJS {
             this.startGameError("Error loading EmulatorJS runtime");
             throw new Error("EJS_Runtime is not defined!");
         }
+        this.cheevos = this.createCheevos();
         window.EJS_Runtime({
+            ...(this.cheevos ? this.cheevos.moduleHooks() : {}),
             noInitialRun: true,
             onRuntimeInitialized: null,
             arguments: [],
@@ -1953,6 +1956,22 @@ class EmulatorJS {
     }
     biosInfo() {
         return this.biosStatus || null;
+    }
+    // RetroAchievements (cheevos.js); null when the host gives no proxy or turns it off
+    createCheevos() {
+        const c = this.config;
+        if (c.achievements === false || typeof c.raProxy !== "string" || !c.raProxy) return null;
+        return new EJS_Cheevos({
+            proxy: new URL(c.raProxy, location.href).toString(),
+            user: c.raUser,
+            token: c.raToken,
+            hash: c.raHash,
+            onEvent: (e) => this.callEvent("achievement", e)
+        });
+    }
+    cheevosInfo() {
+        if (!this.cheevos) return null;
+        return { configured: this.cheevos.configured, user: this.cheevos.user, requests: this.cheevos.requests, events: this.cheevos.events.slice() };
     }
     hookDiskLoad(lf, fsPath) {
         lf.mountPath = fsPath;

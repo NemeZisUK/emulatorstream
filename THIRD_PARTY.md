@@ -18,6 +18,7 @@ This file lists everything we ship or build that was written by someone else. La
 | Socket.IO client 4.8.1 (netplay) | `data/src/vendor/socket.io.min.js` | MIT |
 | LZMA SDK 26.06 7z decoder (Igor Pavlov), inside `data/compression/extract7z.js` | https://github.com/ip7z/7zip `C/` @ `d3296e3`; our wrapper + build: `tools/emulatorstream/compression/` | Public domain (wrapper: GPL-3.0-or-later) |
 | `data/compression/extractzip.js` | our own code (uses the browser's `DecompressionStream`) | GPL-3.0-or-later |
+| rcheevos (RetroAchievements library), linked into every core through RetroArch's `deps/rcheevos` | https://github.com/RetroAchievements/rcheevos | MIT |
 
 ## Emulator cores
 
