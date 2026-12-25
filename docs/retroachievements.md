@@ -9,7 +9,7 @@ It's off unless the host sets a proxy URL.
   identifies itself honestly (`EmulatorStream.js/<version> (Web) rcheevos <core>/<version>`), so hardcore is turned off
   until the client is approved.
 - Only cores rebuilt with `patches/RetroArch/0003-emulatorjs-cheevos.patch` have achievements. Older core builds simply
-  ignore the settings.
+  ignore the settings. Every core in `data/cores` is built with it (see [Tested cores](#tested-cores)).
 
 ## Why a proxy is needed
 
@@ -106,3 +106,31 @@ unlocks as softcore then.
 accountError, requests, events }`.
 
 RetroArch's own pop-ups (game placard, unlocks, leaderboards) are drawn on the game screen as well.
+
+## Tested cores
+
+Headless Edge, softcore, one game per core (2026-12-25). "Identified" = RA game id from the hash; disc systems used a
+manifest `raHash`, cartridges were hashed by the core.
+
+| Core | System | Test game | Result |
+|---|---|---|---|
+| `pcsx_rearmed`, `mednafen_psx_hw` | PlayStation | 007: The World Is Not Enough (CHD) | identified (15616) |
+| `mednafen_pce` | PC Engine CD | 1552 Tenka Tairan (CHD) | identified (29309) |
+| `mednafen_pcfx` | PC-FX | Akazukin ChaCha (CHD) | identified (16417) |
+| `opera` | 3DO | Alone in the Dark (CHD) | identified (8368) |
+| `neocd` | Neo Geo CD | Art of Fighting 3 (CHD) | identified (23897) |
+| `ppsspp` | PSP | Alien Syndrome (CHD) | identified (30752) |
+| `yabause`, `yabasanshiro` | Saturn | Astal (CHD) | identified (14511); YabaSanshiro needs a real BIOS |
+| `genesis_plus_gx`, `picodrive` | Mega Drive | Sonic the Hedgehog 2 | identified (10) |
+| `mgba` | GBA | Mirumo de Pon! 8 Nin no Toki no Yousei | identified (36483) |
+| `virtualjaguar` | Jaguar | Rayman (7z) | identified (12684) |
+| `mupen64plus_next` | N64 | Resident Evil 2 | identified (10077) |
+| `bluemsx` | MSX | 1942 (C-BIOS) | identified (33969) |
+| `genesis_plus_gx` | Mega CD | Final Fight CD (Europe, CHD, no `raHash`) | runs, not identified (CHD without a manifest hash) |
+| `px68k` | X68000 | Bonanza Bros (m3u) | runs, not identified (no hash for m3u disk sets) |
+| `hatari` | Atari ST | Monkey Island (zipped .st) | runs, unknown game |
+| `puae` | Amiga / CD32 | Mortal Kombat II (ADF), Akira (CD32 zip) | runs, unknown game / no hash |
+| `dosbox_pure` | DOS | Commander Keen 4 | runs, unknown game |
+| `same_cdi` | CD-i | Pac-Panic (CHD) | runs, no hash (rcheevos has none for CD-i) |
+
+"Runs" means the core starts and signs in with achievements on; the game just isn't matched to an RA set.

@@ -51,11 +51,11 @@ A real BIOS always wins; the free one is only the fallback. Files, licences and 
 | Amiga (`puae`) | AROS Kickstart replacement built into the core (not for CD32/CDTV) |
 | MSX (`bluemsx`) | **C-BIOS 0.29a** (BSD-2-Clause) packed into the core: cartridges (`.rom/.mx1/.mx2`) and tapes (`.cas`). Disk games (`.dsk/.m3u`) need the real MSX2+ set (C-BIOS has no disk ROM). The real set is only used when all 8 files are there; otherwise cartridges run on C-BIOS. Some cartridges (e.g. disk-to-ROM conversions that call BASIC/BIOS internals) only run on the real BIOS |
 | PlayStation (`pcsx_rearmed`) | HLE BIOS built into the core |
-| Saturn (`yabause`, `yabasanshiro`) | HLE BIOS built into the core |
+| Saturn (`yabause`) | HLE BIOS built into the core (`yabasanshiro` needs a real BIOS) |
 | GBA (`mgba`), Nintendo DS (`melonds`, `desmume`) | free BIOS/HLE built into the core |
 
 No free replacement exists for Mega CD, PC Engine CD, PC-FX, 3DO, Neo Geo CD, CD-i, X68000, Intellivision or
-ColecoVision, or for PlayStation with Beetle (`mednafen_psx_hw`) yet.
+ColecoVision, or for PlayStation with Beetle (`mednafen_psx_hw`) or Saturn with YabaSanshiro yet.
 
 - `EJS_freeBios = false`: never use the shipped free BIOS files ("BIOS missing" instead).
 - `EJS_paths = { "etos1024k.img": "https://…" }`: serve a free BIOS file from somewhere else (still md5-checked).
@@ -139,9 +139,19 @@ Needed: pcfx.rom.
 
 A file that matches nothing above is tried as `pcfx.rom`.
 
-### Sega Saturn (`yabause`, `yabasanshiro`)
+### Sega Saturn (`yabause`)
 
 Needed: no. Without a BIOS: HLE BIOS.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `saturn_bios.bin` | Saturn BIOS `af5828fdff51384f99b3c4926be27762`<br>Saturn BIOS v1.00 (USA/Europe) `3240872c70984b6cbfda1586cab68dbe`<br>Saturn BIOS (Japan) `cb2cebc1b6e573b7c44523d037edcd45`<br>Saturn BIOS v1.01 (Japan) `85ec9ca47d8f6807718151cbcca8b964` |
+
+A file that matches nothing above is tried as `saturn_bios.bin`.
+
+### Sega Saturn (`yabasanshiro`)
+
+Needed: saturn_bios.bin.
 
 | File name the core reads | Accepted dumps (md5) |
 |---|---|

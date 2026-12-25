@@ -107,6 +107,11 @@ p = B.planBios("yabause", [dump("mpr-17933.bin")], { disc: true });
 check("saturn renamed", moved(p, "mpr-17933.bin", "saturn_bios.bin"), p.moves);
 p = B.planBios("yabause", [], { disc: true });
 check("saturn HLE", p.status === "builtin");
+p = B.planBios("yabasanshiro", [], { disc: true });
+check("yabasanshiro no bios → missing", p.status === "missing" && p.missing.join() === "saturn_bios.bin", p);
+check("yabasanshiro missing text", B.missingText("yabasanshiro", p) === "Sega Saturn needs: saturn_bios.bin", B.missingText("yabasanshiro", p));
+p = B.planBios("yabasanshiro", [dump("mpr-17933.bin")], { disc: true });
+check("yabasanshiro renamed", moved(p, "mpr-17933.bin", "saturn_bios.bin") && p.status === "real", p.moves);
 
 // Neo Geo CD subfolder
 p = B.planBios("neocd", [dump("neocd_z.rom", "neocd/neocd_z.rom")], { disc: true });

@@ -212,7 +212,8 @@ export const CORES = {
     },
     mednafen_pcfx: { system: "PC-FX", slots: [slot("pcfx.rom", "pcfx")], need: [{ all: ["pcfx.rom"] }], unknownAs: "pcfx.rom" },
     yabause: SATURN,
-    yabasanshiro: SATURN,
+    // YabaSanshiro refuses to start without a real BIOS (its HLE BIOS is a debug-only core option)
+    yabasanshiro: { system: SATURN.system, slots: SATURN.slots, need: [{ all: ["saturn_bios.bin"] }], unknownAs: "saturn_bios.bin" },
     opera: {
         system: "3DO",
         slots: names(OPERA_BIOS.concat(["panafz1-kanji.bin", "panafz10ja-anvil-kanji.bin", "panafz1j-kanji.bin"])),
