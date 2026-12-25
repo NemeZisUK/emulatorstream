@@ -1,0 +1,364 @@
+// BIOS table: known dumps (md5), the file names each core looks for, and which ones a game needs.
+// Sources: libretro-core-info firmware lists + libretro-database System.dat. No BIOS data is shipped.
+import { md5 } from "./md5.js";
+
+// [md5, canonical name, description, kind (default = name), region]
+const DUMPS = [
+    // PlayStation
+    ["239665b1a3dade1b5a52c06338011044", "scph1000.bin", "PS1 BIOS v1.0 (Japan)", "psx", "J"],
+    ["924e392ed05558ffdb115408c263dccf", "scph1001.bin", "PS1 BIOS v2.2 (USA)", "psx", "U"],
+    ["54847e693405ffeb0359c6287434cbef", "scph1002.bin", "PS1 BIOS v2.0 (Europe)", "psx", "E"],
+    ["849515939161e62f6b866f6853006780", "scph3000.bin", "PS1 BIOS v1.1 (Japan)", "psx", "J"],
+    ["cba733ceeff5aef5c32254f1d617fa62", "scph3500.bin", "PS1 BIOS v2.1 (Japan)", "psx", "J"],
+    ["eb201d2d98251a598af467d4347bb62f", "scph5000.bin", "PS1 BIOS v2.2 (Japan)", "psx", "J"],
+    ["8dd7d5296a650fac7319bce665a6a53c", "scph5500.bin", "PS1 BIOS v3.0 (Japan)", "psx", "J"],
+    ["490f666e1afb15b7362b406ed1cea246", "scph5501.bin", "PS1 BIOS v3.0 (USA)", "psx", "U"],
+    ["32736f17079d0b2b7024407c39bd3050", "scph5502.bin", "PS1 BIOS v3.0 (Europe)", "psx", "E"],
+    ["1e68c231d0896b7eadcad1d7d8e76129", "scph7001.bin", "PS1 BIOS v4.1 (USA)", "psx", "U"],
+    ["b9d9a0286c33dc6b7237bb13cd46fdee", "scph7502.bin", "PS1 BIOS v4.1 (Europe)", "psx", "E"],
+    ["8abc1b549a4a80954addc48ef02c4521", "scph100.bin", "PS one BIOS v4.3 (Japan)", "psx", "J"],
+    ["6e3735ff4c7dc899ee98981385f6f3d0", "scph101.bin", "PS one BIOS v4.5 (USA)", "psx", "U"],
+    ["b10f5e0e3d9eb60e5159690680b1e774", "scph102A.bin", "PS one BIOS v4.4 (Europe)", "psx", "E"],
+    ["de93caec13d1a141a40a79f5c86168d6", "scph102B.bin", "PS one BIOS v4.5 (Europe)", "psx", "E"],
+    ["c53ca5908936d412331790f4426c6c33", "psxonpsp660.bin", "PS1 BIOS from PSP 6.60"],
+    ["81bbe60ba7a3d1cea1d48c14cbcc647b", "ps1_rom.bin", "PS1 BIOS from PS3"],
+    // Mega Drive / Mega CD / Master System / Game Gear
+    ["e66fa1dc5820d254611fdcdba0662372", "bios_CD_E.bin", "Mega CD BIOS (Europe)", "megacd", "E"],
+    ["2efd74e3232ff260e371b99f84024f7f", "bios_CD_U.bin", "Sega CD BIOS (USA)", "megacd", "U"],
+    ["278a9397d192149e84e820ac621a8edd", "bios_CD_J.bin", "Mega CD BIOS (Japan)", "megacd", "J"],
+    ["d3293ebaaa7f4eb2a6766b68a0fb4609", "bios_MD.bin", "Mega Drive TMSS startup ROM"],
+    ["840481177270d5642a14ca71ee72844c", "bios_E.sms", "Master System BIOS (Europe/USA)", "sms", "EU"],
+    ["24a519c53f67b00640d0048ef7089105", "bios_J.sms", "Master System BIOS (Japan)", "sms", "J"],
+    ["672e104c3be3a238301aceffc3b23fd6", "bios.gg", "Game Gear BIOS"],
+    // PC Engine CD / PC-FX
+    ["38179df8f4ac870017db21ebcbf53114", "syscard3.pce", "Super CD-ROM2 System Card v3.0", "pcecd3", "J"],
+    ["0754f903b52e3b3342202bdafb13efa5", "syscard3u.pce", "TurboGrafx CD Super System Card v3.0", "pcecd3", "U"],
+    ["3cdd6614a918616bfc41c862e889dd79", "syscard2.pce", "CD-ROM2 System Card v2.x", "pcecd2", "J"],
+    ["94279f315e8b52904f65ab3108542afe", "syscard2u.pce", "TurboGrafx CD System Card v2.x", "pcecd2", "U"],
+    ["2b7ccb3d86baa18f6402c176f3065082", "syscard1.pce", "CD-ROM2 System Card v1.x", "pcecd1", "J"],
+    ["6d2cb14fc3e1f65ceb135633d1694122", "gexpress.pce", "Game Express CD Card"],
+    ["08e36edbea28a017f79f8d4f7ff9b6d7", "pcfx.rom", "PC-FX BIOS v1.00", "pcfx"],
+    ["e2fb7c7220e3a7838c2dd7e401a7f3d8", "pcfxv101.bin", "PC-FX BIOS v1.01", "pcfx"],
+    // Saturn
+    ["af5828fdff51384f99b3c4926be27762", "saturn_bios.bin", "Saturn BIOS", "saturn"],
+    ["3240872c70984b6cbfda1586cab68dbe", "mpr-17933.bin", "Saturn BIOS v1.00 (USA/Europe)", "saturn"],
+    ["cb2cebc1b6e573b7c44523d037edcd45", "mpr-18100.bin", "Saturn BIOS (Japan)", "saturn"],
+    ["85ec9ca47d8f6807718151cbcca8b964", "sega_101.bin", "Saturn BIOS v1.01 (Japan)", "saturn"],
+    // 3DO
+    ["f47264dd47fe30f73ab3c010015c155b", "panafz1.bin", "Panasonic FZ-1 BIOS"],
+    ["51f2f43ae2f3508a14d9f56597e2d3ce", "panafz10.bin", "Panasonic FZ-10 BIOS"],
+    ["1477bda80dc33731a65468c1f5bcbee9", "panafz10-norsa.bin", "Panasonic FZ-10 BIOS (no encryption check)"],
+    ["a48e6746bd7edec0f40cff078f0bb19f", "panafz10e-anvil.bin", "Panasonic FZ-10E ANVIL BIOS"],
+    ["cf11bbb5a16d7af9875cca9de9a15e09", "panafz10e-anvil-norsa.bin", "Panasonic FZ-10E ANVIL BIOS (no encryption check)"],
+    ["8639fd5e549bd6238cfee79e3e749114", "goldstar.bin", "Goldstar GDO-101M BIOS"],
+    ["35fa1a1ebaaeea286dc5cd15487c13ea", "sanyotry.bin", "Sanyo Try IMP-21J BIOS"],
+    ["8970fc987ab89a7f64da9f8a8c4333ff", "3do_arcade_saot.bin", "Shootout At Old Tucson BIOS"],
+    ["a496cfdded3da562759be3561317b605", "panafz1j.bin", "Panasonic FZ-1J BIOS"],
+    ["f6c71de7470d16abe4f71b1444883dc8", "panafz1j-norsa.bin", "Panasonic FZ-1J BIOS (no encryption check)"],
+    ["b8dc97f778a6245c58e064b0312e8281", "panafz1-kanji.bin", "Panasonic FZ-1 Kanji font ROM"],
+    ["428577250f43edc902ea239c50d2240d", "panafz10ja-anvil-kanji.bin", "Panasonic FZ-10JA Kanji font ROM"],
+    ["c23fb5d5e6bb1c240d02cf968972be37", "panafz1j-kanji.bin", "Panasonic FZ-1J Kanji font ROM"],
+    // Neo Geo CD
+    ["8834880c33164ccbe6476b559f3e37de", "neocd_f.rom", "Neo Geo CD front loader BIOS"],
+    ["043d76d5f0ef836500700c34faef774d", "neocd_sf.rom", "Neo Geo CD front loader BIOS (SMKDAN)"],
+    ["5c2366f25ff92d71788468ca492ebeca", "front-sp1.bin", "Neo Geo CD front loader BIOS (MAME)"],
+    ["de3cf45d227ad44645b22aa83b49f450", "neocd_t.rom", "Neo Geo CD top loader BIOS"],
+    ["f6325a33c6d63ea4b9162a3fa8c32727", "neocd_st.rom", "Neo Geo CD top loader BIOS (SMKDAN)"],
+    ["122aee210324c72e8a11116e6ef9c0d0", "top-sp1.bin", "Neo Geo CD top loader BIOS (MAME)"],
+    ["11526d58d4c524daef7d5d677dc6b004", "neocd_z.rom", "Neo Geo CDZ BIOS"],
+    ["971ee8a36fb72da57aed01758f0a37f5", "neocd_sz.rom", "Neo Geo CDZ BIOS (SMKDAN)"],
+    ["f39572af7584cb5b3f70ae8cc848aba2", "neocd.bin", "Neo Geo CDZ BIOS (MAME)"],
+    ["08ca8b2dba6662e8024f9e789711c6fc", "uni-bioscd.rom", "Universe BIOS CD 3.2"],
+    ["e255264d85d5765013b1b2fa8109dd53", "ng-lo.rom", "Neo Geo Y-zoom ROM"],
+    ["fc7599f3f871578fe9a0453662d1c966", "000-lo.lo", "Neo Geo Y-zoom ROM (MAME)"],
+    // CD-i (MAME zips)
+    ["801c529739b83e1490b897f2d3ffbb3a", "cdimono1.zip", "CD-i Mono-I BIOS set", "cdi1"],
+    ["c59f92647701428bc453976740eb75cf", "cdimono1.zip", "CD-i Mono-I BIOS set", "cdi1"],
+    ["97aa5f47030cd9fdb679d4fafbb0e332", "cdimono2.zip", "CD-i Mono-II BIOS set", "cdi2"],
+    // Amiga
+    ["85ad74194e87c08904327de1a9443b7a", "kick33180.A500", "Kickstart 1.2 (A500/A2000)"],
+    ["82a21c1890cae844b3df741f2762d48d", "kick34005.A500", "Kickstart 1.3 (A500/A2000/CDTV)"],
+    ["dc10d7bdd1b6f450773dfb558477c230", "kick37175.A500", "Kickstart 2.04 (A500+)"],
+    ["465646c9b6729f77eea5314d1f057951", "kick37350.A600", "Kickstart 2.05 (A600)"],
+    ["e40a5dfb3d017ba8779faba30cbd1c8e", "kick40063.A600", "Kickstart 3.1 (A600/A2000)"],
+    ["b7cc148386aa631136f510cd29e42fc3", "kick39106.A1200", "Kickstart 3.0 (A1200)"],
+    ["646773759326fbac3b2311fd8c8793ee", "kick40068.A1200", "Kickstart 3.1 (A1200)"],
+    ["9b8bdd5a3fd32c2a5a6f5b1aefc799a5", "kick39106.A4000", "Kickstart 3.0 (A4000)"],
+    ["9bdedde6a4f33555b4a270c8ca53297d", "kick40068.A4000", "Kickstart 3.1 (A4000)"],
+    ["89da1838a24460e4b93f4f0c5d92d48d", "kick34005.CDTV", "CDTV extended ROM v1.0"],
+    ["5f8924d013dd57a89cf349f4cdedc6b1", "kick40060.CD32", "CD32 Kickstart 3.1"],
+    ["bb72565701b1b6faece07d68ea5da639", "kick40060.CD32.ext", "CD32 extended ROM"],
+    // Sharp X68000
+    ["7fd4caabac1d9169e289f0f7bbf71d8e", "iplrom.dat", "X68000 IPL ROM"],
+    ["cb0a5cfcf7247a7eab74bb2716260269", "cgrom.dat", "X68000 character ROM"],
+    ["f373003710ab4322642f527f567e020a", "iplrom30.dat", "X68030 IPL ROM"],
+    ["0617321daa182c3f3d6f41fd02fb3275", "iplromxv.dat", "X68000 XVI IPL ROM", "x68k-ipl-alt"],
+    ["cc78d4f4900f622bd6de1aed7f52592f", "iplromco.dat", "X68000 Compact IPL ROM", "x68k-ipl-alt"],
+    // Atari
+    ["c1c57ce48e8ee4135885cee9e63a68a2", "tos.img", "TOS 1.02 (USA)", "tos"],
+    ["281f20ea4320404ec820fb7ec0693b38", "5200.rom", "Atari 5200 BIOS"],
+    ["0763f1ffb006ddbe32e52d497ee848ae", "7800 BIOS (U).rom", "Atari 7800 BIOS (USA)"],
+    ["fcd403db69f54290b51035d82f835e7b", "lynxboot.img", "Atari Lynx boot ROM"],
+    // Others
+    ["62e761035cb657903761800f4437b8af", "exec.bin", "Intellivision Executive ROM"],
+    ["0cd5946c6473e42e8e4c2137785e427f", "grom.bin", "Intellivision Graphics ROM"],
+    ["2c66f5911e5b42b8ebe113403548eee7", "colecovision.rom", "ColecoVision OS-7 BIOS"],
+    ["01df3140909f09aa9aac4f88890f676c", "eos.rom", "Coleco ADAM EOS ROM"],
+    ["4fe4f6800076ea3d897d4285653447bd", "writer.rom", "Coleco ADAM SmartWriter ROM"],
+    ["a860e8c0b6d573d191e4ec7db1b1e4f6", "gba_bios.bin", "Game Boy Advance BIOS"],
+    ["32fbbd84168d3482956eb3c5051637f5", "gb_bios.bin", "Game Boy boot ROM"],
+    ["dbfce9db9deaa2567f6a84fde55f9680", "gbc_bios.bin", "Game Boy Color boot ROM"],
+    ["df692a80a5b1bc90728bc3dfc76cd948", "bios7.bin", "Nintendo DS ARM7 BIOS"],
+    ["a392174eb3e572fed6447e956bde4b25", "bios9.bin", "Nintendo DS ARM9 BIOS"],
+    ["ca30b50f880eb660a320674ed365ef7a", "disksys.rom", "Famicom Disk System BIOS"],
+    ["8d3d9f294b6e174bc7b1d2fd1c727530", "IPL.n64", "64DD IPL ROM", "64dd"],
+    ["fed4d8242cfbed61343d53d48432aced", "BS-X.bin", "Satellaview BS-X BIOS"],
+    ["d3a44ba7d42a74d3ac58cb9c14c6a5ca", "STBIOS.bin", "Sufami Turbo BIOS"]
+];
+
+export const KNOWN = new Map(DUMPS.map(([hash, name, desc, kind, region]) => [hash, { name, desc, kind: kind || name, region: region || "" }]));
+
+// Slot = a file name the core reads. kinds: dumps that belong there; region: needed region letter;
+// fallback: kinds copied in when the slot is still empty (a stand-in, e.g. another region's PS1 BIOS)
+const slot = (as, kinds, extra) => Object.assign({ as, kinds: kinds ? [].concat(kinds) : [as.split("/").pop()] }, extra);
+const names = (list, dir) => list.map((n) => slot((dir || "") + n, [n]));
+
+const PSX_ANY = ["psx", "psxonpsp660.bin", "ps1_rom.bin"];
+const PSX_SLOTS = [
+    slot("scph5500.bin", "psx", { region: "J", fallback: PSX_ANY }),
+    slot("scph5501.bin", "psx", { region: "U", fallback: PSX_ANY }),
+    slot("scph5502.bin", "psx", { region: "E", fallback: PSX_ANY }),
+    slot("psxonpsp660.bin"),
+    slot("ps1_rom.bin")
+];
+const MEGACD_SLOTS = [
+    slot("bios_CD_E.bin", "megacd", { region: "E" }),
+    slot("bios_CD_U.bin", "megacd", { region: "U" }),
+    slot("bios_CD_J.bin", "megacd", { region: "J" })
+];
+const MEGACD_NEED = [{ when: "disc", one: ["bios_CD_E.bin", "bios_CD_U.bin", "bios_CD_J.bin"] }];
+const GPGX = {
+    system: "Sega Mega Drive / Mega CD / Master System / Game Gear",
+    slots: MEGACD_SLOTS.concat([
+        slot("bios_MD.bin"),
+        slot("bios_E.sms", "sms", { region: "E" }),
+        slot("bios_U.sms", "sms", { region: "U" }),
+        slot("bios_J.sms", "sms", { region: "J" }),
+        slot("bios.gg")
+    ]),
+    need: MEGACD_NEED
+};
+const OPERA_BIOS = ["panafz1.bin", "panafz10.bin", "panafz10-norsa.bin", "panafz10e-anvil.bin", "panafz10e-anvil-norsa.bin",
+    "goldstar.bin", "sanyotry.bin", "3do_arcade_saot.bin", "panafz1j.bin", "panafz1j-norsa.bin"];
+const NEOCD_BIOS = ["neocd_f.rom", "neocd_sf.rom", "front-sp1.bin", "neocd_t.rom", "neocd_st.rom", "top-sp1.bin", "neocd_z.rom",
+    "neocd_sz.rom", "neocd.bin", "uni-bioscd.rom"];
+const KICKSTARTS = ["kick33180.A500", "kick34005.A500", "kick37175.A500", "kick37350.A600", "kick40063.A600", "kick39106.A1200",
+    "kick40068.A1200", "kick39106.A4000", "kick40068.A4000", "kick34005.CDTV", "kick40060.CD32", "kick40060.CD32.ext"];
+const NDS = { system: "Nintendo DS", builtin: "built-in free BIOS", slots: names(["bios7.bin", "bios9.bin", "firmware.bin"]) };
+const FDS = { system: "NES / Famicom Disk System", slots: names(["disksys.rom"]), need: [{ when: "ext:fds", all: ["disksys.rom"] }] };
+const SNES = { system: "Super Nintendo", slots: names(["BS-X.bin", "STBIOS.bin"]) };
+const SATURN = { system: "Sega Saturn", builtin: "HLE BIOS", slots: [slot("saturn_bios.bin", "saturn")], unknownAs: "saturn_bios.bin" };
+
+// need: first rule whose `when` matches the game applies ("disc", "cdtv", "ext:<extension>", none = always);
+// all = every file, one = at least one of them. builtin = what the core uses when no BIOS is given.
+export const CORES = {
+    pcsx_rearmed: { system: "PlayStation", builtin: "HLE BIOS", slots: PSX_SLOTS, unknownAs: "scph5501.bin" },
+    mednafen_psx_hw: { system: "PlayStation", slots: PSX_SLOTS, need: [{ one: ["scph5500.bin", "scph5501.bin", "scph5502.bin"] }], unknownAs: "scph5501.bin" },
+    genesis_plus_gx: GPGX,
+    genesis_plus_gx_wide: GPGX,
+    picodrive: { system: "Sega Mega CD / 32X", slots: MEGACD_SLOTS, need: MEGACD_NEED },
+    mednafen_pce: {
+        system: "PC Engine CD",
+        slots: [
+            slot("syscard3.pce", "pcecd3", { fallback: ["pcecd2", "pcecd1"] }),
+            slot("syscard2.pce", "pcecd2"),
+            slot("syscard1.pce", "pcecd1"),
+            slot("gexpress.pce")
+        ],
+        need: [{ when: "disc", all: ["syscard3.pce"] }]
+    },
+    mednafen_pcfx: { system: "PC-FX", slots: [slot("pcfx.rom", "pcfx")], need: [{ all: ["pcfx.rom"] }], unknownAs: "pcfx.rom" },
+    yabause: SATURN,
+    yabasanshiro: SATURN,
+    opera: {
+        system: "3DO",
+        slots: names(OPERA_BIOS.concat(["panafz1-kanji.bin", "panafz10ja-anvil-kanji.bin", "panafz1j-kanji.bin"])),
+        need: [{ one: OPERA_BIOS }],
+        unknownAs: "panafz10.bin"
+    },
+    neocd: {
+        system: "Neo Geo CD",
+        slots: names(NEOCD_BIOS.concat(["ng-lo.rom", "000-lo.lo"]), "neocd/"),
+        need: [{ one: NEOCD_BIOS.map((n) => "neocd/" + n) }],
+        unknownAs: "neocd/neocd_z.rom"
+    },
+    same_cdi: {
+        system: "Philips CD-i",
+        zip: true,
+        slots: [slot("cdimono1.zip", "cdi1"), slot("cdimono2.zip", "cdi2"), slot("cdibios.zip")],
+        need: [{ one: ["cdimono1.zip", "cdimono2.zip", "cdibios.zip"] }],
+        unknownAs: "cdimono1.zip"
+    },
+    puae: {
+        system: "Amiga / CDTV / CD32",
+        builtin: "AROS Kickstart",
+        slots: names(KICKSTARTS),
+        need: [
+            { when: "cdtv", all: ["kick34005.A500", "kick34005.CDTV"] },
+            { when: "disc", all: ["kick40060.CD32", "kick40060.CD32.ext"] }
+        ]
+    },
+    px68k: {
+        system: "Sharp X68000",
+        slots: [
+            slot("keropi/iplrom.dat", "iplrom.dat", { fallback: ["iplrom30.dat", "x68k-ipl-alt"] }),
+            slot("keropi/cgrom.dat"),
+            slot("keropi/iplrom30.dat")
+        ],
+        need: [{ all: ["keropi/iplrom.dat", "keropi/cgrom.dat"] }]
+    },
+    hatari: { system: "Atari ST", slots: [slot("tos.img", "tos")], need: [{ all: ["tos.img"] }], unknownAs: "tos.img" },
+    freeintv: { system: "Intellivision", slots: names(["exec.bin", "grom.bin"]), need: [{ all: ["exec.bin", "grom.bin"] }] },
+    gearcoleco: {
+        system: "ColecoVision",
+        slots: names(["colecovision.rom", "eos.rom", "writer.rom"]),
+        need: [{ all: ["colecovision.rom"] }],
+        unknownAs: "colecovision.rom"
+    },
+    handy: { system: "Atari Lynx", builtin: "built-in boot code", slots: names(["lynxboot.img"]) },
+    a5200: { system: "Atari 5200", builtin: "built-in BIOS", slots: names(["5200.rom"]) },
+    prosystem: { system: "Atari 7800", builtin: "no BIOS (skips the boot screen)", slots: names(["7800 BIOS (U).rom"]) },
+    mgba: { system: "Game Boy Advance", builtin: "HLE BIOS", slots: names(["gba_bios.bin", "gb_bios.bin", "gbc_bios.bin"]) },
+    gambatte: { system: "Game Boy / Color", builtin: "no boot ROM", slots: names(["gb_bios.bin", "gbc_bios.bin"]) },
+    melonds: NDS,
+    desmume: NDS,
+    desmume2015: NDS,
+    fceumm: FDS,
+    nestopia: FDS,
+    mupen64plus_next: { system: "Nintendo 64 / 64DD", slots: [slot("Mupen64plus/IPL.n64", "64dd")], need: [{ when: "ext:ndd", all: ["Mupen64plus/IPL.n64"] }] },
+    parallel_n64: { system: "Nintendo 64 / 64DD", slots: [slot("64DD_IPL.bin", "64dd")], need: [{ when: "ext:ndd", all: ["64DD_IPL.bin"] }] },
+    snes9x: SNES,
+    bsnes: SNES,
+    smsplus: { system: "Master System", slots: [slot("bios.sms", "sms")] }
+};
+
+const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;
+export const isDiscName = (name) => DISC_EXT.test(String(name || "").split(/[?#]/)[0]);
+
+const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+const lower = (s) => s.toLowerCase();
+
+// Atari TOS / EmuTOS: starts with a BRA.S, version word at offset 2, about 192-512 KiB
+export function sniff(bytes) {
+    if (!bytes || bytes.length < 0x30) return null;
+    if (bytes[0] === 0x60 && bytes.length >= 196600 && bytes.length <= 524300) {
+        const v = (bytes[2] << 8) | bytes[3];
+        if (v >= 0x0100 && v < 0x0500) return { name: "tos.img", kind: "tos", region: "", desc: "TOS " + (v >> 8) + "." + (v & 0xff).toString(16).padStart(2, "0") + " (not in the list)", sniffed: true };
+    }
+    return null;
+}
+
+export function identify(bytes) {
+    const hash = md5(bytes);
+    const known = KNOWN.get(hash);
+    if (known) return { md5: hash, ...known, known: true };
+    // Copier header (512 bytes in front of a whole number of KiB), e.g. PC Engine system cards
+    if (bytes.length % 1024 === 512 && bytes.length > 1024) {
+        const bare = KNOWN.get(md5(bytes.subarray(512)));
+        if (bare) return { md5: hash, ...bare, known: true, header: 512 };
+    }
+    const guess = sniff(bytes);
+    return guess ? { md5: hash, ...guess, known: false } : { md5: hash, known: false };
+}
+
+function ruleFor(table, ctx) {
+    for (const r of table.need || []) {
+        if (!r.when) return r;
+        if (r.when === "disc" && ctx.disc) return r;
+        if (r.when === "cdtv" && ctx.disc && ctx.cdtv) return r;
+        if (r.when.startsWith("ext:") && lower(ctx.ext || "") === r.when.slice(4)) return r;
+    }
+    return null;
+}
+
+/**
+ * Work out where each supplied BIOS file goes for a core, and whether the game has what it needs.
+ * files: [{ path, md5, kind?, name?, desc?, region?, known }] (path relative to "/", from identify())
+ * ctx: { disc, cdtv, ext }
+ * Returns { table, moves: [{from,to}], copies: [{from,to}], used: [...], missing: [names] | null, rule, status }
+ */
+export function planBios(core, files, ctx) {
+    const table = CORES[core];
+    if (!table) return null;
+    ctx = ctx || {};
+    const filled = new Map();
+    const moves = [], copies = [];
+    const taken = new Set();
+    const pathOf = new Map(files.map((f) => [f, f.path]));
+    const fits = (s, f) => f.kind && s.kinds.includes(f.kind) && (!s.region || (f.region || "").includes(s.region));
+    const place = (s, f, how) => {
+        const at = pathOf.get(f);
+        if (!taken.has(f)) {
+            if (lower(at) !== lower(s.as)) moves.push({ from: at, to: s.as });
+            pathOf.set(f, s.as);
+            taken.add(f);
+        } else {
+            copies.push({ from: at, to: s.as });
+        }
+        filled.set(s.as, { slot: s.as, from: f.path, md5: f.md5, desc: f.desc || "", how, known: !!f.known });
+    };
+    // 1. File already has the slot's name (exact path, or same file name), and isn't known to be something else
+    for (const s of table.slots) {
+        const f = files.find((x) => !taken.has(x) && (lower(x.path) === lower(s.as) || lower(base(x.path)) === lower(base(s.as))) && (!x.kind || fits(s, x) || !x.known));
+        if (f) place(s, f, f.known ? "verified" : "unverified");
+    }
+    // 2. Recognised dumps go to the slot for their kind + region
+    for (const f of files) {
+        if (taken.has(f) || !f.kind) continue;
+        const s = table.slots.find((x) => !filled.has(x.as) && fits(x, f));
+        if (s) place(s, f, f.known ? "verified" : "recognised");
+    }
+    // 3. One unrecognised file for a core with a single main slot
+    const unknown = files.filter((f) => !taken.has(f) && !f.kind);
+    if (table.unknownAs && !filled.has(table.unknownAs) && unknown.length) {
+        const s = table.slots.find((x) => x.as === table.unknownAs);
+        place(s, unknown[0], "unverified");
+    }
+    // 4. Stand-ins for empty slots
+    for (const s of table.slots) {
+        if (filled.has(s.as) || !s.fallback) continue;
+        const f = files.find((x) => x.kind && s.fallback.includes(x.kind));
+        if (f) place(s, f, "stand-in");
+    }
+    const rule = ruleFor(table, ctx);
+    let missing = null;
+    if (rule) {
+        if (rule.all) missing = rule.all.filter((n) => !filled.has(n));
+        else if (rule.one && !rule.one.some((n) => filled.has(n))) missing = rule.one.slice();
+        if (missing && !missing.length) missing = null;
+    }
+    const used = [...filled.values()];
+    let status;
+    if (missing) status = "missing";
+    else if (used.length === 0) status = table.builtin ? "builtin" : "none";
+    else if (used.every((u) => u.how !== "unverified")) status = "real";
+    else status = "unverified";
+    const unused = files.filter((f) => !taken.has(f)).map((f) => f.path);
+    return { system: table.system, builtin: table.builtin || null, moves, copies, used, unused, missing, rule, status };
+}
+
+// What a missing slot needs, for messages: "scph5501.bin (md5 490f…)"
+export function describeSlot(core, as) {
+    const table = CORES[core];
+    const s = table && table.slots.find((x) => x.as === as);
+    const dumps = DUMPS.filter((d) => s && s.kinds.includes(d[3] || d[1]) && (!s.region || (d[4] || "").includes(s.region)));
+    const exact = dumps.find((d) => d[1] === base(as)) || dumps[0];
+    return exact ? base(as) + " (md5 " + exact[0] + ")" : base(as);
+}
+
+export function missingText(core, plan) {
+    const r = plan.rule;
+    const list = plan.missing.map((n) => base(n));
+    if (r && r.one) return plan.system + " needs one of: " + list.join(", ");
+    return plan.system + " needs: " + list.join(", ");
+}

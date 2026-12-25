@@ -31,7 +31,8 @@
   // threads=1 / threads=0 = host forces threads on/off; no param = auto
   if (q.get("threads") === "1") window.EJS_threads = true;
   if (q.get("threads") === "0") window.EJS_threads = false;
-  if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
+  if (q.get("bios")) window.EJS_biosUrl = q.getAll("bios").length > 1 ? q.getAll("bios") : q.get("bios");
+  if (q.get("bioscheck") === "0") window.EJS_biosCheck = false;
   // Save identity: &gameid=12 &name=Title &savekey=abc &account=simon
   if (q.get("gameid")) window.EJS_gameID = Number(q.get("gameid"));
   if (q.get("name")) window.EJS_gameName = q.get("name");

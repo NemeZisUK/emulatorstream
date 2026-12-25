@@ -160,6 +160,7 @@ const config = {
     dataPath: scriptPath,
     system: window.EJS_core,
     biosUrl: window.EJS_biosUrl,
+    biosCheck: window.EJS_biosCheck,
     gameName: window.EJS_gameName,
     color: window.EJS_color,
     adUrl: window.EJS_AdUrl,

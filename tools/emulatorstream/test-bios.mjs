@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+// Unit tests for the BIOS table + planner (data/src/bios.js, data/src/md5.js).
+// node tools/emulatorstream/test-bios.mjs
+import { createHash, randomBytes } from "node:crypto";
+import { md5 } from "../../data/src/md5.js";
+import * as B from "../../data/src/bios.js";
+
+let pass = 0, fail = 0;
+function check(name, cond, extra) {
+    if (cond) pass++;
+    else {
+        fail++;
+        console.log("FAIL " + name + (extra !== undefined ? " -> " + JSON.stringify(extra) : ""));
+    }
+}
+const nodeMd5 = (b) => createHash("md5").update(b).digest("hex");
+
+// md5
+check("md5 empty", md5(new Uint8Array(0)) === "d41d8cd98f00b204e9800998ecf8427e", md5(new Uint8Array(0)));
+check("md5 abc", md5(new TextEncoder().encode("abc")) === "900150983cd24fb0d6963f7d28e17f72");
+for (const n of [1, 55, 56, 57, 63, 64, 65, 119, 120, 128, 1000, 4096, 65537, 524288]) {
+    const b = randomBytes(n);
+    check("md5 len " + n, md5(new Uint8Array(b)) === nodeMd5(b));
+}
+check("md5 ArrayBuffer", md5(new Uint8Array([1, 2, 3]).buffer) === nodeMd5(Buffer.from([1, 2, 3])));
+
+// table sanity
+for (const [hash, d] of B.KNOWN) check("md5 format " + d.name, /^[0-9a-f]{32}$/.test(hash));
+for (const [core, t] of Object.entries(B.CORES)) {
+    const slots = new Set(t.slots.map((s) => s.as));
+    for (const r of t.need || []) for (const n of (r.all || r.one)) check(core + " need slot exists " + n, slots.has(n));
+    if (t.unknownAs) check(core + " unknownAs slot", slots.has(t.unknownAs));
+    for (const s of t.slots) check(core + " slot has a known dump or name " + s.as, s.kinds.length > 0);
+}
+
+// helpers
+const dump = (name, path) => {
+    const e = [...B.KNOWN].find(([, d]) => d.name === name);
+    return { path: path || name, md5: e[0], ...e[1], known: true };
+};
+const unknown = (path) => ({ path, md5: "0".repeat(32), known: false });
+const moved = (p, from, to) => p.moves.some((m) => m.from === from && m.to === to);
+const copied = (p, from, to) => p.copies.some((m) => m.from === from && m.to === to);
+const slotOf = (p, as) => p.used.find((u) => u.slot === as);
+
+// unknown core
+check("unknown core → null", B.planBios("nope", [], {}) === null);
+
+// PS1: Simon's scph1000 (J) + scph7502 (E)
+let p = B.planBios("mednafen_psx_hw", [dump("scph1000.bin"), dump("scph7502.bin")], { disc: true });
+check("psx J moved", moved(p, "scph1000.bin", "scph5500.bin"), p.moves);
+check("psx E moved", moved(p, "scph7502.bin", "scph5502.bin"), p.moves);
+check("psx U stand-in copy", p.copies.length === 1 && p.copies[0].to === "scph5501.bin", p.copies);
+check("psx U stand-in how", slotOf(p, "scph5501.bin").how === "stand-in");
+check("psx status real", p.status === "real", p.status);
+check("psx no missing", p.missing === null);
+p = B.planBios("mednafen_psx_hw", [], { disc: true });
+check("beetle no bios → missing", p.status === "missing" && p.missing.length === 3, p);
+check("beetle missing text", B.missingText("mednafen_psx_hw", p) === "PlayStation needs one of: scph5500.bin, scph5501.bin, scph5502.bin");
+check("describe slot", B.describeSlot("mednafen_psx_hw", "scph5501.bin") === "scph5501.bin (md5 490f666e1afb15b7362b406ed1cea246)");
+p = B.planBios("pcsx_rearmed", [], { disc: true });
+check("pcsx no bios → builtin", p.status === "builtin" && p.builtin === "HLE BIOS", p);
+// file named like a slot but really another region
+p = B.planBios("pcsx_rearmed", [dump("scph7502.bin", "scph5501.bin")], {});
+check("misnamed E → 5502", moved(p, "scph5501.bin", "scph5502.bin"), p.moves);
+check("misnamed: 5501 stand-in from new path", copied(p, "scph5502.bin", "scph5501.bin"), p.copies);
+// right name, right file → no move
+p = B.planBios("pcsx_rearmed", [dump("scph5501.bin")], {});
+check("exact name no move", p.moves.length === 0 && slotOf(p, "scph5501.bin").how === "verified");
+// case-insensitive name
+p = B.planBios("pcsx_rearmed", [unknown("SCPH5501.BIN")], {});
+check("unknown with slot name kept", p.moves.length === 0 && p.status === "unverified", p);
+// unknown name + unknown hash: left alone (core may scan)
+p = B.planBios("pcsx_rearmed", [unknown("mybios.rom")], {});
+check("pcsx unknown → scph5501", moved(p, "mybios.rom", "scph5501.bin") && p.status === "unverified", p);
+p = B.planBios("genesis_plus_gx", [unknown("mybios.rom")], { disc: true });
+check("gpgx unknown left alone", p.moves.length === 0 && p.unused[0] === "mybios.rom" && p.status === "missing", p);
+
+// Mega CD
+p = B.planBios("genesis_plus_gx", [dump("bios_CD_E.bin", "eu_mcd1_9210.bin")], { disc: true });
+check("megacd E renamed", moved(p, "eu_mcd1_9210.bin", "bios_CD_E.bin"), p.moves);
+check("megacd no cross-region stand-in", p.copies.length === 0);
+p = B.planBios("genesis_plus_gx", [], { disc: false, ext: "md" });
+check("md cart no bios needed", p.status === "none", p.status);
+p = B.planBios("genesis_plus_gx", [], { disc: true });
+check("megacd disc no bios → missing", p.status === "missing", p.status);
+p = B.planBios("genesis_plus_gx", [dump("bios_E.sms", "sms.bin")], {});
+check("sms E/U dump fills E then U stand-in? (no fallback)", moved(p, "sms.bin", "bios_E.sms") && p.copies.length === 0, p);
+
+// PCE CD: only a v2 card → stand-in for syscard3
+p = B.planBios("mednafen_pce", [dump("syscard2.pce", "cd2.pce")], { disc: true });
+check("pce v2 moved", moved(p, "cd2.pce", "syscard2.pce"), p.moves);
+check("pce v3 stand-in", copied(p, "syscard2.pce", "syscard3.pce"), p.copies);
+check("pce ok", p.status === "real", p.status);
+p = B.planBios("mednafen_pce", [dump("syscard3.pce", "syscard3u.pce")].map((f) => ({ ...f, region: "U" })), { disc: true });
+check("pce US card → syscard3", moved(p, "syscard3u.pce", "syscard3.pce"), p.moves);
+p = B.planBios("mednafen_pce", [], { disc: false, ext: "pce" });
+check("pce hucard no bios", p.status === "none");
+
+// PC-FX unknown dump
+p = B.planBios("mednafen_pcfx", [unknown("bios.bin")], { disc: true });
+check("pcfx unknown → pcfx.rom", moved(p, "bios.bin", "pcfx.rom") && p.status === "unverified", p);
+
+// Saturn: real names to saturn_bios.bin
+p = B.planBios("yabause", [dump("mpr-17933.bin")], { disc: true });
+check("saturn renamed", moved(p, "mpr-17933.bin", "saturn_bios.bin"), p.moves);
+p = B.planBios("yabause", [], { disc: true });
+check("saturn HLE", p.status === "builtin");
+
+// Neo Geo CD subfolder
+p = B.planBios("neocd", [dump("neocd_z.rom", "neocd/neocd_z.rom")], { disc: true });
+check("neocd exact", p.moves.length === 0 && p.status === "real", p);
+p = B.planBios("neocd", [dump("neocd_z.rom", "neocd/cdz.bin")], { disc: true });
+check("neocd renamed in subdir", moved(p, "neocd/cdz.bin", "neocd/neocd_z.rom"), p.moves);
+p = B.planBios("neocd", [dump("ng-lo.rom", "neocd/ng-lo.rom")], { disc: true });
+check("neocd y-zoom only → missing", p.status === "missing", p);
+
+// CD-i zip by name / unknown
+p = B.planBios("same_cdi", [unknown("cdimono1.zip")], { disc: true });
+check("cdi zip by name", p.moves.length === 0 && p.status === "unverified");
+p = B.planBios("same_cdi", [unknown("cdi-bios.zip")], { disc: true });
+check("cdi unknown zip → cdimono1.zip", moved(p, "cdi-bios.zip", "cdimono1.zip"));
+
+// Amiga
+p = B.planBios("puae", [], { disc: false, ext: "lha" });
+check("amiga floppy → AROS", p.status === "builtin" && p.builtin === "AROS Kickstart");
+p = B.planBios("puae", [dump("kick40060.CD32", "amiga-os-310-cd32.rom")], { disc: true });
+check("cd32 missing ext", p.status === "missing" && p.missing.join() === "kick40060.CD32.ext", p.missing);
+p = B.planBios("puae", [dump("kick40060.CD32", "a.rom"), dump("kick40060.CD32.ext", "b.rom")], { disc: true });
+check("cd32 both renamed", moved(p, "a.rom", "kick40060.CD32") && moved(p, "b.rom", "kick40060.CD32.ext") && p.status === "real", p);
+p = B.planBios("puae", [dump("kick34005.A500"), dump("kick34005.CDTV")], { disc: true, cdtv: true });
+check("cdtv ok", p.status === "real", p);
+p = B.planBios("puae", [dump("kick40060.CD32"), dump("kick40060.CD32.ext")], { disc: true, cdtv: true });
+check("cdtv with cd32 roms → missing", p.status === "missing", p.missing);
+
+// X68000
+p = B.planBios("px68k", [dump("iplrom.dat", "keropi/iplrom.dat"), dump("cgrom.dat", "keropi/cgrom.dat")], {});
+check("x68k ok", p.status === "real" && p.moves.length === 0, p);
+p = B.planBios("px68k", [dump("cgrom.dat", "keropi/cgrom.dat")], {});
+check("x68k missing ipl", p.status === "missing" && p.missing[0] === "keropi/iplrom.dat");
+p = B.planBios("px68k", [dump("iplromxv.dat", "keropi/iplromxv.dat"), dump("cgrom.dat", "keropi/cgrom.dat")], {});
+check("x68k XVI ipl stand-in", copied(p, "keropi/iplromxv.dat", "keropi/iplrom.dat") || moved(p, "keropi/iplromxv.dat", "keropi/iplrom.dat"), p);
+check("x68k XVI ok", p.status === "real", p.status);
+
+// Atari ST: TOS sniffed
+const tos = new Uint8Array(262144);
+tos[0] = 0x60; tos[1] = 0x2e; tos[2] = 0x02; tos[3] = 0x06;
+const id = B.identify(tos);
+check("sniff TOS 2.06", id.kind === "tos" && /TOS 2\.06/.test(id.desc) && !id.known, id);
+check("sniff not TOS", B.identify(new Uint8Array(262144)).kind === undefined);
+p = B.planBios("hatari", [{ path: "tos206.img", ...id }], {});
+check("hatari tos renamed", moved(p, "tos206.img", "tos.img") && p.status === "real", p);
+p = B.planBios("hatari", [], {});
+check("hatari no tos → missing", p.status === "missing");
+
+// FDS + 64DD by extension
+check("fds needs disksys", B.planBios("fceumm", [], { ext: "fds" }).status === "missing");
+check("nes cart ok", B.planBios("fceumm", [], { ext: "nes" }).status === "none");
+check("64dd needs ipl", B.planBios("mupen64plus_next", [], { ext: "ndd" }).missing[0] === "Mupen64plus/IPL.n64");
+p = B.planBios("mupen64plus_next", [dump("IPL.n64", "64DD_IPL.bin")], { ext: "ndd" });
+check("64dd ipl moved to subdir", moved(p, "64DD_IPL.bin", "Mupen64plus/IPL.n64"), p.moves);
+
+// identify known
+const scph = B.identify(new Uint8Array(0));
+check("identify unknown", scph.known === false && scph.md5 === "d41d8cd98f00b204e9800998ecf8427e");
+check("isDiscName", B.isDiscName("x.CHD?sig=1") && !B.isDiscName("x.zip"));
+
+console.log((fail ? "FAILED " : "OK ") + pass + "/" + (pass + fail));
+process.exit(fail ? 1 : 0);

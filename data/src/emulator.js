@@ -15,6 +15,7 @@ import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder 
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import { EJS_StateSlots, slotId } from "./statestore.js";
 import { EJS_DiskOverlays } from "./diskoverlay.js";
+import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1679,7 +1680,7 @@ class EmulatorJS {
             if (this.stream) {
                 const result = await this.downloadStreamFiles();
                 if (!result) return;
-                await this.download(this.config.biosUrl, this.downloadType.bios);
+                await this.downloadBios();
                 await this.downloadStartState();
                 await this.download(this.config.gameParentUrl, this.downloadType.parent);
                 await this.download(this.config.gamePatchUrl, this.downloadType.patch);
@@ -1694,7 +1695,7 @@ class EmulatorJS {
             }
 
             const romData = await this.download(this.config.gameUrl, this.downloadType.rom);
-            await this.download(this.config.biosUrl, this.downloadType.bios);
+            await this.downloadBios();
             await this.downloadStartState();
             await this.download(this.config.gameParentUrl, this.downloadType.parent);
             await this.download(this.config.gamePatchUrl, this.downloadType.patch);
@@ -1814,6 +1815,89 @@ class EmulatorJS {
     noteBiosPath(path) {
         if (!this.biosFsPaths) this.biosFsPaths = new Set();
         this.biosFsPaths.add(path.replace(/\/+/g, "/"));
+    }
+    // EJS_biosUrl: one URL/File or a list of them
+    async downloadBios() {
+        const list = Array.isArray(this.config.biosUrl) ? this.config.biosUrl : [this.config.biosUrl];
+        for (const url of list) await this.download(url, this.downloadType.bios);
+    }
+    biosContext() {
+        const name = String(this.fileName || (this.stream && this.stream.boot) || this.config.gameUrl || "");
+        const core = this.getCore();
+        const disc = BIOS.isDiscName(name) || (core === "puae" && this.needsThreads("puae"));
+        const where = name + " " + String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "");
+        const boot = this.stream && this.stream.files.find((f) => f.path === this.stream.boot);
+        const cdtv = /cdtv/i.test(where) || !!(boot && /cdtv/i.test(decodeURIComponent(boot.url)));
+        const ext = name.split(/[?#]/)[0].split(".").pop().toLowerCase();
+        return { disc, cdtv, ext };
+    }
+    /**
+     * Identify the BIOS files written to "/" (md5), give them the names the core reads and stop with a
+     * "BIOS missing" message when the game can't run without one. Returns false when the game must not start.
+     */
+    checkBios() {
+        const core = this.getCore();
+        if (this.config.biosCheck === false || !BIOS.CORES[core]) return true;
+        const FS = this.gameManager.FS;
+        const files = [];
+        for (const p of this.biosFsPaths || []) {
+            try {
+                if (!FS.isFile(FS.lookupPath(p).node.mode)) continue;
+                files.push({ path: p.replace(/^\/+/, ""), ...BIOS.identify(FS.readFile(p)) });
+            } catch (e) {
+                if (this.debug) console.warn("[EJS BIOS] Can't read " + p, e);
+            }
+        }
+        const plan = BIOS.planBios(core, files, this.biosContext());
+        try {
+            this.applyBiosPlan(plan);
+        } catch (e) {
+            console.warn("[EJS BIOS] Could not rename BIOS files", e);
+        }
+        this.biosStatus = { core, ...plan, files: files.map((f) => ({ path: f.path, md5: f.md5, name: f.name || null, desc: f.desc || null, known: f.known })) };
+        for (const f of files) console.log("[EJS BIOS] " + f.path + " md5 " + f.md5 + (f.known ? " = " + f.desc : f.kind ? " = " + f.desc : " (not in the list)"));
+        for (const u of plan.used) console.log("[EJS BIOS] /" + u.slot + " ← " + u.from + " (" + u.how + ")");
+        if (plan.status === "missing") {
+            console.warn("[EmulatorStream] BIOS missing for " + core + ". " + BIOS.missingText(core, plan) + ". Expected: " +
+                plan.missing.map((n) => BIOS.describeSlot(core, n)).join(", ") + ". Give them through EJS_biosUrl (a file, zip or list) " +
+                "or a manifest file with role \"bios\". See docs/bios.md.");
+            this.callEvent("bios", this.biosStatus);
+            this.startGameError(["BIOS missing", BIOS.missingText(core, plan)]);
+            return false;
+        }
+        if (plan.status === "unverified") {
+            const u = plan.used.find((x) => x.how === "unverified");
+            this.frontend.displayMessage(this.frontend.localization("BIOS not recognised, trying it anyway") + ": " + u.from + " (md5 " + u.md5.slice(0, 8) + "…)", 6000);
+        }
+        if (this.debug) console.log("[EJS BIOS] " + core + ": " + plan.status + (plan.status === "builtin" ? " (" + plan.builtin + ")" : ""));
+        this.callEvent("bios", this.biosStatus);
+        return true;
+    }
+    applyBiosPlan(plan) {
+        const FS = this.gameManager.FS;
+        const abs = (p) => "/" + p;
+        // Two passes so a file can move into a name another file is leaving
+        const temp = plan.moves.map((m, i) => {
+            const t = "/.ejs-bios-" + i;
+            FS.rename(abs(m.from), t);
+            this.biosFsPaths.delete(abs(m.from));
+            return t;
+        });
+        plan.moves.forEach((m, i) => {
+            this.makeStreamDirs(m.to);
+            if (FS.analyzePath(abs(m.to)).exists) FS.unlink(abs(m.to));
+            FS.rename(temp[i], abs(m.to));
+            this.noteBiosPath(abs(m.to));
+        });
+        for (const c of plan.copies) {
+            if (FS.analyzePath(abs(c.to)).exists) continue;
+            this.makeStreamDirs(c.to);
+            FS.writeFile(abs(c.to), FS.readFile(abs(c.from)));
+            this.noteBiosPath(abs(c.to));
+        }
+    }
+    biosInfo() {
+        return this.biosStatus || null;
     }
     hookDiskLoad(lf, fsPath) {
         lf.mountPath = fsPath;
@@ -2231,6 +2315,7 @@ class EmulatorJS {
         return true;
     }
     startGame() {
+        if (!this.checkBios()) return;
         this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e)).then(() => this.runGame());
     }
     runGame() {
