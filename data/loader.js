@@ -191,6 +191,7 @@ const config = {
     saveAccount: window.EJS_saveAccount,
     saveStorage: window.EJS_saveStorage,
     saveNotice: window.EJS_saveNotice,
+    autoSaveState: window.EJS_autoSaveState,
     storage: window.EJS_storage,
     storageUrl: window.EJS_storageUrl,
     storageToken: window.EJS_storageToken,

@@ -71,8 +71,44 @@ Older versions kept saves in the IDBFS database `/data/saves`, in shared folders
 and `/data/saves/<core folder>/<file name>.<ext>`). With the browser store, when the store has nothing for a game
 yet, that game's files are read from the old database (its own folder, plus matching files `<boot file name>.<ext>`
 / `<boot file name>.pure.zip` from the shared folders), moved into the game folder and stored. The old database is
-only read, never changed. A browser state stored under the old `<name>.state` key moves to the new key the first
-time it is loaded.
+only read, never changed. The single browser state older versions kept per game (IndexedDB `EmulatorJS-states`,
+key `<name>.state` or the game key) moves into state slot 1 the first time the states are listed or slot 1 is loaded
+(only if slot 1 is empty), then the old record is deleted.
+
+## Save states
+
+States go to the same store as the saves (kind `state`), so they follow the signed-in account too. Each game has
+slots 1-9 plus an `auto` slot. A slot is three files:
+
+```
+slot-<n>.state   the RetroArch state
+slot-<n>.webp    picture of the screen (max 320×240; jpg when the browser can't make webp, none if it failed)
+slot-<n>.json    { v, slot, time, size, core, game, thumb, thumbType, width, height }, written last
+```
+
+- **Save State / Load State** (bottom bar), **Quick Save / Quick Load** (right-click menu) and the save/load
+  hotkeys all use the current slot (Settings → Save States → Save State Slot, or the slot hotkey).
+- **Save State Location** = "Keep in save storage" (default) or "Download" (state file download, file picker to
+  load, as upstream).
+- **Auto Save State on Exit** (off by default; host default `EJS_autoSaveState = true`): the `auto` slot is written
+  when the player exits, when the tab is hidden (switching tabs, phone home button; at most every 20 s) and is
+  loaded at the next start ("RESUMED FROM AUTO STATE"), unless the host gives `EJS_loadState`. Its picture is the
+  last one taken while playing (every 30 s), because none can be taken while leaving. Closing the tab or navigating
+  away without the tab being hidden first is best effort: the browser may stop before the state is stored.
+- The host events `saveState` / `loadState` still replace the built-in buttons when a handler is set. New events
+  `stateSaved` (slot meta) and `stateLoaded` (`{ slot, resumed? }`).
+
+```js
+await EJS_emulator.saveStateToSlot(3);       // → meta, or false; no slot = current slot
+await EJS_emulator.loadStateFromSlot(3);     // → true / false
+await EJS_emulator.listStates();             // [{ slot, time, size, core, game, thumb, thumbType, width, height }], newest first
+await EJS_emulator.stateThumbnail(3);        // Blob or null
+await EJS_emulator.deleteState(3);
+```
+
+Tested in headless Edge (PS1 Alien Trilogy, Mega Drive Sonic 2): browser/REST/host/none stores, reload, other
+account sees nothing, hotkeys, load really restores the game, auto state resume + exit, old browser state moved,
+Download mode.
 
 ## Where each core writes
 

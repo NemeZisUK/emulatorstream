@@ -88,6 +88,11 @@ class EJS_Frontend {
         this.elements.bottomBar.saveSavFiles[0].style.display = "none";
         this.elements.bottomBar.loadSavFiles[0].style.display = "none";
     }
+    // "browser" = states go to the save store slots (default), "download" = state file download/upload
+    stateLocation() {
+        const v = this.ejs.getSettingValue("save-state-location");
+        return v !== "download" && this.ejs.stateSlots ? "browser" : "download";
+    }
     hideDisksButton() {
         this.diskParent.style.display = "none";
     }
@@ -557,19 +562,12 @@ class EJS_Frontend {
         });
 
         const qSave = addButton("Quick Save", false, () => {
-            const slot = this.ejs.getSettingValue("save-state-slot") ? this.ejs.getSettingValue("save-state-slot") : "1";
-            if (this.ejs.gameManager.quickSave(slot)) {
-                this.displayMessage("SAVED STATE TO SLOT", undefined, " " + slot, "success");
-            } else {
-                this.displayMessage("FAILED TO SAVE STATE", undefined, undefined, "error");
-            }
             hideMenu();
+            this.ejs.saveStateToSlot();
         });
         const qLoad = addButton("Quick Load", false, () => {
-            const slot = this.ejs.getSettingValue("save-state-slot") ? this.ejs.getSettingValue("save-state-slot") : "1";
-            this.ejs.gameManager.quickLoad(slot);
-            this.displayMessage("LOADED STATE FROM SLOT", undefined, " " + slot, "success");
             hideMenu();
+            this.ejs.loadStateFromSlot();
         });
         this.elements.contextMenu = {
             screenshot: screenshot,
@@ -1004,9 +1002,8 @@ class EJS_Frontend {
             });
             if (called > 0) return;
             if (stateUrl) URL.revokeObjectURL(stateUrl);
-            if (this.ejs.getSettingValue("save-state-location") === "browser" && this.ejs.saveInBrowserSupported()) {
-                this.ejs.storage.states.put(this.ejs.stateStorageKey(), state);
-                this.displayMessage("SAVED STATE TO BROWSER", undefined, undefined, "success");
+            if (this.stateLocation() === "browser") {
+                this.ejs.saveStateToSlot();
             } else {
                 const blob = new Blob([state]);
                 stateUrl = URL.createObjectURL(blob);
@@ -1019,24 +1016,8 @@ class EJS_Frontend {
         const loadState = addButton(this.ejs.config.buttonOpts.loadState, async () => {
             const called = this.ejs.callEvent("loadState");
             if (called > 0) return;
-            if (this.ejs.getSettingValue("save-state-location") === "browser" && this.ejs.saveInBrowserSupported()) {
-                const key = this.ejs.stateStorageKey();
-                const flatKey = this.ejs.getBaseFileName() + ".state";
-                let e = await this.ejs.storage.states.get(key);
-                // A state stored under the shared name-only key moves to this game's key on first load
-                if (!e && flatKey !== key) {
-                    e = await this.ejs.storage.states.get(flatKey);
-                    if (e) {
-                        await this.ejs.storage.states.put(key, e);
-                        await this.ejs.storage.states.remove(flatKey);
-                    }
-                }
-                if (!e) {
-                    this.displayMessage("NO STATE SAVED IN BROWSER", undefined, undefined, "error");
-                    return;
-                }
-                this.ejs.gameManager.loadState(e);
-                this.displayMessage("LOADED STATE FROM BROWSER", undefined, undefined, "success");
+            if (this.stateLocation() === "browser") {
+                this.ejs.loadStateFromSlot();
             } else {
                 const file = await this.selectFile();
                 const state = new Uint8Array(await file.arrayBuffer());
@@ -3768,13 +3749,17 @@ class EJS_Frontend {
             }
         }
 
-        if (this.ejs.saveInBrowserSupported()) {
+        {
             const saveStateOpts = createSettingParent(true, "Save States", home);
             addToMenu(this.localization("Save State Slot"), "save-state-slot", ["1", "2", "3", "4", "5", "6", "7", "8", "9"], "1", saveStateOpts, true);
             addToMenu(this.localization("Save State Location"), "save-state-location", {
                 "download": this.localization("Download"),
-                "browser": this.localization("Keep in Browser")
-            }, "download", saveStateOpts, true);
+                "browser": this.localization("Keep in save storage")
+            }, "browser", saveStateOpts, true);
+            addToMenu(this.localization("Auto Save State on Exit"), "save-state-auto", {
+                "enabled": this.localization("Enabled"),
+                "disabled": this.localization("Disabled")
+            }, this.ejs.config.autoSaveState === true ? "enabled" : "disabled", saveStateOpts, true);
             if (!this.ejs.config.fixedSaveInterval) {
                 addToMenu(this.localization("System Save interval"), "save-save-interval", {
                     "0": "Disabled",

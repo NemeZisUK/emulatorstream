@@ -13,7 +13,7 @@ Every call names a scope:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `save` (in-game saves: SRAM, memory cards, NVRAM, drive changes). `state` and `disk` are reserved for save states and floppy write overlays. |
+| `kind` | `save` (in-game saves: SRAM, memory cards, NVRAM, drive changes), `state` (save state slots: `slot-<n>.state` + `.webp`/`.jpg` picture + `.json` meta, n = 1-9 or `auto`, see [saves.md](saves.md#save-states)). `disk` is reserved for floppy write overlays. |
 | `game` | the game's save key (`EJS_emulator.saveIdentity().key`) |
 | `account` | account folder from `EJS_saveAccount`, or `null` |
 

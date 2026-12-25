@@ -13,6 +13,7 @@ import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discsw
 import * as POLICY from "./streampolicy.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
+import { EJS_StateSlots, slotId } from "./statestore.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -21,6 +22,11 @@ import "./vendor/socket.io.min.js";
 const LINK_SAMPLE_BYTES = 2 * 1024 * 1024;
 const LINK_CHECK_MS = 2000;
 const LINK_TRIES = 60;
+// Save state thumbnails: max size, auto state: min gap between tab-hidden saves, thumbnail refresh while playing
+const STATE_THUMB_W = 320;
+const STATE_THUMB_H = 240;
+const AUTO_STATE_MIN_MS = 20000;
+const AUTO_THUMB_MS = 30000;
 
 class EmulatorJS {
     getCores() {
@@ -1788,6 +1794,10 @@ class EmulatorJS {
             id.moved = [];
         }
         this.saveIdentityInfo = id;
+        this.stateSlots = new EJS_StateSlots(picked.store, { game: id.key, account: id.account }, {
+            core: this.getCore(),
+            game: (typeof this.config.gameName === "string" && this.config.gameName) || this.fileName
+        });
         // A failed load must not overwrite the stored saves with this session's new ones
         if (ok) {
             this.saveSync = sync;
@@ -1868,6 +1878,205 @@ class EmulatorJS {
     stateStorageKey() {
         return this.saveIdentityInfo ? stateKey(this.saveIdentityInfo) : this.getBaseFileName() + ".state";
     }
+    // Save state slots (statestore.js), kept in the same store as the saves
+    currentStateSlot() {
+        return slotId(this.getSettingValue("save-state-slot")) || "1";
+    }
+    // Small picture of the game screen for a state: { data, type, width, height } or null
+    async captureStateThumbnail(timeoutMs = 1000) {
+        if (typeof document === "undefined" || document.visibilityState === "hidden") return null;
+        // The core's own frame (needs the main loop running); the WebGL canvas can read back blank
+        const grab = (source) => Promise.race([
+            new Promise((resolve) => this.screenshot((b) => resolve(b), source, "png", 1)),
+            new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs))
+        ]);
+        try {
+            let blob = this.paused ? null : await grab("retroarch");
+            if (!blob || !blob.size) blob = await grab("canvas");
+            if (!blob || !blob.size) return null;
+            const bmp = await createImageBitmap(blob);
+            const scale = Math.min(1, STATE_THUMB_W / bmp.width, STATE_THUMB_H / bmp.height);
+            const w = Math.max(1, Math.round(bmp.width * scale));
+            const h = Math.max(1, Math.round(bmp.height * scale));
+            const c = document.createElement("canvas");
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext("2d", { alpha: false });
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(bmp, 0, 0, w, h);
+            bmp.close();
+            let out = await new Promise((resolve) => c.toBlob(resolve, "image/webp", 0.8));
+            if (!out || out.type !== "image/webp") out = await new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.8));
+            if (!out) return null;
+            return { data: new Uint8Array(await out.arrayBuffer()), type: out.type, width: w, height: h };
+        } catch (e) {
+            if (this.debug) console.warn("[EJS STATES] No thumbnail", e);
+            return null;
+        }
+    }
+    // The single browser state upstream kept per game becomes slot 1 (once, when slot 1 is empty)
+    adoptBrowserState() {
+        if (this.browserStateAdopted) return this.browserStateAdopted;
+        this.browserStateAdopted = (async () => {
+            if (!this.stateSlots || !this.storage || !this.storage.states || !this.saveInBrowserSupported()) return false;
+            const keys = [this.stateStorageKey(), this.getBaseFileName() + ".state"];
+            for (const key of keys) {
+                let old;
+                try {
+                    old = await this.storage.states.get(key);
+                } catch (e) {
+                    old = null;
+                }
+                if (!old || !old.length) continue;
+                if (!(await this.stateSlots.load("1"))) {
+                    await this.stateSlots.save("1", old instanceof Uint8Array ? old : new Uint8Array(old), null);
+                    if (this.debug) console.log("[EJS STATES] Browser state " + key + " moved to slot 1");
+                }
+                await this.storage.states.remove(key);
+                return true;
+            }
+            return false;
+        })().catch((e) => {
+            console.warn("[EJS STATES] Could not move the old browser state", e);
+            return false;
+        });
+        return this.browserStateAdopted;
+    }
+    /**
+     * Saves the running game into a slot ("1"-"9", "auto"; default = the current slot).
+     * → the slot's meta, or false. opts: { quiet, thumbnail: false }
+     */
+    async saveStateToSlot(slot, opts = {}) {
+        const id = slotId(slot == null ? this.currentStateSlot() : slot);
+        const loc = (t) => this.frontend.localization(t);
+        if (!id || !this.stateSlots || !this.started) return false;
+        let state;
+        try {
+            state = this.gameManager.getState();
+        } catch (e) {
+            if (!opts.quiet) this.frontend.displayMessage("FAILED TO SAVE STATE", undefined, undefined, "error");
+            return false;
+        }
+        if (!state || !state.length) {
+            if (!opts.quiet) this.frontend.displayMessage("FAILED TO SAVE STATE", undefined, undefined, "error");
+            return false;
+        }
+        state = state.slice();
+        const thumb = opts.thumbnail === false ? null : await this.captureStateThumbnail(opts.thumbnailTimeout);
+        let meta;
+        try {
+            meta = await this.stateSlots.save(id, state, thumb);
+        } catch (e) {
+            console.warn("[EJS STATES] Could not store the state", e);
+            if (!opts.quiet) this.frontend.displayMessage(loc("FAILED TO SAVE STATE") + ": " + e.message, 5000, undefined, "error");
+            return false;
+        }
+        if (!opts.quiet) {
+            if (id === "auto") this.frontend.displayMessage("SAVED AUTO STATE", undefined, undefined, "success");
+            else this.frontend.displayMessage("SAVED STATE TO SLOT", undefined, " " + id, "success");
+        }
+        this.callEvent("stateSaved", Object.assign({}, meta));
+        return meta;
+    }
+    // Loads a slot into the running game → true / false. opts: { quiet }
+    async loadStateFromSlot(slot, opts = {}) {
+        const id = slotId(slot == null ? this.currentStateSlot() : slot);
+        const loc = (t) => this.frontend.localization(t);
+        if (!id || !this.stateSlots || !this.started) return false;
+        if (id === "1") await this.adoptBrowserState();
+        let data;
+        try {
+            data = await this.stateSlots.load(id);
+        } catch (e) {
+            console.warn("[EJS STATES] Could not load the state", e);
+            if (!opts.quiet) this.frontend.displayMessage(loc("FAILED TO LOAD STATE") + ": " + e.message, 5000, undefined, "error");
+            return false;
+        }
+        if (!data || !data.length) {
+            if (!opts.quiet) this.frontend.displayMessage(id === "auto" ? "NO AUTO STATE SAVED" : "NO STATE IN SLOT", undefined, id === "auto" ? undefined : " " + id, "error");
+            return false;
+        }
+        this.gameManager.loadState(data);
+        if (!opts.quiet) {
+            if (id === "auto") this.frontend.displayMessage("LOADED AUTO STATE", undefined, undefined, "success");
+            else this.frontend.displayMessage("LOADED STATE FROM SLOT", undefined, " " + id, "success");
+        }
+        this.callEvent("stateLoaded", { slot: id });
+        return true;
+    }
+    // [{ slot, time, size, core, game, thumb, thumbType, width, height }], newest first
+    async listStates() {
+        if (!this.stateSlots) return [];
+        await this.adoptBrowserState();
+        return this.stateSlots.list();
+    }
+    // Thumbnail of a slot as a Blob, or null
+    async stateThumbnail(slot) {
+        if (!this.stateSlots || !slotId(slot)) return null;
+        const t = await this.stateSlots.thumbnail(slot);
+        return t ? new Blob([t.data], { type: t.type }) : null;
+    }
+    async deleteState(slot) {
+        if (!this.stateSlots || !slotId(slot)) return false;
+        return this.stateSlots.remove(slot);
+    }
+    autoStateEnabled() {
+        const v = this.getSettingValue("save-state-auto");
+        if (v === "enabled" || v === "disabled") return v === "enabled";
+        return this.config.autoSaveState === true;
+    }
+    // Keeps the "auto" slot on exit / tab hidden (opt-in). The state is read now; storing finishes in the background.
+    saveAutoState(reason) {
+        if (!this.autoStateEnabled() || !this.started || this.failedToStart || this.isNetplay || !this.stateSlots) return null;
+        const now = Date.now();
+        if (reason !== "exit" && this.lastAutoState && now - this.lastAutoState < AUTO_STATE_MIN_MS) return null;
+        this.lastAutoState = now;
+        let state;
+        try {
+            state = this.gameManager.getState();
+        } catch (e) {
+            return null;
+        }
+        if (!state || !state.length) return null;
+        state = state.slice();
+        const thumb = this.lastAutoThumb || null;
+        const p = this.stateSlots.save("auto", state, thumb).then((meta) => {
+            if (this.debug) console.log("[EJS STATES] Auto state stored (" + reason + ", " + meta.size + " bytes)");
+            return meta;
+        }).catch((e) => {
+            console.warn("[EJS STATES] Could not store the auto state", e);
+            return null;
+        });
+        this.pendingAutoState = p;
+        return p;
+    }
+    // A thumbnail for the auto state is taken every so often while playing, because none can be taken on exit
+    startAutoStateThumbnails() {
+        if (this.autoThumbTimer) return;
+        const grab = async () => {
+            if (!this.autoStateEnabled() || !this.started || this.paused) return;
+            const t = await this.captureStateThumbnail(500);
+            if (t) this.lastAutoThumb = t;
+        };
+        this.autoThumbTimer = setInterval(grab, AUTO_THUMB_MS);
+        setTimeout(grab, 3000);
+    }
+    // On start: load the auto state when auto-save is on and the host didn't give a start state
+    async resumeAutoState() {
+        if (!this.autoStateEnabled() || this.config.loadState || this.isNetplay || !this.stateSlots) return false;
+        let data;
+        try {
+            data = await this.stateSlots.load("auto");
+        } catch (e) {
+            return false;
+        }
+        if (!data || !data.length) return false;
+        await new Promise((r) => setTimeout(r, 10));
+        this.gameManager.loadState(data);
+        this.frontend.displayMessage("RESUMED FROM AUTO STATE", 3000, undefined, "success");
+        this.callEvent("stateLoaded", { slot: "auto", resumed: true });
+        return true;
+    }
     startGame() {
         this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e)).then(() => this.runGame());
     }
@@ -1928,10 +2137,15 @@ class EmulatorJS {
             return;
         }
         this.showSaveNotice();
+        this.resumeAutoState().catch((e) => console.warn("[EJS STATES] Could not resume", e));
+        this.startAutoStateThumbnails();
         if (!this.savePageHideHooked) {
             this.savePageHideHooked = true;
             const store = () => {
-                if (this.started && !this.failedToStart) this.gameManager.saveSaveFiles();
+                if (this.started && !this.failedToStart) {
+                    this.gameManager.saveSaveFiles();
+                    this.saveAutoState("hidden");
+                }
             };
             window.addEventListener("pagehide", store);
             document.addEventListener("visibilitychange", () => {
