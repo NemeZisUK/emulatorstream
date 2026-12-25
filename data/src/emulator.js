@@ -11,6 +11,7 @@ import { EJS_Stream, EJS_StreamError } from "./stream.js";
 import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
 import * as POLICY from "./streampolicy.js";
+import { saveIdentity, stateKey } from "./savekey.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1741,8 +1742,50 @@ class EmulatorJS {
             this.startGameError("Failed to start game");
         });
     }
+    // Save folder for this game (see savekey.js); RetroArch reads the folder from its config at callMain
+    setupSaveIdentity() {
+        const s = this.stream;
+        let bootSha1 = null, url = this.config.gameUrl;
+        if (s) {
+            const boot = s.files.find((f) => f.path === s.boot);
+            const firstRom = s.files.find((f) => f.role === "rom" && f.sha1);
+            bootSha1 = (boot && boot.sha1) || (!boot && firstRom ? firstRom.sha1 : null);
+            url = boot ? boot.url : (typeof this.config.gameManifest === "string" ? this.config.gameManifest + "#" + s.boot : null);
+        }
+        const id = saveIdentity({
+            hostKey: this.config.saveKey,
+            manifestId: s ? s.id : null,
+            gameId: this.config.gameId,
+            bootSha1,
+            url,
+            base: document.baseURI,
+            name: (typeof this.config.gameName === "string" && this.config.gameName) || this.fileName,
+            account: this.config.saveAccount
+        });
+        try {
+            id.moved = this.gameManager.prepareSaveDir(id, this.fileName);
+        } catch (e) {
+            console.warn("[EJS SAVES] Could not set up the save folder", e);
+            id.moved = [];
+        }
+        this.saveIdentityInfo = id;
+        if (this.debug) console.log("[EJS SAVES] " + id.dir + " (" + id.source + ")" + (id.moved.length ? ", moved " + id.moved.join(", ") : ""));
+    }
+    // { key, source, kind, account, dir, moved } once the game has started
+    saveIdentity() {
+        return this.saveIdentityInfo ? Object.assign({}, this.saveIdentityInfo) : null;
+    }
+    // Every file the game has saved: [{ path, size, mtime, data? }]
+    saveFiles(withData) {
+        if (!this.gameManager || !this.saveIdentityInfo) return [];
+        return this.gameManager.listSaveFiles(withData);
+    }
+    stateStorageKey() {
+        return this.saveIdentityInfo ? stateKey(this.saveIdentityInfo) : this.getBaseFileName() + ".state";
+    }
     startGame() {
         try {
+            this.setupSaveIdentity();
             const args = [];
             if (this.debug) args.push("-v");
             args.push("/" + this.fileName);

@@ -1,3 +1,5 @@
+import { SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
+
 class EJS_GameManager {
     constructor(Module, EJS) {
         this.EJS = EJS;
@@ -51,7 +53,7 @@ class EJS_GameManager {
                 this.saveSaveFiles();
             }
             this.toggleMainLoop(0);
-            this.FS.syncfs(false, () => this.FS.unmount("/data/saves"));
+            this.FS.syncfs(false, () => this.FS.unmount(SAVE_ROOT));
             setTimeout(() => {
                 try {
                     this.Module.abort();
@@ -70,10 +72,83 @@ class EJS_GameManager {
     mountFileSystems() {
         return new Promise(async resolve => {
             this.mkdir("/data");
-            this.mkdir("/data/saves");
-            this.FS.mount(this.FS.filesystems.IDBFS, { autoPersist: true }, "/data/saves");
+            this.mkdir(SAVE_ROOT);
+            this.FS.mount(this.FS.filesystems.IDBFS, { autoPersist: true }, SAVE_ROOT);
             this.FS.syncfs(true, resolve);
         });
+    }
+    /**
+     * Points RetroArch's save folder at the game's own folder (identity.dir) and moves this game's files out of
+     * the flat save folder when the game folder doesn't have them yet. Returns the names moved.
+     */
+    prepareSaveDir(identity, bootPath) {
+        const moved = [];
+        this.writeFile(identity.dir + "/.keep", new Uint8Array(0));
+        this.FS.unlink(identity.dir + "/.keep");
+        const entries = (dir) => {
+            const files = [], dirs = [];
+            let names = [];
+            try {
+                names = this.FS.readdir(dir);
+            } catch (e) {}
+            for (const n of names) {
+                if (n === "." || n === "..") continue;
+                try {
+                    const mode = this.FS.stat(dir + "/" + n).mode;
+                    if (this.FS.isFile(mode)) files.push(n);
+                    else if (this.FS.isDir(mode)) dirs.push(n);
+                } catch (e) {}
+            }
+            return { files, dirs };
+        };
+        const move = (rel) => {
+            const to = identity.dir + "/" + rel;
+            if (this.FS.analyzePath(to).exists) return;
+            try {
+                if (rel.includes("/")) this.mkdir(identity.dir + "/" + rel.split("/")[0]);
+                this.FS.rename(SAVE_ROOT + "/" + rel, to);
+                moved.push(rel);
+            } catch (e) {
+                console.warn("[EJS SAVES] Could not move " + rel, e);
+            }
+        };
+        // Shared layout: SAVE_ROOT/<file> and SAVE_ROOT/<core folder>/<file>
+        const root = entries(SAVE_ROOT);
+        for (const name of legacySaveNames(root.files, bootPath)) move(name);
+        for (const sub of root.dirs.filter(isSharedSaveFolder)) {
+            for (const name of legacySaveNames(entries(SAVE_ROOT + "/" + sub).files, bootPath)) move(sub + "/" + name);
+        }
+        this.saveDir = identity.dir;
+        this.writeFile("/home/web_user/.config/retroarch/retroarch.cfg", this.getRetroArchCfg());
+        return moved;
+    }
+    // Every file under the game's save folder: [{ path (relative), size, mtime, data? }]
+    listSaveFiles(withData) {
+        const root = this.saveDir || SAVE_ROOT;
+        const out = [];
+        const walk = (dir, rel) => {
+            let names;
+            try {
+                names = this.FS.readdir(dir);
+            } catch (e) {
+                return;
+            }
+            for (const n of names) {
+                if (n === "." || n === "..") continue;
+                const full = dir + "/" + n;
+                const st = this.FS.stat(full);
+                if (this.FS.isDir(st.mode)) {
+                    if (dir === SAVE_ROOT && root === SAVE_ROOT) continue;
+                    walk(full, rel + n + "/");
+                } else if (this.FS.isFile(st.mode)) {
+                    const f = { path: rel + n, size: st.size, mtime: new Date(st.mtime).getTime() };
+                    if (withData) f.data = this.FS.readFile(full);
+                    out.push(f);
+                }
+            }
+        };
+        walk(root, "");
+        return out;
     }
     writeConfigFile() {
         if (!this.EJS.defaultCoreOpts.file || !this.EJS.defaultCoreOpts.settings) {
@@ -172,7 +247,7 @@ class EJS_GameManager {
             "slowmotion_ratio = 3.0\n" +
             (this.EJS.rewindEnabled ? "rewind_enable = true\n" : "") +
             (this.EJS.rewindEnabled ? "rewind_granularity = 6\n" : "") +
-            "savefile_directory = \"/data/saves\"\n";
+            "savefile_directory = \"" + (this.saveDir || SAVE_ROOT) + "\"\n";
 
         if (this.EJS.retroarchOpts && Array.isArray(this.EJS.retroarchOpts)) {
             this.EJS.retroarchOpts.forEach((option) => {

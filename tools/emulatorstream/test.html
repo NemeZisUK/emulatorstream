@@ -32,6 +32,11 @@
   if (q.get("threads") === "1") window.EJS_threads = true;
   if (q.get("threads") === "0") window.EJS_threads = false;
   if (q.get("bios")) window.EJS_biosUrl = q.get("bios");
+  // Save identity: &gameid=12 &name=Title &savekey=abc &account=simon
+  if (q.get("gameid")) window.EJS_gameID = Number(q.get("gameid"));
+  if (q.get("name")) window.EJS_gameName = q.get("name");
+  if (q.get("savekey")) window.EJS_saveKey = q.get("savekey");
+  if (q.get("account")) window.EJS_saveAccount = q.get("account");
   // COI service worker: &coi=/data/coi-sw.js (needs dev server --sw-allowed for this page's scope), &coi=off removes it
   if (q.get("coi")) window.EJS_coiServiceWorker = q.get("coi") === "off" ? false : q.get("coi");
   // Manifest mode: &manifest=/games/x/manifest.json (&core= optional, the manifest's system is used otherwise)

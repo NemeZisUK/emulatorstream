@@ -1005,7 +1005,7 @@ class EJS_Frontend {
             if (called > 0) return;
             if (stateUrl) URL.revokeObjectURL(stateUrl);
             if (this.ejs.getSettingValue("save-state-location") === "browser" && this.ejs.saveInBrowserSupported()) {
-                this.ejs.storage.states.put(this.ejs.getBaseFileName() + ".state", state);
+                this.ejs.storage.states.put(this.ejs.stateStorageKey(), state);
                 this.displayMessage("SAVED STATE TO BROWSER", undefined, undefined, "success");
             } else {
                 const blob = new Blob([state]);
@@ -1020,10 +1020,23 @@ class EJS_Frontend {
             const called = this.ejs.callEvent("loadState");
             if (called > 0) return;
             if (this.ejs.getSettingValue("save-state-location") === "browser" && this.ejs.saveInBrowserSupported()) {
-                this.ejs.storage.states.get(this.ejs.getBaseFileName() + ".state").then(e => {
-                    this.ejs.gameManager.loadState(e);
-                    this.displayMessage("LOADED STATE FROM BROWSER", undefined, undefined, "success");
-                })
+                const key = this.ejs.stateStorageKey();
+                const flatKey = this.ejs.getBaseFileName() + ".state";
+                let e = await this.ejs.storage.states.get(key);
+                // A state stored under the shared name-only key moves to this game's key on first load
+                if (!e && flatKey !== key) {
+                    e = await this.ejs.storage.states.get(flatKey);
+                    if (e) {
+                        await this.ejs.storage.states.put(key, e);
+                        await this.ejs.storage.states.remove(flatKey);
+                    }
+                }
+                if (!e) {
+                    this.displayMessage("NO STATE SAVED IN BROWSER", undefined, undefined, "error");
+                    return;
+                }
+                this.ejs.gameManager.loadState(e);
+                this.displayMessage("LOADED STATE FROM BROWSER", undefined, undefined, "success");
             } else {
                 const file = await this.selectFile();
                 const state = new Uint8Array(await file.arrayBuffer());

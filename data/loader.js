@@ -187,6 +187,8 @@ const config = {
     netplayUrl: window.EJS_netplayServer,
     netplayICEServers: window.EJS_netplayICEServers,
     gameId: window.EJS_gameID,
+    saveKey: window.EJS_saveKey,
+    saveAccount: window.EJS_saveAccount,
     backgroundImg: window.EJS_backgroundImage,
     backgroundBlur: window.EJS_backgroundBlur,
     backgroundColor: window.EJS_backgroundColor,
