@@ -1835,7 +1835,7 @@ class EmulatorJS {
      * Identify the BIOS files written to "/" (md5), give them the names the core reads and stop with a
      * "BIOS missing" message when the game can't run without one. Returns false when the game must not start.
      */
-    checkBios() {
+    async checkBios() {
         const core = this.getCore();
         if (this.config.biosCheck === false || !BIOS.CORES[core]) return true;
         const FS = this.gameManager.FS;
@@ -1848,7 +1848,23 @@ class EmulatorJS {
                 if (this.debug) console.warn("[EJS BIOS] Can't read " + p, e);
             }
         }
-        const plan = BIOS.planBios(core, files, this.biosContext());
+        let plan = BIOS.planBios(core, files, this.biosContext());
+        const free = BIOS.FREE[core];
+        let freeError = null;
+        if (plan.status === "missing" && free && this.config.freeBios !== false && plan.missing.includes(free.as)) {
+            try {
+                const bytes = await this.loadFreeBios(free);
+                const p = "/" + free.as;
+                this.makeStreamDirs(free.as);
+                FS.writeFile(p, bytes);
+                this.noteBiosPath(p);
+                files.push({ path: free.as, ...BIOS.identify(bytes) });
+                plan = BIOS.planBios(core, files, this.biosContext());
+            } catch (e) {
+                freeError = e.message;
+                console.warn("[EJS BIOS] Free BIOS " + free.name + " not loaded: " + e.message);
+            }
+        }
         try {
             this.applyBiosPlan(plan);
         } catch (e) {
@@ -1860,7 +1876,7 @@ class EmulatorJS {
         if (plan.status === "missing") {
             console.warn("[EmulatorStream] BIOS missing for " + core + ". " + BIOS.missingText(core, plan) + ". Expected: " +
                 plan.missing.map((n) => BIOS.describeSlot(core, n)).join(", ") + ". Give them through EJS_biosUrl (a file, zip or list) " +
-                "or a manifest file with role \"bios\". See docs/bios.md.");
+                "or a manifest file with role \"bios\". See docs/bios.md." + (freeError ? " The free " + free.name + " could not be used: " + freeError + "." : ""));
             this.callEvent("bios", this.biosStatus);
             this.startGameError(["BIOS missing", BIOS.missingText(core, plan)]);
             return false;
@@ -1869,9 +1885,23 @@ class EmulatorJS {
             const u = plan.used.find((x) => x.how === "unverified");
             this.frontend.displayMessage(this.frontend.localization("BIOS not recognised, trying it anyway") + ": " + u.from + " (md5 " + u.md5.slice(0, 8) + "…)", 6000);
         }
-        if (this.debug) console.log("[EJS BIOS] " + core + ": " + plan.status + (plan.status === "builtin" ? " (" + plan.builtin + ")" : ""));
+        if (plan.status === "free" && free && plan.used.some((u) => u.from === free.as)) {
+            this.frontend.displayMessage(this.frontend.localization("No BIOS given, using the free") + " " + plan.freeBios, 4000);
+        }
+        if (this.debug) console.log("[EJS BIOS] " + core + ": " + plan.status + (plan.status === "builtin" ? " (" + plan.builtin + ")" : "") + (plan.status === "free" ? " (" + plan.freeBios + ")" : ""));
         this.callEvent("bios", this.biosStatus);
         return true;
+    }
+    // A free BIOS from data/bios/ (or EJS_filePaths), checked against its pinned md5
+    async loadFreeBios(free) {
+        const name = free.file.split("/").pop();
+        const url = (this.config.filePaths && typeof this.config.filePaths[name] === "string") ? this.config.filePaths[name] : this.config.dataPath + free.file;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const hash = BIOS.md5(bytes);
+        if (hash !== free.md5) throw new Error(name + " has md5 " + hash + ", expected " + free.md5);
+        return bytes;
     }
     applyBiosPlan(plan) {
         const FS = this.gameManager.FS;
@@ -2314,8 +2344,8 @@ class EmulatorJS {
         this.callEvent("stateLoaded", { slot: "auto", resumed: true });
         return true;
     }
-    startGame() {
-        if (!this.checkBios()) return;
+    async startGame() {
+        if (!(await this.checkBios())) return;
         this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e)).then(() => this.runGame());
     }
     runGame() {

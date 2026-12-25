@@ -1,7 +1,9 @@
 # BIOS files
 
-EmulatorStream.js ships **no BIOS files**. Some systems need one (PlayStation with Beetle, Mega CD, PC Engine CD, PC-FX,
-3DO, Neo Geo CD, CD-i, Amiga CD32/CDTV, X68000, Atari ST, Intellivision, ColecoVision); the player or the site supplies it.
+EmulatorStream.js ships **no commercial BIOS files**. Some systems need one (PlayStation with Beetle, Mega CD, PC Engine
+CD, PC-FX, 3DO, Neo Geo CD, CD-i, Amiga CD32/CDTV, X68000, Intellivision, ColecoVision); the player or the site supplies
+it. Where a free, open-source replacement exists it is shipped and used when no real BIOS is given (see
+[Free BIOS files](#free-bios-files)).
 
 ## Giving the BIOS
 
@@ -27,15 +29,36 @@ information files and libretro-database `System.dat`):
 4. **Unknown file**: on cores with one main BIOS (PS1, PC-FX, Saturn, 3DO, Neo Geo CD, CD-i, Atari ST,
    ColecoVision) it is tried under that name, with the notice *"BIOS not recognised, trying it anyway"*. Anywhere else
    it keeps its own name.
-5. **Missing**: if the game can't run without a BIOS that isn't there, it stops before starting with
+5. **Free BIOS**: if a needed BIOS is still missing and a free one is shipped for the core, it is fetched from
+   `data/bios/`, checked against its pinned md5 and used, with the notice *"No BIOS given, using the free …"*.
+6. **Missing**: if the game can't run without a BIOS that isn't there, it stops before starting with
    **"BIOS missing"** and the file names it needs; the console lists the md5s. Cores that can run without one
    (HLE/built-in) start with that instead.
 
-The result is available as `EJS_emulator.biosInfo()` (status `real` / `unverified` / `builtin` / `none` / `missing`,
+The result is available as `EJS_emulator.biosInfo()` (status `real` / `unverified` / `free` / `builtin` / `none` / `missing`,
 plus each file, where it went and why) and as the `bios` event. `EJS_biosCheck = false` turns all of this off
 (files are written exactly as named, like upstream EmulatorJS).
 
 Region note: Mega CD BIOS files are region-locked, so no stand-ins there: a US disc needs `bios_CD_U.bin`.
+
+## Free BIOS files
+
+A real BIOS always wins; the free one is only the fallback. Files, licences and hashes: `data/bios/README.md`.
+
+| System | Without a real BIOS |
+|---|---|
+| Atari ST/STE/TT/Falcon (`hatari`) | **EmuTOS 1.4** (GPL-2.0-or-later), shipped as `data/bios/emutos/etos1024k.img` |
+| Amiga (`puae`) | AROS Kickstart replacement built into the core (not for CD32/CDTV) |
+| PlayStation (`pcsx_rearmed`) | HLE BIOS built into the core |
+| Saturn (`yabause`, `yabasanshiro`) | HLE BIOS built into the core |
+| GBA (`mgba`), Nintendo DS (`melonds`, `desmume`) | free BIOS/HLE built into the core |
+
+No free replacement exists for Mega CD, PC Engine CD, PC-FX, 3DO, Neo Geo CD, CD-i, X68000, Intellivision or
+ColecoVision, or for PlayStation with Beetle (`mednafen_psx_hw`) yet.
+
+- `EJS_freeBios = false`: never use the shipped free BIOS files ("BIOS missing" instead).
+- `EJS_paths = { "etos1024k.img": "https://…" }`: serve a free BIOS file from somewhere else (still md5-checked).
+- The free files are part of the player (like the cores), so normal HTTP caching applies to them.
 
 ## Per core
 
@@ -211,11 +234,11 @@ Needed: iplrom.dat + cgrom.dat.
 
 ### Atari ST (`hatari`)
 
-Needed: tos.img.
+Needed: tos.img. Without a BIOS: the free EmuTOS 1.4 shipped in `data/bios/emutos/etos1024k.img`.
 
 | File name the core reads | Accepted dumps (md5) |
 |---|---|
-| `tos.img` | TOS 1.02 (USA) `c1c57ce48e8ee4135885cee9e63a68a2` |
+| `tos.img` | TOS 1.02 (USA) `c1c57ce48e8ee4135885cee9e63a68a2`<br>EmuTOS 1.4 (free, 1024 KiB) `f187a26efd62d040b93e468a21b67b61` |
 
 A file that matches nothing above is tried as `tos.img`.
 

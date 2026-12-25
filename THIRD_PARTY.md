@@ -104,6 +104,10 @@ Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they pat
   (synchronous reads) and honours the CD Access Method option, so discs stream instead of being pre-cached whole.
 
 ## BIOS files
-None shipped yet. The plan is to bundle **only** free, open-source BIOS replacements (e.g. C-BIOS for MSX,
-PCSX-Redux OpenBIOS for PS1), each listed here with its licence and pinned hash. Commercial BIOS files are never
-shipped; users supply their own.
+Only free, open-source BIOS replacements are shipped (in `data/bios/`, details + hashes in `data/bios/README.md`).
+They are separate programs run inside the emulated machine, used only when no real BIOS is given. Commercial BIOS
+files are never shipped; users supply their own.
+
+| File | Component | Licence | Source | sha256 |
+|---|---|---|---|---|
+| `data/bios/emutos/etos1024k.img` | EmuTOS 1.4 (official release binary, unmodified) | GPL-2.0-or-later (`data/bios/emutos/COPYING`) | https://downloads.sourceforge.net/project/emutos/emutos/1.4/emutos-src-1.4.tar.gz (sha256 `98977ab2…49702`) | `154803e3…8939d5` |

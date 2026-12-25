@@ -2,6 +2,7 @@
 // Unit tests for the BIOS table + planner (data/src/bios.js, data/src/md5.js).
 // node tools/emulatorstream/test-bios.mjs
 import { createHash, randomBytes } from "node:crypto";
+import fs from "node:fs";
 import { md5 } from "../../data/src/md5.js";
 import * as B from "../../data/src/bios.js";
 
@@ -152,6 +153,25 @@ p = B.planBios("hatari", [{ path: "tos206.img", ...id }], {});
 check("hatari tos renamed", moved(p, "tos206.img", "tos.img") && p.status === "real", p);
 p = B.planBios("hatari", [], {});
 check("hatari no tos → missing", p.status === "missing");
+
+// Free BIOS set: shipped file matches its pin, is known as free, real BIOS wins
+for (const [core, f] of Object.entries(B.FREE)) {
+    check(core + " free in CORES", !!B.CORES[core]);
+    check(core + " free slot exists", B.CORES[core].slots.some((s) => s.as === f.as));
+    const bytes = fs.readFileSync(new URL("../../data/" + f.file, import.meta.url));
+    check(core + " free file size", bytes.length === f.size, bytes.length);
+    check(core + " free file md5", nodeMd5(bytes) === f.md5);
+    const fid = B.identify(new Uint8Array(bytes));
+    check(core + " free identified", fid.known && fid.free && B.isFreeBios(fid.md5), fid);
+    p = B.planBios(core, [{ path: f.as, ...fid }], {});
+    check(core + " free → status free", p.status === "free" && p.freeBios === f.name && slotOf(p, f.as).how === "free", p);
+    p = B.planBios(core, [{ path: "x/" + f.file.split("/").pop(), ...fid }], {});
+    check(core + " free renamed", p.status === "free" && moved(p, "x/" + f.file.split("/").pop(), f.as), p.moves);
+}
+p = B.planBios("hatari", [{ path: "tos206.img", ...id }], {});
+check("hatari real tos → not free", p.status === "real" && p.freeBios === "EmuTOS 1.4");
+check("free md5 not real", !B.isFreeBios(dump("tos.img").md5));
+check("no free for mednafen_pcfx", !B.FREE.mednafen_pcfx && B.planBios("mednafen_pcfx", [], {}).freeBios === null);
 
 // FDS + 64DD by extension
 check("fds needs disksys", B.planBios("fceumm", [], { ext: "fds" }).status === "missing");

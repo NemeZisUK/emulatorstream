@@ -1,6 +1,7 @@
 // BIOS table: known dumps (md5), the file names each core looks for, and which ones a game needs.
 // Sources: libretro-core-info firmware lists + libretro-database System.dat. No BIOS data is shipped.
 import { md5 } from "./md5.js";
+export { md5 };
 
 // [md5, canonical name, description, kind (default = name), region]
 const DUMPS = [
@@ -96,6 +97,7 @@ const DUMPS = [
     ["cc78d4f4900f622bd6de1aed7f52592f", "iplromco.dat", "X68000 Compact IPL ROM", "x68k-ipl-alt"],
     // Atari
     ["c1c57ce48e8ee4135885cee9e63a68a2", "tos.img", "TOS 1.02 (USA)", "tos"],
+    ["f187a26efd62d040b93e468a21b67b61", "etos1024k.img", "EmuTOS 1.4 (free, 1024 KiB)", "tos"],
     ["281f20ea4320404ec820fb7ec0693b38", "5200.rom", "Atari 5200 BIOS"],
     ["0763f1ffb006ddbe32e52d497ee848ae", "7800 BIOS (U).rom", "Atari 7800 BIOS (USA)"],
     ["fcd403db69f54290b51035d82f835e7b", "lynxboot.img", "Atari Lynx boot ROM"],
@@ -116,7 +118,14 @@ const DUMPS = [
     ["d3a44ba7d42a74d3ac58cb9c14c6a5ca", "STBIOS.bin", "Sufami Turbo BIOS"]
 ];
 
-export const KNOWN = new Map(DUMPS.map(([hash, name, desc, kind, region]) => [hash, { name, desc, kind: kind || name, region: region || "" }]));
+// Free BIOS replacements shipped in data/bios/ (see data/bios/README.md), used when no real BIOS is given
+export const FREE = {
+    hatari: { file: "bios/emutos/etos1024k.img", as: "tos.img", name: "EmuTOS 1.4", md5: "f187a26efd62d040b93e468a21b67b61", size: 1048576, licence: "GPL-2.0-or-later" }
+};
+const FREE_MD5 = new Set(Object.values(FREE).map((f) => f.md5));
+export const isFreeBios = (hash) => FREE_MD5.has(hash);
+
+export const KNOWN = new Map(DUMPS.map(([hash, name, desc, kind, region]) => [hash, { name, desc, kind: kind || name, region: region || "", free: FREE_MD5.has(hash) }]));
 
 // Slot = a file name the core reads. kinds: dumps that belong there; region: needed region letter;
 // fallback: kinds copied in when the slot is still empty (a stand-in, e.g. another region's PS1 BIOS)
@@ -305,7 +314,7 @@ export function planBios(core, files, ctx) {
         } else {
             copies.push({ from: at, to: s.as });
         }
-        filled.set(s.as, { slot: s.as, from: f.path, md5: f.md5, desc: f.desc || "", how, known: !!f.known });
+        filled.set(s.as, { slot: s.as, from: f.path, md5: f.md5, desc: f.desc || "", how: f.free && how !== "stand-in" ? "free" : how, known: !!f.known, free: !!f.free });
     };
     // 1. File already has the slot's name (exact path, or same file name), and isn't known to be something else
     for (const s of table.slots) {
@@ -341,10 +350,11 @@ export function planBios(core, files, ctx) {
     let status;
     if (missing) status = "missing";
     else if (used.length === 0) status = table.builtin ? "builtin" : "none";
+    else if (used.every((u) => u.free)) status = "free";
     else if (used.every((u) => u.how !== "unverified")) status = "real";
     else status = "unverified";
     const unused = files.filter((f) => !taken.has(f)).map((f) => f.path);
-    return { system: table.system, builtin: table.builtin || null, moves, copies, used, unused, missing, rule, status };
+    return { system: table.system, builtin: table.builtin || null, freeBios: FREE[core] ? FREE[core].name : null, moves, copies, used, unused, missing, rule, status };
 }
 
 // What a missing slot needs, for messages: "scph5501.bin (md5 490f…)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prints the per-core BIOS table (Markdown) from data/src/bios.js, for docs/bios.md.
 // node tools/emulatorstream/bios-doc.mjs
-import { CORES, KNOWN } from "../../data/src/bios.js";
+import { CORES, KNOWN, FREE } from "../../data/src/bios.js";
 
 const byKind = new Map();
 for (const [hash, d] of KNOWN) {
@@ -29,7 +29,9 @@ const out = [];
 for (const { cores, t } of seen.values()) {
     out.push("### " + t.system + " (" + cores.map((c) => "`" + c + "`").join(", ") + ")");
     out.push("");
-    out.push("Needed: " + needText(t) + (t.builtin ? ". Without a BIOS: " + t.builtin : "") + ".");
+    const free = cores.map((c) => FREE[c]).find(Boolean);
+    out.push("Needed: " + needText(t) + (t.builtin ? ". Without a BIOS: " + t.builtin : "") +
+        (free ? ". Without a BIOS: the free " + free.name + " shipped in `data/" + free.file + "`" : "") + ".");
     out.push("");
     out.push("| File name the core reads | Accepted dumps (md5) |");
     out.push("|---|---|");

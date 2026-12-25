@@ -33,6 +33,9 @@
   if (q.get("threads") === "0") window.EJS_threads = false;
   if (q.get("bios")) window.EJS_biosUrl = q.getAll("bios").length > 1 ? q.getAll("bios") : q.get("bios");
   if (q.get("bioscheck") === "0") window.EJS_biosCheck = false;
+  if (q.get("freebios") === "0") window.EJS_freeBios = false;
+  // &filepath=name=url (repeatable) = EJS_paths
+  if (q.get("filepath")) window.EJS_paths = Object.fromEntries(q.getAll("filepath").map((s) => [s.slice(0, s.indexOf("=")), s.slice(s.indexOf("=") + 1)]));
   // Save identity: &gameid=12 &name=Title &savekey=abc &account=simon
   if (q.get("gameid")) window.EJS_gameID = Number(q.get("gameid"));
   if (q.get("name")) window.EJS_gameName = q.get("name");
