@@ -22,6 +22,9 @@ const RANDOM_TARGET_MS = 100;
 const RANDOM_MIN_MS = 20;
 const SYNC_TARGET_MS = 250;
 const TRACE_MAX = 100000;
+// Head reads of big Deflate members: output bytes served from a compressed prefix, for members at least this big
+const HEAD_OUT = 256 * 1024;
+const HEAD_MIN_SIZE = 8 * 1024 * 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 // Emscripten (WASI) errno values
@@ -170,7 +173,8 @@ class EJS_StreamFile {
         if (this.error) throw this.error;
         if (pos >= this.size || length <= 0) return 0;
         const n = Math.min(length, this.size - pos);
-        const sequential = pos === this.nextPos;
+        // A read starting a few bytes back still continues (Deflate restarts share a byte with the previous range)
+        const sequential = pos <= this.nextPos && this.nextPos - pos <= 16;
         this.stats.reads++;
         if (this.onRead) this.onRead(pos, n);
         if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
@@ -407,6 +411,8 @@ class EJS_LazyFile {
         this.stream = stream;
         this.file = file;
         this.member = opts.member || null;
+        // Name shown in stats (the member's path for a zip member)
+        this.path = opts.path || file.path;
         this.size = this.member ? this.member.size : file.size;
         // Byte range fetched from the server file
         this.start = this.member ? this.member.dataOffset : 0;
@@ -475,7 +481,8 @@ class EJS_LazyFile {
     }
 
     // Background fetch, e.g. when the disk goes into the drive, so the core's first read doesn't block
-    fetch() {
+    // onBytes(n) is called as the bytes arrive
+    fetch(onBytes = null) {
         if (this.bytes || this.pending || this.error || this.size === 0) return this.pending;
         const t0 = now();
         this.pending = (async () => {
@@ -484,7 +491,7 @@ class EJS_LazyFile {
                 if (res.status === 200 || res.status === 206) {
                     const n = res.status === 206 ? this.length : this.file.size;
                     const buf = new Uint8Array(n);
-                    await this.stream.readInto(res, buf, 0, n, null);
+                    await this.stream.readInto(res, buf, 0, n, onBytes);
                     this.stats.aheadRequests++;
                     this.stats.aheadBytes += n;
                     if (!this.bytes) this.accept(res.status, res.headers.get("Content-Range"), buf);
@@ -543,9 +550,65 @@ class EJS_LazyFile {
         this.stats.reads++;
         if (this.onRead) this.onRead(pos, n);
         if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
+        const head = !this.bytes && this.headBytes(pos + n);
+        if (head) {
+            out.set(head.subarray(pos, pos + n));
+            return n;
+        }
         this.load();
         out.set(this.bytes.subarray(pos, pos + n));
         return n;
+    }
+
+    // Start of a big Deflate member (e.g. a CD audio track's header) without fetching all of it: the first HEAD_OUT
+    // bytes, inflated from a compressed prefix. Returns null when `end` is past that or the prefix can't be used.
+    headBytes(end) {
+        const m = this.member;
+        if (!m || m.method !== 8 || this.size < HEAD_MIN_SIZE || end > HEAD_OUT) return null;
+        if (this.head) return this.head;
+        if (this.headFailed) return null;
+        const want = Math.min(this.size, HEAD_OUT);
+        for (let clen = Math.min(this.length, HEAD_OUT / 2); ; clen = Math.min(this.length, clen * 4)) {
+            const raw = this.fetchRange(this.start, clen);
+            try {
+                this.head = inflateRaw(raw, want, { partial: true });
+                return this.head;
+            } catch (e) {
+                if (clen >= this.length || clen >= HEAD_OUT * 4) break;
+            }
+        }
+        this.headFailed = true;
+        return null;
+    }
+
+    // Blocking Range request for `length` bytes at `start` of the server file (with retries)
+    fetchRange(start, length) {
+        const h = { Range: "bytes=" + start + "-" + (start + length - 1) };
+        const v = ifRangeValue(this.file.etag, null);
+        if (v) h["If-Range"] = v;
+        if (this.stream.authType === "bearer" && this.stream.token) h.Authorization = "Bearer " + this.stream.token;
+        const t0 = now();
+        let res = null;
+        for (let attempt = 0; attempt <= SYNC_RETRIES; attempt++) {
+            res = this.syncGet(this.url(), h, this.stream.authType === "cookie");
+            this.stats.syncRequests++;
+            if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) continue;
+            break;
+        }
+        const ms = now() - t0;
+        this.stats.syncMs += ms;
+        this.stats.syncMaxMs = Math.max(this.stats.syncMaxMs, ms);
+        if (ms >= SLOW_MS) this.stats.syncSlow++;
+        if (res.status === 401 || res.status === 403) {
+            this.stream.refreshAuth().catch(() => {});
+            this.fail(AUTH, "auth");
+        }
+        if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) this.fail(NETWORK, "network");
+        if (res.status !== 206) this.fail(CHANGED, "changed");
+        const cr = parseContentRange(res.header("Content-Range"));
+        if (!cr || cr.start !== start || res.bytes.length !== length) this.fail(CHANGED, "changed");
+        this.stats.syncBytes += length;
+        return res.bytes;
     }
 
     // Writes stay inside the file's size (a disk image never grows); returns the byte count written
@@ -558,6 +621,215 @@ class EJS_LazyFile {
         this.writtenBytes += n;
         this.dirty = true;
         return n;
+    }
+}
+
+// Exactly `len` bytes at `pos` of a stream file (sync)
+function readFully(sf, pos, len) {
+    const out = new Uint8Array(len);
+    let done = 0;
+    while (done < len) {
+        const n = sf.read(pos + done, out.subarray(done), len - done);
+        if (!n) throw new EJS_StreamError(CHANGED, "changed");
+        done += n;
+    }
+    return out;
+}
+
+const u64 = (v, o) => v.getUint32(o, true) + v.getUint32(o + 4, true) * 4294967296;
+const IDX_MAGIC = [0x45, 0x53, 0x49, 0x44, 0x58, 0, 1, 0];
+const IDX_HEADER = 24, IDX_MEMBER = 32, IDX_POINT = 32;
+const WINDOW_SIZE = 32768;
+
+/**
+ * Seek index (docs/seek-index.md) read through a random-access stream file: header, member table and restart
+ * points at load, window blobs when a restart point is used.
+ */
+class EJS_SeekIndex {
+    // Returns null when the file isn't a seek index or was built for a different zip
+    static load(sf, zipSize) {
+        if (sf.size < IDX_HEADER) return null;
+        const head = readFully(sf, 0, IDX_HEADER);
+        if (IDX_MAGIC.some((b, i) => head[i] !== b)) return null;
+        const hv = new DataView(head.buffer);
+        if (u64(hv, 8) !== zipSize) return null;
+        const count = hv.getUint32(16, true);
+        if (IDX_HEADER + count * IDX_MEMBER > sf.size) return null;
+        const table = new DataView(readFully(sf, IDX_HEADER, count * IDX_MEMBER).buffer);
+        const members = [];
+        for (let i = 0; i < count; i++) {
+            const o = i * IDX_MEMBER;
+            const m = {
+                dataOffset: u64(table, o), csize: table.getUint32(o + 8, true), size: table.getUint32(o + 12, true),
+                crc32: table.getUint32(o + 16, true), count: table.getUint32(o + 20, true), pointsAt: u64(table, o + 24), points: null
+            };
+            if (m.pointsAt + m.count * IDX_POINT > sf.size) return null;
+            members.push(m);
+        }
+        return new EJS_SeekIndex(sf, members);
+    }
+
+    constructor(sf, members) {
+        this.sf = sf;
+        this.members = members;
+        this.windowFetches = 0;
+    }
+
+    // Restart points of a zip entry, or null when the index has none for it (or they're for other data)
+    points(entry) {
+        const m = this.members.find((x) => x.dataOffset === entry.dataOffset);
+        if (!m || m.csize !== entry.csize || m.size !== entry.size || (entry.crc32 && m.crc32 !== parseInt(entry.crc32, 16) >>> 0)) return null;
+        if (!m.points) {
+            const v = new DataView(readFully(this.sf, m.pointsAt, m.count * IDX_POINT).buffer);
+            m.points = [];
+            for (let k = 0; k < m.count; k++) {
+                const o = k * IDX_POINT;
+                m.points.push({
+                    out: v.getUint32(o, true), clen: v.getUint32(o + 4, true), inBit: u64(v, o + 8),
+                    blobAt: u64(v, o + 16), checkCrc: v.getUint32(o + 24, true), checkLen: v.getUint32(o + 28, true)
+                });
+            }
+        }
+        return m.points;
+    }
+
+    // The 32 KiB of output before a restart point, oldest first
+    window(p) {
+        this.windowFetches++;
+        const blob = readFully(this.sf, p.blobAt, p.clen || WINDOW_SIZE);
+        const ring = p.clen ? inflateRaw(blob, WINDOW_SIZE) : blob;
+        const s = p.out & (WINDOW_SIZE - 1);
+        const lin = new Uint8Array(WINDOW_SIZE);
+        lin.set(ring.subarray(s), 0);
+        lin.set(ring.subarray(0, s), WINDOW_SIZE - s);
+        return lin;
+    }
+}
+
+/**
+ * A Deflate member of a streamed zip, read through its seek index restart points. The output between two restart
+ * points is inflated once when first read and kept in the shared block cache; its compressed bytes come from the
+ * zip's stream file (Range requests, with read-ahead when reading on).
+ */
+class EJS_InflateFile {
+    constructor(zipFile, path, entry, index, points, cache, opts = {}) {
+        this.zip = zipFile;
+        this.file = { path };
+        this.entry = entry;
+        this.index = index;
+        this.cache = cache;
+        this.id = nextFileId++;
+        this.size = entry.size;
+        this.points = [{ out: 0, inBit: 0, clen: 0, blobAt: 0, checkCrc: 0, checkLen: 0 }].concat(points);
+        this.debug = !!opts.debug;
+        this.error = null;
+        this.onRead = null;
+        this.trace = null;
+        this.bytesPerMs = 0;
+        this.rttMs = 0;
+        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0, inflated: 0, inflateMs: 0, windowFetches: 0 };
+    }
+
+    key(k) {
+        return this.id + ":" + k;
+    }
+
+    // Restart point index whose output range holds pos
+    interval(pos) {
+        let lo = 0, hi = this.points.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (this.points[mid].out <= pos) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
+    }
+
+    fail(message, kind) {
+        this.error = new EJS_StreamError(message, kind);
+        throw this.error;
+    }
+
+    // Output of interval k (restart point k up to point k+1, or the member's end)
+    chunk(k) {
+        const hit = this.cache.get(this.key(k));
+        if (hit) return hit;
+        const a = this.points[k], b = this.points[k + 1] || null;
+        const e = this.entry;
+        const from = Math.floor(a.inBit / 8);
+        const to = b ? Math.min(e.csize, Math.ceil(b.inBit / 8)) : e.csize;
+        const src = readFully(this.zip, e.dataOffset + from, to - from);
+        let window = null;
+        if (k > 0) {
+            const prev = this.cache.get(this.key(k - 1));
+            if (prev && prev.length >= WINDOW_SIZE) {
+                window = prev.subarray(prev.length - WINDOW_SIZE);
+            } else {
+                window = this.index.window(a);
+                this.stats.windowFetches++;
+            }
+        }
+        const t0 = now();
+        let out = null;
+        try {
+            out = inflateRaw(src, (b ? b.out : this.size) - a.out, { startBit: a.inBit - from * 8, window, partial: !!b });
+        } catch (err) {
+            if (this.debug) console.warn("[EJS STREAM] " + this.file.path + " @" + a.out + ": " + err.message);
+            this.fail(CORRUPT, "corrupt");
+        }
+        this.stats.inflateMs += now() - t0;
+        this.stats.inflated += out.length;
+        if (a.checkLen && crc32(out.subarray(0, a.checkLen)) !== a.checkCrc) this.fail(CORRUPT, "corrupt");
+        if (k === 0 && !b && e.crc32 && crc32(out) !== parseInt(e.crc32, 16) >>> 0) this.fail(CORRUPT, "corrupt");
+        this.cache.put(this.key(k), out);
+        return out;
+    }
+
+    read(pos, out, length) {
+        if (this.error) throw this.error;
+        if (this.zip.error) throw this.zip.error;
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        this.stats.reads++;
+        if (this.onRead) this.onRead(pos, n);
+        if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
+        let done = 0;
+        while (done < n) {
+            const p = pos + done;
+            const k = this.interval(p);
+            const c = this.chunk(k);
+            const off = p - this.points[k].out;
+            const take = Math.min(c.length - off, n - done);
+            out.set(c.subarray(off, off + take), done);
+            done += take;
+        }
+        return n;
+    }
+}
+
+// A stored (uncompressed) member of a streamed zip: reads go straight to its bytes inside the zip
+class EJS_SliceFile {
+    constructor(zipFile, path, entry) {
+        this.zip = zipFile;
+        this.file = { path };
+        this.offset = entry.dataOffset;
+        this.size = entry.size;
+        this.error = null;
+        this.onRead = null;
+        this.trace = null;
+        this.bytesPerMs = 0;
+        this.rttMs = 0;
+        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0 };
+    }
+
+    read(pos, out, length) {
+        if (this.zip.error) throw this.zip.error;
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        this.stats.reads++;
+        if (this.onRead) this.onRead(pos, n);
+        if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
+        return this.zip.read(this.offset + pos, out, n);
     }
 }
 
@@ -619,4 +891,4 @@ function mountStreamFile(FS, path, sfile, onError) {
     return node;
 }
 
-export { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };
+export { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };

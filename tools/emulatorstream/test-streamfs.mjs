@@ -13,7 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "es-streamfs-"));
 globalThis.document = { baseURI: "http://127.0.0.1/" };
 const { EJS_Stream } = await import("../../data/src/stream.js");
-const { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, mountStreamFile } = await import("../../data/src/streamfs.js");
+const { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } = await import("../../data/src/streamfs.js");
 
 let pass = 0, fail = 0;
 const ok = (cond, name, extra = "") => { if (cond) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
@@ -330,6 +330,109 @@ await withServer(8804, [], async (base) => {
         const bg = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange, member: { ...deflMember, crc32: "00000000" } });
         await bg.fetch();
         eq([bg.loaded, bg.error], [false, null], "zip: failed background unpack leaves nothing behind");
+    });
+}
+
+// ---------- zip members: seek index restarts, stored slices ----------
+{
+    const zlib = await import("node:zlib");
+    const { zipIndex } = await import("./manifest.mjs");
+    const { buildIndex } = await import("./seekindex.mjs");
+    // Minimal zip writer: local headers + data, central directory, end record
+    const writeZip = (file, members) => {
+        const parts = [], central = [];
+        let off = 0;
+        for (const m of members) {
+            const name = Buffer.from(m.name), crc = zlib.crc32(m.data) >>> 0;
+            const body = m.method === 8 ? zlib.deflateRawSync(m.data, { level: 6 }) : m.data;
+            const lh = Buffer.alloc(30);
+            lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(m.method, 8);
+            lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(m.data.length, 22); lh.writeUInt16LE(name.length, 26);
+            const ch = Buffer.alloc(46);
+            ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(m.method, 10);
+            ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(m.data.length, 24); ch.writeUInt16LE(name.length, 28);
+            ch.writeUInt32LE(off, 42);
+            parts.push(lh, name, body);
+            central.push(ch, name);
+            off += 30 + name.length + body.length;
+        }
+        const cd = Buffer.concat(central), end = Buffer.alloc(22);
+        end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(members.length, 8); end.writeUInt16LE(members.length, 10);
+        end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+        fs.writeFileSync(file, Buffer.concat([...parts, cd, end]));
+    };
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >>> 16) & 255;
+    // CD-image-like: sectors of patterns, text, noise and zero runs
+    const iso = Buffer.alloc(3 * 1048576 + 1234);
+    for (let i = 0; i < iso.length; i++) {
+        const sec = i >> 11;
+        iso[i] = sec % 9 === 0 ? 0 : sec % 5 === 0 ? rnd() : sec % 3 === 0 ? 65 + ((i * 7 + sec) % 26) : (i ^ sec) & 0x3f;
+    }
+    const wav = bytes(300000, 11);
+    const cue = Buffer.from('FILE "GAME.ISO" BINARY\r\n  TRACK 01 MODE1/2048\r\n    INDEX 01 00:00:00\r\n');
+    const zipPath = path.join(tmp, "g/cd32.zip");
+    writeZip(zipPath, [{ name: "GAME.CUE", method: 8, data: cue }, { name: "GAME.ISO", method: 8, data: iso }, { name: "TRACK02.WAV", method: 0, data: wav }]);
+    const entries = zipIndex(zipPath).entries;
+    const [eCue, eIso, eWav] = entries;
+    const built = buildIndex(zipPath, zipPath + ".esidx", { stepKiB: 64, minSizeMiB: 1, quiet: true });
+    ok(built && built.members[0].points > 10, "zip: test index built", JSON.stringify(built && built.members));
+    const zipSize = fs.statSync(zipPath).size, idxSize = fs.statSync(zipPath + ".esidx").size;
+    const zm = (base) => ({ emulatorstream: 1, base, blockSize: BS, boot: "cd32.zip", files: [{ path: "cd32.zip", size: zipSize, stream: true, zip: { entries } }, { path: "cd32.zip.esidx", size: idxSize, role: "support", stream: true }] });
+    await withServer(8808, [], async (base) => {
+        const s = await EJS_Stream.open(zm(base));
+        const cache = new EJS_BlockCache(16 * 1048576);
+        const zip = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange, pageSize: 16384 });
+        const isf = await EJS_StreamFile.open(s, s.files[1], cache, { syncGet: syncGetWithRange, randomAccess: true, pageSize: 4096 });
+        eq(EJS_SeekIndex.load(isf, zipSize + 1), null, "seek index for another zip size = ignored");
+        const idx = EJS_SeekIndex.load(isf, zipSize);
+        ok(idx && idx.members.length === 1, "seek index loads");
+        eq([idx.points(eCue), idx.points({ ...eIso, crc32: "00000000" })], [null, null], "no points for an unindexed or different member");
+        const pts = idx.points(eIso);
+        eq(pts.length, built.members[0].points, "restart points read");
+        const inf = new EJS_InflateFile(zip, "GAME.ISO", eIso, idx, pts, cache, {});
+        eq([inf.size, inf.file.path], [iso.length, "GAME.ISO"], "inflate file: unpacked size and member path");
+        // Random reads, including ones spanning restart points and the last byte
+        const mid = pts[pts.length >> 1].out;
+        const spots = [[mid - 100, 300], [0, 2048], [iso.length - 1, 10], [pts[3].out - 1, 2], [1048576, 65536], [5, 1]];
+        let good = 0;
+        for (const [p, n] of spots) if (same(readAt(inf, p, n), iso.subarray(p, Math.min(iso.length, p + n)))) good++;
+        eq(good, spots.length, "random reads match (spanning restart points, end of file)");
+        ok(inf.stats.windowFetches >= 1, "a jump fetches the restart point's window", JSON.stringify(inf.stats));
+        // Whole member in 2 KiB sector reads
+        const fresh = new EJS_InflateFile(zip, "GAME.ISO", eIso, idx, pts, new EJS_BlockCache(16 * 1048576), {});
+        const all = Buffer.alloc(iso.length);
+        for (let p = 0; p < iso.length; p += 2048) all.set(readAt(fresh, p, 2048), p);
+        ok(same(all, iso), "sequential sector reads give the whole member");
+        eq(fresh.stats.windowFetches, 0, "reading on uses the previous output as window (no window fetches)");
+        eq(fresh.stats.inflated, iso.length, "every byte inflated once");
+        // Stored member straight from the zip
+        const slice = new EJS_SliceFile(zip, "TRACK02.WAV", eWav);
+        ok(same(readAt(slice, 0, wav.length), wav) && same(readAt(slice, 123456, 1000), wav.subarray(123456, 124456)), "stored member read from inside the zip");
+        eq(readAt(slice, wav.length, 10).length, 0, "stored member: read at end = 0");
+        // Damage: a restart point's check CRC that doesn't match
+        const badPts = pts.map((p, k) => (k === 5 ? { ...p, checkCrc: (p.checkCrc ^ 1) >>> 0 } : p));
+        const bad = new EJS_InflateFile(zip, "GAME.ISO", eIso, idx, badPts, new EJS_BlockCache(16 * 1048576), {});
+        eq(kindOf(() => readAt(bad, badPts[5].out + 10, 10)), "corrupt", "restart point check mismatch = corrupt");
+        eq(kindOf(() => readAt(bad, 0, 10)), "corrupt", "corrupt error is sticky");
+        const shifted = new EJS_InflateFile(zip, "GAME.ISO", eIso, idx, pts.map((p) => ({ ...p, inBit: p.inBit + 3 })), new EJS_BlockCache(16 * 1048576), {});
+        eq(kindOf(() => readAt(shifted, mid + 10, 10)), "corrupt", "wrong bit offset = corrupt, not wrong data");
+        // Big unindexed Deflate member: header reads come from a compressed prefix, a read further on loads it whole
+        {
+            const track = Buffer.alloc(9 * 1048576);
+            for (let i = 0; i < track.length; i++) track[i] = (Math.sin(i / 50) * 100 + (i % 7)) & 255;
+            const tz = path.join(tmp, "g/track.zip");
+            writeZip(tz, [{ name: "T.WAV", method: 8, data: track }]);
+            const te = zipIndex(tz).entries[0];
+            const ts = await EJS_Stream.open({ emulatorstream: 1, base, blockSize: BS, files: [{ path: "track.zip", size: fs.statSync(tz).size, zip: { entries: [te] } }] });
+            syncCalls = [];
+            const lf = new EJS_LazyFile(ts, ts.files[0], { syncGet: syncGetWithRange, member: te, path: "T.WAV" });
+            ok(same(readAt(lf, 0, 44), track.subarray(0, 44)) && same(readAt(lf, 200000, 1000), track.subarray(200000, 201000)), "big member: head reads match");
+            ok(!lf.loaded && lf.stats.syncBytes < te.csize / 4, "big member: head reads fetch only a prefix", `${lf.stats.syncBytes} of ${te.csize}`);
+            ok(same(readAt(lf, 5000000, 100), track.subarray(5000000, 5000100)) && lf.loaded, "big member: read past the head loads it whole");
+        }
+        zip.error = Object.assign(new Error("x"), { kind: "network" });
+        eq(kindOf(() => readAt(new EJS_SliceFile(zip, "W", eWav), 0, 1)), "network", "zip stream error passes through");
     });
 }
 

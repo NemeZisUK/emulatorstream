@@ -121,10 +121,10 @@ class EJS_Stream {
 
     /**
      * Seek index for a streamed zip (docs/streaming-protocol.md §2.5.1-2.5.2): adds "<zip>.esidx" when the server has
-     * one. While the server is still building it (202), onProgress(info) is called and the request repeated.
-     * Returns true when an index was added.
+     * one. While the server is still building it (202), onProgress(info) is called and the request repeated, unless
+     * opts.wait is false (one request; the server keeps building). Returns true when an index was added.
      */
-    async addSeekIndex(zipPath, onProgress) {
+    async addSeekIndex(zipPath, onProgress, opts = {}) {
         const zip = this.files.find((f) => f.path === zipPath);
         const idxPath = zipPath + ".esidx";
         if (!zip || !zip.stream || this.files.some((f) => f.path === idxPath)) return false;
@@ -140,6 +140,7 @@ class EJS_Stream {
                 return true;
             }
             if (!r || r.status !== 202 || !r.body || r.body.emulatorstream !== "indexing") return false;
+            if (opts.wait === false) return false;
             if (onProgress) onProgress(r.body);
             await sleep(Math.min(Math.max(Number(r.body.retryMs) || 1000, 250), 5000));
         }

@@ -151,6 +151,7 @@ const config = {
     streamCacheSize: window.EJS_streamCacheSize,
     autoDiscSwap: window.EJS_autoDiscSwap,
     lazyDiscs: window.EJS_lazyDiscs,
+    zipMembers: window.EJS_zipMembers,
     streamGameUrl: window.EJS_streamGameUrl,
     dataPath: scriptPath,
     system: window.EJS_core,

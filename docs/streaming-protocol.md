@@ -246,8 +246,8 @@ Lets the client read files out of a zip by range without first downloading the c
 ```
 - `dataOffset` = first byte of the entry's data (after its local header, whose extra field can differ from the central
   directory's, so the generator reads the local header).
-- `method` 0 (stored) entries stream by range like a normal file. `method` 8 (deflate) and others are fetched whole
-  (`dataOffset`…`+csize`) and inflated in memory. Big compressed archives belong to step 10 (server unpack helper).
+- `method` 0 (stored) entries stream by range like a normal file. `method` 8 (deflate) entries are fetched
+  (`dataOffset`…`+csize`) and inflated in memory, or streamed through a seek index (§2.5.3).
 - Without an index, the client reads the zip's end-of-central-directory (last 64 KiB) and central directory by range
   itself: works on any server, costs 2 round trips.
 - A disk of a set (`discs`, 2+ entries) that is a zip holding one image (one non-directory entry, `method` 0 or 8,
@@ -295,6 +295,25 @@ client asks for one at the zip's URL + `.esidx` with `Range: bytes=0-0`:
 - Reference implementation: `tools/emulatorstream/indexer.mjs`, used by `dev-server.mjs --index-dir DIR --auto-index`
   (one build at a time in a worker thread, indexes written to DIR only, never into the game library; a zip with nothing
   to index gets a small `<zip>.esidx.none` marker so it's checked once; a changed zip gets a new index).
+
+#### 2.5.3 Zip members as files (cores that don't open zips themselves)
+A streamed boot zip (`stream: true`, normally 8 MiB or more) with a zip index is not downloaded and unpacked as a whole.
+Each member is given to the core as its own file at the member's path:
+
+| Member | Client |
+|---|---|
+| stored (`method` 0) | read by Range straight out of the zip |
+| Deflate, under 8 MiB (cue, small tracks) | fetched (`dataOffset`…`+csize`) and inflated in RAM the first time it's read |
+| Deflate, 8 MiB+, restart points in the seek index | inflated between restart points as it's read; each piece is kept in the RAM block cache, its compressed bytes come by Range with read-ahead |
+| Deflate, 8 MiB+, no index | fetched + inflated whole: the image the game boots from (the cue's first `FILE`, else every big non-audio member) before the start, the rest when first read |
+
+- The client asks for `<zip>.esidx` once as in §2.5.2 but doesn't wait for a `202`: the first play goes ahead without
+  the index, and a server that started building has it ready for the next play.
+- A restart point's stored CRC is checked when its piece is inflated; a mismatch stops the game with the "damaged"
+  message instead of giving the core wrong data.
+- Not used for cores that open zips themselves (`dontExtractIfCore`: DOSBox Pure, arcade), for zips without a zip index
+  (they load whole as before), or when the host sets `EJS_zipMembers = false`.
+- Only stored and Deflate members; a zip with any other method loads whole as before.
 
 ### 2.6 Auth
 The protocol carries no passwords. Three options, chosen by the host:

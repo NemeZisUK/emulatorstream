@@ -47,6 +47,8 @@
   // Manifest autoSwap rules off: &autoswap=0
   if (q.get("autoswap") === "0") window.EJS_autoDiscSwap = false;
   if (q.get("lazy") === "0") window.EJS_lazyDiscs = false;
+  // Big boot zip loaded whole and unpacked instead of mounting its members: &zipmembers=0
+  if (q.get("zipmembers") === "0") window.EJS_zipMembers = false;
   // Bearer auth test: &token=T, &gettoken=T (getToken returns T; with &token=old it tests the 401 refresh)
   if (q.get("token") || q.get("gettoken")) {
     window.EJS_streamAuth = { type: "bearer" };

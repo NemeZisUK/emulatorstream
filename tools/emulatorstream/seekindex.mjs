@@ -477,6 +477,7 @@ async function main(argv) {
         if (!o._.length) throw new Error("build: no zip given");
         for (const z of o._) {
             const out = path.join(o["out-dir"] ?? path.dirname(z), path.basename(z) + ".esidx");
+            if (o["out-dir"]) fs.mkdirSync(o["out-dir"], { recursive: true });
             const t0 = Date.now();
             if (!o.quiet) console.error(path.basename(z));
             const r = buildIndex(z, out, { stepKiB: o.step ? +o.step : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, quiet: o.quiet });
