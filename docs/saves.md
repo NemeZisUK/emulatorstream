@@ -42,13 +42,37 @@ EJS_emulator.saveFiles();      // [{ path, size, mtime }], every file in the gam
 EJS_emulator.saveFiles(true);  // same, with data (Uint8Array)
 ```
 
+## Where saves are stored
+
+The game's folder lives in memory while it runs. Before the core starts it is filled from the save store; while the
+game runs, changed, new and deleted files are written back (checked every 2 s, after every RetroArch save, when
+the tab is hidden and on exit). The store is picked by the host page, see [storage-api.md](storage-api.md):
+
+| Host sets | Store | Notes |
+|---|---|---|
+| `EJS_storage = { list, get, put, remove }` | host object | e.g. the host's own account API |
+| `EJS_storageUrl` (+ `EJS_storageToken` / `EJS_storageGetToken`) | REST server | account taken from the request (cookie/token) |
+| `EJS_saveStorage = "none"` | memory only | nothing kept after the visit; Export/Import still work |
+| nothing | this browser (IndexedDB `EmulatorStream-saves`) | default |
+
+With the browser store and no `EJS_saveAccount`, the player sees "Not signed in: saves stay on this device" at
+start (`EJS_saveNotice = false` hides it). If the store can't be read at start, the game still runs, the player is
+told, and nothing from that visit is written back, so a failed load can't overwrite the stored saves. Failed
+writes are retried (5 s, doubling up to 1 min) and the player is told once.
+
+```js
+EJS_emulator.saveStorage();   // { mode, signedIn, syncing, loadError, pending, pulled, pushed, removed, errors, ... }
+await EJS_emulator.flushSaves();  // RetroArch save + wait until the store has everything
+```
+
 ## Saves from older versions
 
-Older versions kept every game's saves in shared folders (`/data/saves/<file name>.<ext>` and
-`/data/saves/<core folder>/<file name>.<ext>`). When a game starts and its own folder doesn't have the file yet,
-matching files (`<boot file name>.<ext>`, `<boot file name>.pure.zip`) are moved into it once, keeping the core
-folder. A browser state stored under the old `<name>.state` key moves to the new key the first time it is
-loaded.
+Older versions kept saves in the IDBFS database `/data/saves`, in shared folders (`/data/saves/<file name>.<ext>`
+and `/data/saves/<core folder>/<file name>.<ext>`). With the browser store, when the store has nothing for a game
+yet, that game's files are read from the old database (its own folder, plus matching files `<boot file name>.<ext>`
+/ `<boot file name>.pure.zip` from the shared folders), moved into the game folder and stored. The old database is
+only read, never changed. A browser state stored under the old `<name>.state` key moves to the new key the first
+time it is loaded.
 
 ## Where each core writes
 

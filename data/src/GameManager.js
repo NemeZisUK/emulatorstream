@@ -53,7 +53,7 @@ class EJS_GameManager {
                 this.saveSaveFiles();
             }
             this.toggleMainLoop(0);
-            this.FS.syncfs(false, () => this.FS.unmount(SAVE_ROOT));
+            this.EJS.finishSaves();
             setTimeout(() => {
                 try {
                     this.Module.abort();
@@ -69,13 +69,31 @@ class EJS_GameManager {
             this.writeFile(filePath, this.EJS.getCoreSettings());
         }
     }
+    // Saves live in memory; savestore.js fills the game's folder before start and stores changes
     mountFileSystems() {
-        return new Promise(async resolve => {
-            this.mkdir("/data");
-            this.mkdir(SAVE_ROOT);
-            this.FS.mount(this.FS.filesystems.IDBFS, { autoPersist: true }, SAVE_ROOT);
-            this.FS.syncfs(true, resolve);
-        });
+        this.mkdir("/data");
+        this.mkdir(SAVE_ROOT);
+        return Promise.resolve();
+    }
+    // Old IDBFS save files copied back into the shared layout, so prepareSaveDir can move this game's ones
+    restoreLegacySaves(files) {
+        for (const f of files) {
+            if (!f.path.startsWith(SAVE_ROOT + "/") || this.FS.analyzePath(f.path).exists) continue;
+            try {
+                this.writeFile(f.path, f.data);
+            } catch (e) {
+                console.warn("[EJS SAVES] Could not restore " + f.path, e);
+            }
+        }
+    }
+    // Sync view of one game folder for EJS_SaveSync (paths relative to dir)
+    saveFolderFS(dir) {
+        return {
+            list: () => this.listSaveFiles(false, dir),
+            read: (path) => this.FS.readFile(dir + "/" + path),
+            write: (path, data) => this.writeFile(dir + "/" + path, data),
+            remove: (path) => this.FS.unlink(dir + "/" + path)
+        };
     }
     /**
      * Points RetroArch's save folder at the game's own folder (identity.dir) and moves this game's files out of
@@ -123,8 +141,8 @@ class EJS_GameManager {
         return moved;
     }
     // Every file under the game's save folder: [{ path (relative), size, mtime, data? }]
-    listSaveFiles(withData) {
-        const root = this.saveDir || SAVE_ROOT;
+    listSaveFiles(withData, dir) {
+        const root = dir || this.saveDir || SAVE_ROOT;
         const out = [];
         const walk = (dir, rel) => {
             let names;
@@ -531,7 +549,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
     saveSaveFiles() {
         this.functions.saveSaveFiles();
         this.EJS.callEvent("saveSaveFiles", this.getSaveFile(false));
-        //this.FS.syncfs(false, () => {});
+        this.EJS.storeSaves();
     }
     supportsStates() {
         return !!this.functions.supportsStates();

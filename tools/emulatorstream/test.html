@@ -37,6 +37,22 @@
   if (q.get("name")) window.EJS_gameName = q.get("name");
   if (q.get("savekey")) window.EJS_saveKey = q.get("savekey");
   if (q.get("account")) window.EJS_saveAccount = q.get("account");
+  // Save store: &store=none | &store=host (in-page Map, window.__hostSaves) | &storeurl=/saves (dev server --save-dir)
+  // &storetoken=T, &savenotice=0
+  if (q.get("store") === "none") window.EJS_saveStorage = "none";
+  if (q.get("store") === "host") {
+    const files = window.__hostSaves = new Map();
+    const k = (s, p) => s.kind + "|" + (s.account || "") + "|" + s.game + "|" + (p || "");
+    window.EJS_storage = {
+      list: async (s) => [...files].filter(([key]) => key.startsWith(k(s))).map(([key, v]) => ({ path: key.slice(k(s).length), size: v.data.length, mtime: v.mtime })),
+      get: async (s, p) => files.has(k(s, p)) ? files.get(k(s, p)).data : null,
+      put: async (s, p, data, meta) => { files.set(k(s, p), { data, mtime: meta.mtime }); },
+      remove: async (s, p) => { files.delete(k(s, p)); }
+    };
+  }
+  if (q.get("storeurl")) window.EJS_storageUrl = q.get("storeurl");
+  if (q.get("storetoken")) window.EJS_storageToken = q.get("storetoken");
+  if (q.get("savenotice") === "0") window.EJS_saveNotice = false;
   // COI service worker: &coi=/data/coi-sw.js (needs dev server --sw-allowed for this page's scope), &coi=off removes it
   if (q.get("coi")) window.EJS_coiServiceWorker = q.get("coi") === "off" ? false : q.get("coi");
   // Manifest mode: &manifest=/games/x/manifest.json (&core= optional, the manifest's system is used otherwise)

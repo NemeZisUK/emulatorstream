@@ -11,7 +11,8 @@ import { EJS_Stream, EJS_StreamError } from "./stream.js";
 import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
 import * as POLICY from "./streampolicy.js";
-import { saveIdentity, stateKey } from "./savekey.js";
+import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
+import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1742,8 +1743,98 @@ class EmulatorJS {
             this.startGameError("Failed to start game");
         });
     }
-    // Save folder for this game (see savekey.js); RetroArch reads the folder from its config at callMain
-    setupSaveIdentity() {
+    // Save folder for this game (see savekey.js) and its store (savestore.js); runs before callMain
+    async prepareSaves() {
+        const id = this.computeSaveIdentity();
+        let picked;
+        try {
+            picked = createSaveStore(this.config);
+        } catch (e) {
+            console.warn("[EJS SAVES] " + e.message + ", saves are kept for this visit only");
+            picked = { mode: "none", store: new EJS_MemorySaveStore(), signedIn: false, notice: null, error: e.message };
+        }
+        this.saveStoreInfo = picked;
+        const sync = new EJS_SaveSync({
+            store: picked.store,
+            scope: { kind: "save", game: id.key, account: id.account },
+            fs: this.gameManager.saveFolderFS(id.dir),
+            onError: (e, failures) => {
+                console.warn("[EJS SAVES] " + e.message);
+                sync.hadError = true;
+                if (failures === 1) this.frontend.displayMessage(this.frontend.localization("Saves couldn't be stored, retrying") + ": " + e.message, 6000, undefined, "error");
+            },
+            onStored: () => {
+                if (!sync.hadError) return;
+                sync.hadError = false;
+                this.frontend.displayMessage(this.frontend.localization("Saves stored"), 3000, undefined, "success");
+            }
+        });
+        this.gameManager.writeFile(id.dir + "/.keep", new Uint8Array(0));
+        this.gameManager.FS.unlink(id.dir + "/.keep");
+        let ok = true;
+        try {
+            const got = await sync.pull();
+            if (picked.mode === "local" && got.files === 0) await this.restoreLegacySaves(id);
+            if (this.debug) console.log("[EJS SAVES] " + picked.mode + " store: " + got.files + " file(s), " + got.bytes + " bytes loaded");
+        } catch (e) {
+            ok = false;
+            console.warn("[EJS SAVES] Could not load saves", e);
+            this.saveLoadError = e.message;
+        }
+        try {
+            id.moved = this.gameManager.prepareSaveDir(id, this.fileName);
+        } catch (e) {
+            console.warn("[EJS SAVES] Could not set up the save folder", e);
+            id.moved = [];
+        }
+        this.saveIdentityInfo = id;
+        // A failed load must not overwrite the stored saves with this session's new ones
+        if (ok) {
+            this.saveSync = sync;
+            sync.start();
+        }
+        if (this.debug) console.log("[EJS SAVES] " + id.dir + " (" + id.source + ")" + (id.moved.length ? ", moved " + id.moved.join(", ") : ""));
+    }
+    // This game's files from the old IDBFS save folder: its own folder, or flat/core-folder files named after the boot file
+    async restoreLegacySaves(id) {
+        const boot = this.fileName;
+        const legacy = await readLegacySaves(typeof indexedDB !== "undefined" ? indexedDB : null, (p) => {
+            if (p.startsWith(id.dir + "/")) return true;
+            if (!p.startsWith(SAVE_ROOT + "/")) return false;
+            const parts = p.slice(SAVE_ROOT.length + 1).split("/");
+            if (parts.length === 1) return legacySaveNames(parts, boot).length === 1;
+            return parts.length === 2 && isSharedSaveFolder(parts[0]) && legacySaveNames([parts[1]], boot).length === 1;
+        });
+        if (legacy.length) {
+            this.gameManager.restoreLegacySaves(legacy);
+            if (this.debug) console.log("[EJS SAVES] Restored " + legacy.length + " file(s) from the old save database");
+        }
+    }
+    // Push changed save files to the store (after RetroArch writes them)
+    storeSaves() {
+        if (!this.saveSync) return;
+        try {
+            this.saveSync.check();
+        } catch (e) {
+            console.warn("[EJS SAVES] Could not check save files", e);
+        }
+    }
+    finishSaves() {
+        return this.saveSync ? this.saveSync.finish() : Promise.resolve();
+    }
+    // Resolves once every changed save file is in the store
+    flushSaves() {
+        if (this.started) this.gameManager.saveSaveFiles();
+        return this.saveSync ? this.saveSync.flush(true) : Promise.resolve();
+    }
+    // { mode, signedIn, syncing, loadError, pending, pushed, ... }
+    saveStorage() {
+        const s = this.saveStoreInfo;
+        if (!s) return null;
+        return Object.assign({ mode: s.mode, signedIn: s.signedIn, syncing: !!this.saveSync, loadError: this.saveLoadError || null, storeError: s.error || null },
+            this.saveSync ? this.saveSync.status() : {});
+    }
+    computeSaveIdentity() {
         const s = this.stream;
         let bootSha1 = null, url = this.config.gameUrl;
         if (s) {
@@ -1762,14 +1853,8 @@ class EmulatorJS {
             name: (typeof this.config.gameName === "string" && this.config.gameName) || this.fileName,
             account: this.config.saveAccount
         });
-        try {
-            id.moved = this.gameManager.prepareSaveDir(id, this.fileName);
-        } catch (e) {
-            console.warn("[EJS SAVES] Could not set up the save folder", e);
-            id.moved = [];
-        }
-        this.saveIdentityInfo = id;
-        if (this.debug) console.log("[EJS SAVES] " + id.dir + " (" + id.source + ")" + (id.moved.length ? ", moved " + id.moved.join(", ") : ""));
+        id.moved = [];
+        return id;
     }
     // { key, source, kind, account, dir, moved } once the game has started
     saveIdentity() {
@@ -1784,8 +1869,10 @@ class EmulatorJS {
         return this.saveIdentityInfo ? stateKey(this.saveIdentityInfo) : this.getBaseFileName() + ".state";
     }
     startGame() {
+        this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e)).then(() => this.runGame());
+    }
+    runGame() {
         try {
-            this.setupSaveIdentity();
             const args = [];
             if (this.debug) args.push("-v");
             args.push("/" + this.fileName);
@@ -1840,7 +1927,28 @@ class EmulatorJS {
             this.callEvent("exit");
             return;
         }
+        this.showSaveNotice();
+        if (!this.savePageHideHooked) {
+            this.savePageHideHooked = true;
+            const store = () => {
+                if (this.started && !this.failedToStart) this.gameManager.saveSaveFiles();
+            };
+            window.addEventListener("pagehide", store);
+            document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState === "hidden") store();
+            });
+        }
         this.callEvent("start");
+    }
+    showSaveNotice() {
+        const s = this.saveStoreInfo;
+        if (!s) return;
+        const loc = (t) => this.frontend.localization(t);
+        if (this.saveLoadError) {
+            this.frontend.displayMessage(loc("Saves couldn't be loaded") + " (" + this.saveLoadError + "): " + loc("this session's saves won't be stored"), 8000, undefined, "error");
+        } else if (s.notice) {
+            this.frontend.displayMessage(loc(s.notice), 5000);
+        }
     }
     checkStarted() {
         (async () => {
