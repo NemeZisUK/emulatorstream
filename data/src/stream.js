@@ -1,9 +1,9 @@
 // EmulatorStream.js streaming client: manifest loading, probe and auth (docs/streaming-protocol.md).
 // Whole-file loads live here; block-by-block reads are in streamfs.js.
+import { defaultStreamFlag, urlWorthStreaming } from "./streampolicy.js";
 
 const PROTOCOL_VERSION = 1;
 const DEFAULT_BLOCK = 256 * 1024;
-const WHOLE_FILE_LIMIT = 8 * 1024 * 1024;
 const RETRY_DELAYS = [250, 1000, 3000];
 const ZIP_TAIL = 65557;
 const ZIP_MAX_DIRECTORY = 64 * 1024 * 1024;
@@ -97,7 +97,7 @@ class EJS_Stream {
         if (checkPath(name)) return null;
         const s = new EJS_Stream({ emulatorstream: PROTOCOL_VERSION, files: [{ path: name, size: 0, url: abs.href }] }, null, auth, debug);
         const r = await s.sizeOf(abs.href);
-        if (!r || r.status !== 206 || !(r.size >= WHOLE_FILE_LIMIT)) {
+        if (!r || !urlWorthStreaming(r.status, r.size)) {
             if (debug) console.log("[EJS STREAM] Not streaming " + name + " (" + (r ? "status " + r.status + ", size " + r.size : "no answer") + ")");
             return null;
         }
@@ -328,7 +328,7 @@ class EJS_Stream {
                 size: f.size,
                 role: typeof f.role === "string" ? f.role : "rom",
                 etag: typeof f.etag === "string" ? f.etag : null,
-                stream: typeof f.stream === "boolean" ? f.stream : f.size >= WHOLE_FILE_LIMIT,
+                stream: typeof f.stream === "boolean" ? f.stream : defaultStreamFlag(f.size),
                 sha1: f.sha1 || null,
                 crc32: f.crc32 || null,
                 zip: f.zip || null

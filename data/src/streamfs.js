@@ -4,6 +4,7 @@
 // reads hit the cache. The cache holds small pages so a miss on a slow link can fetch less than a block.
 import { EJS_StreamError, parseContentRange, ifRangeValue } from "./stream.js";
 import { inflateRaw, crc32 } from "./inflate.js";
+import { HEAD_MIN_SIZE } from "./streampolicy.js";
 
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 const DEFAULT_PAGE = 32 * 1024;
@@ -24,7 +25,6 @@ const SYNC_TARGET_MS = 250;
 const TRACE_MAX = 100000;
 // Head reads of big Deflate members: output bytes served from a compressed prefix, for members at least this big
 const HEAD_OUT = 256 * 1024;
-const HEAD_MIN_SIZE = 8 * 1024 * 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 // Emscripten (WASI) errno values

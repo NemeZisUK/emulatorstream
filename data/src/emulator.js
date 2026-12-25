@@ -10,6 +10,7 @@ import { EJS_Frontend } from "./frontend.js";
 import { EJS_Stream } from "./stream.js";
 import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile, DEFAULT_CACHE_BYTES } from "./streamfs.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
+import * as POLICY from "./streampolicy.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -565,43 +566,64 @@ class EmulatorJS {
      */
     async openUrlStream() {
         const url = this.config.gameUrl;
-        const v = this.config.streamGameUrl;
-        if (v === false || typeof url !== "string" || /^(blob|data):/i.test(url)) return;
-        const core = this.getCore();
-        const zipCore = CONSTS.zipStreamCores.includes(core);
-        const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(core) || this.config.dontExtractRom === true;
+        const label = typeof url === "string" ? url : "(game)";
         let zipUrl = false;
-        try { zipUrl = /\.zip$/i.test(new URL(url, document.baseURI).pathname); } catch (e) { return; }
-        const members = !zipCore && !dontExtract && this.config.zipMembers !== false && zipUrl;
-        if (v !== true && !zipCore && !members) return;
+        if (typeof url === "string" && !/^(blob|data):/i.test(url)) {
+            try { zipUrl = POLICY.isZip(new URL(url, document.baseURI).pathname); } catch (e) {
+                this.noteStream(label, "whole", "game URL can't be parsed");
+                return;
+            }
+        }
+        const plan = POLICY.urlPlan({ core: this.getCore(), dontExtract: this.romDontExtract(), url, zipUrl, streamGameUrl: this.config.streamGameUrl, zipMembers: this.config.zipMembers });
+        if (!plan.probe) {
+            this.noteStream(label, "whole", plan.reason);
+            return;
+        }
         this.frontend.setLoadingText("Download Game List");
         try {
-            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: members });
-            if (!s) return;
-            if (members && v !== true && !this.zipWorthMembers(s.files[0].zip)) {
+            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: plan.zipIndex });
+            if (!s) {
+                this.noteStream(label, "whole", "server has no Range, the file is small (< " + (POLICY.WHOLE_FILE_LIMIT / 1048576) + " MiB) or its zip directory can't be read");
+                return;
+            }
+            if (plan.zipIndex && this.config.streamGameUrl !== true && !this.zipWorthMembers(s.files[0].zip)) {
                 if (this.debug) console.log("[EJS STREAM] " + s.boot + " holds one cartridge image; loading it whole");
+                this.noteStream(label, "whole", "zip holds one cartridge image");
                 return;
             }
             this.stream = s;
         } catch (e) {
             if (this.debug) console.log("[EJS STREAM] Not streaming the game URL:", e);
+            this.noteStream(label, "whole", "probe failed: " + (e && e.message || e));
         }
     }
-    // A cartridge-style zip (one image the core reads whole) gains nothing from members mode
     zipWorthMembers(zip) {
-        if (!zip) return false;
-        const files = zip.entries.filter((e) => !e.name.endsWith("/"));
-        return files.length > 1 || files.some((e) => /\.(iso|bin|img|chd|cue|cso|pbp|mdf|mds|ccd|toc|gdi|nrg|ecm|m3u|cdi)$/i.test(e.name));
+        return POLICY.zipWorthMembers(zip);
+    }
+    romDontExtract() {
+        return POLICY.dontExtract(this.getCore(), this.downloadType.rom.dontExtractIfCore, this.config);
+    }
+    // One line per game file: how it is loaded and why (see streamDecisions())
+    noteStream(path, mode, reason, extra) {
+        if (!this.streamDecisionLog) this.streamDecisionLog = [];
+        const prev = this.streamDecisionLog.find((d) => d.path === path);
+        const d = Object.assign({ path, mode, reason }, extra || {});
+        if (prev) Object.assign(prev, d);
+        else this.streamDecisionLog.push(d);
+        return d;
+    }
+    // Copy of every load decision so far: [{ path, mode, reason, fallback? }]
+    streamDecisions() {
+        return (this.streamDecisionLog || []).map((d) => Object.assign({}, d));
     }
     // Waits for the server's seek index of a streamed boot zip, showing "Preparing game for first play" while it's built
     async addSeekIndex() {
         const s = this.stream;
         if (!s || !/\.zip$/i.test(s.boot)) return;
-        if (!CONSTS.zipStreamCores.includes(this.getCore())) {
+        if (!POLICY.coreMountsZip(this.getCore())) {
             // Zip members mode: one lookup without waiting; a server that starts building has it ready next time
             const f = s.files.find((x) => x.path === s.boot);
-            const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(this.getCore()) || this.config.dontExtractRom === true;
-            if (!f || !this.zipMembersMode(f, !dontExtract) || !f.zip.entries.some((e) => e.method === 8 && e.size >= 8 * 1024 * 1024)) return;
+            if (!f || !this.zipMembersMode(f, !this.romDontExtract()) || !POLICY.needsSeekIndex(f.zip)) return;
             try {
                 const added = await s.addSeekIndex(s.boot, null, { wait: false });
                 if (!added && this.debug) console.log("[EJS STREAM] No seek index yet for " + s.boot + "; big members load whole this time");
@@ -1124,7 +1146,7 @@ class EmulatorJS {
         }
 
         // Special handling for DOS; a zip that the core mounts itself is passed as-is
-        const coreMountsZip = CONSTS.zipStreamCores.includes(this.getCore()) && /\.zip$/i.test(this.fileName);
+        const coreMountsZip = POLICY.coreMountsZip(this.getCore()) && POLICY.isZip(this.fileName);
         if (this.getCore(true) === "dos" && !this.config.disableBatchBootup && !coreMountsZip) {
             this.fileName = this.gameManager.writeBootupBatchFile();
         }
@@ -1261,9 +1283,9 @@ class EmulatorJS {
     // Floppy sets (every disk an on-demand file): swap disks at "insert disk N" prompts. Off with EJS_autoDiscSwap=false
     setupDiskPromptDetector() {
         const s = this.stream;
-        if (this.config.autoDiscSwap === false || s.discs.length < 2) return;
-        if (CONSTS.wholeDiskCores.includes(this.getCore())) {
-            if (this.debug) console.log("[EJS DISC] Disk prompt detector off: " + this.getCore() + " reads each disk whole on insert");
+        const p = POLICY.diskPromptDetector(this.getCore(), this.config, s.discs.length);
+        if (!p.on) {
+            if (this.debug && s.discs.length > 1) console.log("[EJS DISC] Disk prompt detector off: " + p.reason);
             return;
         }
         const files = s.discs.map((d) => this.streamFiles.find((sf) => sf instanceof EJS_LazyFile && sf.file.path === d?.path));
@@ -1283,37 +1305,29 @@ class EmulatorJS {
      */
     async downloadStreamFiles() {
         const s = this.stream;
-        const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(this.getCore()) || this.config.dontExtractRom === true;
-        const isBootArchive = (f) => f.path === s.boot && ["zip", "7z", "rar"].includes(f.path.split(".").pop().toLowerCase()) && !dontExtract;
-        const streamed = (f) => f.stream && f.size > 0 && !isBootArchive(f);
-        // A big boot zip with a zip index: each member becomes its own streamed file instead of unpacking it all
-        const zipMembers = (f) => this.zipMembersMode(f, isBootArchive(f));
-        const handled = new Set();
-        const bootFile = s.files.find((f) => f.path === s.boot);
-        if (bootFile && zipMembers(bootFile)) handled.add(bootFile.path + ".esidx");
-        // Small discs/disks of a set are fetched whole when the core first reads them (the first one before boot)
-        const setPaths = s.discs.length > 1 ? new Set(s.discs.map((d) => d && d.path)) : new Set();
-        const firstDisc = s.discs[0]?.path;
-        const lazy = (f) => this.config.lazyDiscs !== false && setPaths.has(f.path) && !f.stream && f.size > 0 && f.role === "rom" && !isBootArchive(f);
-        // A set's disk zipped on its own (one image per zip, listed in the zip index) is unpacked in RAM and given to
-        // the core as "<zip name>.<image extension>"; m3u lines are renamed to match
+        const dontExtract = this.romDontExtract();
+        const plan = new Map(POLICY.planFiles(s, { dontExtract, config: this.config }).map((d) => [d.path, d]));
+        const modeOf = (f) => plan.get(f.path).mode;
+        // A set's disk zipped on its own is unpacked in RAM and given to the core as "<zip name>.<image extension>";
+        // m3u lines are renamed to match
         const renamed = new Map();
-        const zipMember = (f) => {
-            if (dontExtract || !lazy(f) || !/\.zip$/i.test(f.path) || !f.zip) return null;
-            const entries = f.zip.entries.filter((e) => !e.name.endsWith("/"));
-            const e = entries.length === 1 ? entries[0] : null;
-            const ext = e && /\.([A-Za-z0-9]{1,8})$/.exec(e.name);
-            if (!ext || (e.method !== 0 && e.method !== 8)) return null;
-            const unzipped = f.path.slice(0, -4) + "." + ext[1];
-            if (s.files.some((o) => o.path === unzipped)) return null;
-            renamed.set(f.path, unzipped);
-            return e;
-        };
-        const members = new Map(s.files.map((f) => [f.path, zipMember(f)]));
+        const members = new Map(s.files.map((f) => {
+            const m = modeOf(f) === "ondemand" ? POLICY.singleImageMember(f, s.files, dontExtract) : null;
+            if (m) renamed.set(f.path, m.path);
+            return [f.path, m ? m.entry : null];
+        }));
         const base = (p) => p.slice(p.lastIndexOf("/") + 1);
         const renamedBase = new Map([...renamed].map(([from, to]) => [base(from), base(to)]));
         const renameLines = (text) => (renamed.size ? text.split(/(\r?\n)/).map((l) => renamed.get(l.trim()) || renamedBase.get(l.trim()) || l).join("") : text);
-        let total = s.files.reduce((sum, f) => sum + (handled.has(f.path) ? 0 : lazy(f) ? (f.path === firstDisc ? f.size : 0) : (streamed(f) || zipMembers(f)) ? Math.min(f.size, s.blockSize) : f.size), 0) || 1;
+        const startBytes = (f) => {
+            const d = plan.get(f.path);
+            if (d.mode === "skip") return 0;
+            if (d.mode === "ondemand") return d.firstDisc ? f.size : 0;
+            if (d.mode === "stream" || d.mode === "members") return Math.min(f.size, s.blockSize);
+            return f.size;
+        };
+        let total = s.files.reduce((sum, f) => sum + startBytes(f), 0) || 1;
+        for (const d of plan.values()) this.noteStream(d.path, d.mode, d.reason, renamed.has(d.path) ? { as: renamed.get(d.path) } : null);
         let loaded = 0, shown = -1;
         const onBytes = (n) => {
             loaded += n;
@@ -1329,10 +1343,11 @@ class EmulatorJS {
         this.on("exit", () => this.streamCache && this.streamCache.clear());
         try {
             for (const f of s.files) {
-                if (handled.has(f.path)) continue;
+                const mode = modeOf(f);
+                if (mode === "skip") continue;
                 const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
                 let fsPath = subdir ? subdir + "/" + f.path : f.path;
-                if (zipMembers(f)) {
+                if (mode === "members") {
                     const names = await this.mountZipMembers(f, onBytes, (n) => (total += n));
                     if (names) {
                         extracted = names;
@@ -1340,22 +1355,23 @@ class EmulatorJS {
                     }
                     // Server ignores Range: the zip is loaded whole and unpacked
                     total += f.size - Math.min(f.size, s.blockSize);
+                    this.noteStream(f.path, "whole", "boot archive, loaded whole and unpacked", { fallback: "server ignored Range" });
                 }
-                if (lazy(f)) {
+                if (mode === "ondemand") {
                     const member = members.get(f.path);
                     if (member) fsPath = renamed.get(f.path);
                     const lf = new EJS_LazyFile(s, f, { debug: this.debug, member });
                     this.makeStreamDirs(fsPath);
                     mountStreamFile(this.gameManager.FS, "/" + fsPath, lf, (e) => this.onStreamError(e));
                     this.streamFiles.push(lf);
-                    if (f.path === firstDisc) {
+                    if (plan.get(f.path).firstDisc) {
                         await lf.fetch();
                         onBytes(f.size);
                     }
                     if (this.debug) console.log("[EJS STREAM] On demand " + f.path + " (" + f.size + " bytes" + (member ? ", unzipped as " + fsPath : "") + (lf.loaded ? ", loaded" : "") + ")");
                     continue;
                 }
-                if (streamed(f)) {
+                if (mode === "stream") {
                     const sf = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug, randomAccess: /\.esidx$/i.test(f.path) });
                     if (sf) {
                         this.makeStreamDirs(fsPath);
@@ -1367,11 +1383,13 @@ class EmulatorJS {
                     }
                     // Server ignores Range: this file is loaded whole after all
                     total += f.size - Math.min(f.size, s.blockSize);
+                    this.noteStream(f.path, "whole", "loaded whole", { fallback: "server ignored Range" });
                 }
-                if (isBootArchive(f) && /\.rar$/i.test(f.path)) throw new EJS_ArchiveError("RAR archives are not supported, use zip or 7z");
+                const bootArchive = plan.get(f.path).bootArchive;
+                if (bootArchive && /\.rar$/i.test(f.path)) throw new EJS_ArchiveError("RAR archives are not supported, use zip or 7z");
                 const { bytes, rangeOk } = await s.loadWhole(f, onBytes);
                 if (this.debug) console.log("[EJS STREAM] Loaded " + f.path + " (" + f.size + " bytes, " + (rangeOk === false ? "no Range" : "Range") + ")");
-                if (isBootArchive(f)) {
+                if (bootArchive) {
                     if (!this.compression) this.compression = new EJS_COMPRESSION(this);
                     extracted = [];
                     await this.compression.decompress(bytes, (m, appendMsg) => {
@@ -1403,9 +1421,7 @@ class EmulatorJS {
     }
     // Boot zip whose members are mounted one by one (streaming-protocol.md §2.5.3); EJS_zipMembers=false turns it off
     zipMembersMode(f, isBootArchive) {
-        return !!(isBootArchive && this.config.zipMembers !== false && f.stream && f.size > 0 && /\.zip$/i.test(f.path) &&
-            f.zip && Array.isArray(f.zip.entries) && f.zip.entries.length &&
-            f.zip.entries.every((e) => typeof e.name === "string" && (e.name.endsWith("/") || ((e.method === 0 || e.method === 8) && Number.isInteger(e.dataOffset) && Number.isInteger(e.csize) && Number.isInteger(e.size)))));
+        return POLICY.zipMembersMode(f, isBootArchive, this.config);
     }
     /**
      * Mount every member of a streamed zip as its own file: stored → read by Range inside the zip, small Deflate →
@@ -1415,7 +1431,6 @@ class EmulatorJS {
      */
     async mountZipMembers(f, onBytes, addTotal) {
         const s = this.stream;
-        const BIG = 8 * 1024 * 1024;
         const zip = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug });
         if (!zip) return null;
         onBytes(Math.min(f.size, s.blockSize));
@@ -1446,7 +1461,8 @@ class EmulatorJS {
             }
             let sf = null;
             let kind = "";
-            const points = e.method === 8 && e.size >= BIG && index ? index.points(e) : null;
+            const points = e.method === 8 && e.size >= POLICY.BIG_MEMBER && index ? index.points(e) : null;
+            const m = POLICY.memberMode(e, !!points);
             if (e.method === 0) {
                 sf = new EJS_SliceFile(zip, name, e);
                 kind = "stored, streamed";
@@ -1456,9 +1472,10 @@ class EmulatorJS {
             } else {
                 sf = new EJS_LazyFile(s, f, { member: e, path: name, debug: this.debug });
                 lazyByName.set(name.toLowerCase(), sf);
-                if (e.size >= BIG) unindexed.push(sf);
+                if (m.big) unindexed.push(sf);
                 kind = "deflate, on demand";
             }
+            this.noteStream(f.path + "/" + name, m.mode, m.reason, { member: true, size: e.size });
             this.makeStreamDirs(name);
             mountStreamFile(FS, "/" + name, sf, (err) => this.onStreamError(err));
             this.streamFiles.push(sf);
