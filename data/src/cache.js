@@ -1,6 +1,6 @@
 import { simpleHash } from "./utils.js";
 import { EJS_STORAGE } from "./storage.js";
-import { EJS_COMPRESSION } from "./compression.js";
+import { EJS_COMPRESSION, EJS_ArchiveError } from "./compression.js";
 
 const CACHE_BLOB_CHUNK_SIZE = 50 * 1024 * 1024;
 
@@ -212,19 +212,35 @@ class EJS_Download {
                         const reader = resp.body.getReader();
                         let received = 0;
                         let chunks = [];
+                        // With a known size (and no transfer encoding) the bytes go straight into one buffer
+                        const encoded = (resp.headers.get("Content-Encoding") || "identity").toLowerCase() !== "identity";
+                        let out = contentLength && !encoded ? new Uint8Array(contentLength) : null;
                         while (true) {
                             const { done, value } = await reader.read();
                             if (done) break;
-                            chunks.push(value);
+                            if (out && received + value.length > out.length) {
+                                chunks.push(out.subarray(0, received));
+                                out = null;
+                            }
+                            if (out) out.set(value, received);
+                            else chunks.push(value);
                             received += value.length;
                             if (onProgress && contentLength) {
                                 onProgress("downloading", Math.floor(received / contentLength * 100), received, contentLength);
                             }
                         }
-                        
-                        const blob = new Blob(chunks);
-                        const ab = await blob.arrayBuffer();
-                        data = new Uint8Array(ab);
+
+                        if (out) {
+                            data = received === out.length ? out : out.slice(0, received);
+                        } else {
+                            data = new Uint8Array(received);
+                            let pos = 0;
+                            for (const c of chunks) {
+                                data.set(c, pos);
+                                pos += c.length;
+                            }
+                        }
+                        chunks = null;
                     } else {
                         data = await resp[responseType]();
                     }
@@ -236,8 +252,14 @@ class EJS_Download {
 
                 let files = [];
                 const ext = filename.toLowerCase().split('.').pop();
+                // Taken now: an extracted archive's buffer is moved to the worker
+                const byteLength = data ? (data.byteLength || 0) : 0;
                 if (responseType === "arraybuffer") {
                     if (forceExtract === true || (dontExtract === false && ["zip", "7z", "rar"].includes(ext))) {
+                        if (ext === "rar") {
+                            reject(new EJS_ArchiveError("RAR archives are not supported, use zip or 7z"));
+                            return;
+                        }
                         console.log(`Extracting ${filename} because it is a compressed file and forceExtract is ${forceExtract} and dontExtract is ${dontExtract}`);
                         if (onProgress) onProgress("decompressing", 0, 0, 0);
                         try {
@@ -251,7 +273,7 @@ class EJS_Download {
                                 files.push(new EJS_FileItem(fname, fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData)));
                             });
                         } catch (e) {
-                            reject(`Decompression failed: ${e}`);
+                            reject(e instanceof EJS_ArchiveError ? e : `Decompression failed: ${e}`);
                             return;
                         }
                     } else {
@@ -276,7 +298,7 @@ class EJS_Download {
                     }
                 }
 
-                if (onProgress) onProgress("complete", 100, data.byteLength || 0, data.byteLength || 0);
+                if (onProgress) onProgress("complete", 100, byteLength, byteLength);
 
                 // Store in cache if available
                 if (this.storageCache && !noStore) {

@@ -1,5 +1,5 @@
 import { EJS_Cache, EJS_CacheItem, EJS_FileItem, EJS_Download, NO_STORE_TYPES } from "./cache.js";
-import { EJS_COMPRESSION } from "./compression.js";
+import { EJS_COMPRESSION, EJS_ArchiveError } from "./compression.js";
 import { EJS_GameManager } from "./GameManager.js";
 import { GamepadHandler } from "./gamepad.js";
 import { EJS_STORAGE, EJS_DUMMYSTORAGE } from "./storage.js";
@@ -201,6 +201,7 @@ class EmulatorJS {
                     return -1;
                 } catch(error) {
                     console.error("Download error:", error);
+                    if (error && error.name === "EJS_ArchiveError") this.archiveError = error.message;
                     return -1;
                 }
             };
@@ -876,6 +877,10 @@ class EmulatorJS {
                 } else {
                     // Not in cache - decompress
                     let files = [];
+                    if (dontExtract === false && this.compression.isCompressed(inData.subarray(0, 10)) === "rar") {
+                        this.startGameError("RAR archives are not supported, use zip or 7z");
+                        return;
+                    }
                     if (dontExtract === false) {
                         const decompressedData = await this.compression.decompress(inData, (m, appendMsg) => {
                             this.frontend.setLoadingText(appendMsg ? "Decompress Game Core" : null, m);
@@ -939,7 +944,7 @@ class EmulatorJS {
                 );
                 // check for error
                 if (data === -1) {
-                    this.startGameError("Network Error");
+                    this.startGameError(this.archiveError || "Network Error");
                     return;
                 }
                 // check for content type
@@ -1345,6 +1350,7 @@ class EmulatorJS {
                     // Server ignores Range: this file is loaded whole after all
                     total += f.size - Math.min(f.size, s.blockSize);
                 }
+                if (isBootArchive(f) && /\.rar$/i.test(f.path)) throw new EJS_ArchiveError("RAR archives are not supported, use zip or 7z");
                 const { bytes, rangeOk } = await s.loadWhole(f, onBytes);
                 if (this.debug) console.log("[EJS STREAM] Loaded " + f.path + " (" + f.size + " bytes, " + (rangeOk === false ? "no Range" : "Range") + ")");
                 if (isBootArchive(f)) {
@@ -1372,7 +1378,7 @@ class EmulatorJS {
             this.setupDiscSwap();
         } catch (e) {
             console.error("[EJS STREAM]", e);
-            this.startGameError(e.name === "EJS_StreamError" ? e.message : "Network Error");
+            this.startGameError(e.name === "EJS_StreamError" || e.name === "EJS_ArchiveError" ? e.message : "Network Error");
             return null;
         }
         return { extracted };

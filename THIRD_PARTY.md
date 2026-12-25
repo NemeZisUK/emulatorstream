@@ -16,7 +16,6 @@ This file lists everything we ship or build that was written by someone else. La
 | EmulatorJS (the code this fork is based on) | https://github.com/EmulatorJS/EmulatorJS | GPL-3.0 |
 | nipplejs (on-screen joystick) | `data/src/vendor/nipplejs.js`, https://github.com/yoannmoinet/nipplejs | MIT |
 | Socket.IO client 4.8.1 (netplay) | `data/src/vendor/socket.io.min.js` | MIT |
-| libunrar.js (RAR extraction) | `data/compression/libunrar.*`, https://github.com/tnikolai2/libunrar-js | RARLab unRAR licence (freeware; may not be used to recreate the RAR compression algorithm) |
 | LZMA SDK 26.06 7z decoder (Igor Pavlov), inside `data/compression/extract7z.js` | https://github.com/ip7z/7zip `C/` @ `d3296e3`; our wrapper + build: `tools/emulatorstream/compression/` | Public domain (wrapper: GPL-3.0-or-later) |
 | `data/compression/extractzip.js` | our own code (uses the browser's `DecompressionStream`) | GPL-3.0-or-later |
 

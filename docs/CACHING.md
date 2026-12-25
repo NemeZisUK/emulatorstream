@@ -125,12 +125,13 @@ The unified caching system handles all file types through the same mechanism:
 
 - **Download**: Managed by `EJS_Download` with URL-based caching
 - **Cache validation**: Automatic expiry checking and conditional requests
-- **Decompression**: Automatic extraction of .zip, .7z, and .rar files
+- **Decompression**: Automatic extraction of .zip and .7z files (.rar is refused with a message)
 - **Storage**: Metadata and blobs stored in separate IndexedDB object stores
 - **Retrieval**: URL or content-hash based lookups with index support
 
 #### Archive Handling
-- **Automatic detection**: File extension (.zip, .7z, .rar) triggers decompression
+- **Automatic detection**: File extension (.zip, .7z) triggers decompression
+- **No extra copy**: the archive's buffer is transferred to the extractor worker, not cloned
 - **Force extraction**: `forceExtract` parameter overrides extension check
 - **Multiple files**: Each file in archive stored as separate `EJS_FileItem`
 - **Progress tracking**: Real-time progress callbacks during extraction

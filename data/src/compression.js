@@ -1,6 +1,16 @@
 /**
- * Handles compression and decompression of various archive formats (ZIP, 7Z, RAR)
- * for the EmulatorJS system.
+ * Thrown for archives that can't be unpacked (e.g. RAR); the message is meant for the player.
+ */
+class EJS_ArchiveError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "EJS_ArchiveError";
+    }
+}
+
+/**
+ * Handles decompression of ZIP and 7Z archives for the EmulatorJS system.
+ * RAR is detected but not unpacked.
  *
  * This class provides functionality to detect compressed file formats and extract
  * their contents using web workers for better performance.
@@ -49,6 +59,8 @@ class EJS_COMPRESSION {
      * @description
      * Automatically detects the compression format and delegates to the appropriate
      * decompression method. If the data is not compressed, returns it as-is.
+     * An archive's buffer is moved to the worker, so `data` is empty afterwards.
+     * RAR rejects with an EJS_ArchiveError.
      */
     decompress(data, updateMsg, fileCbFunc) {
         const compressed = this.isCompressed(data.slice(0, 10));
@@ -58,112 +70,40 @@ class EJS_COMPRESSION {
             }
             return new Promise(resolve => resolve({ "!!notCompressedData": data }));
         }
+        if (compressed === "rar") {
+            return Promise.reject(new EJS_ArchiveError("RAR archives are not supported, use zip or 7z"));
+        }
         return this.decompressFile(compressed, data, updateMsg, fileCbFunc);
     }
 
     /**
      * Retrieves the appropriate worker script for the specified compression method.
      *
-     * @param {string} method - The compression method ('7z', 'zip', or 'rar')
+     * @param {string} method - The compression method ('7z' or 'zip')
      * @returns {Promise<Blob>} Promise that resolves to a Blob containing the worker script
-     *
-     * @description
-     * Downloads the necessary worker script and WASM files for the specified compression
-     * method. For RAR files, also downloads the libunrar.wasm file and creates a custom
-     * worker script with the WASM binary embedded.
      *
      * @throws {Error} When network errors occur during file downloads
      */
     getWorkerFile(method) {
         return new Promise(async (resolve, reject) => {
-            let path, obj;
-            if (method === "7z") {
-                path = "compression/extract7z.js";
-                obj = "sevenZip";
-            } else if (method === "zip") {
-                path = "compression/extractzip.js";
-                obj = "zip";
-            } else if (method === "rar") {
-                path = "compression/libunrar.js";
-                obj = "rar";
-            }
+            const path = method === "7z" ? "compression/extract7z.js" : "compression/extractzip.js";
             const res = await this.EJS.downloadFile(path, this.EJS.downloadType.support.name, null, false, { responseType: "text", method: "GET" }, false, this.EJS.downloadType.support.dontCache);
             if (res === -1) {
                 this.EJS.startGameError("Network Error");
                 return;
             }
-            if (method === "rar") {
-                const res2 = await this.EJS.downloadFile("compression/libunrar.wasm", this.EJS.downloadType.support.name, null, false, { responseType: "arraybuffer", method: "GET" }, false, this.EJS.downloadType.support.dontCache);
-                if (res2 === -1) {
-                    this.EJS.startGameError("Network Error");
-                    return;
-                }
-                const path = URL.createObjectURL(new Blob([res2.data], { type: "application/wasm" }));
-                let script = `
-                    let dataToPass = [];
-                    Module = {
-                        monitorRunDependencies: function(left) {
-                            if (left == 0) {
-                                setTimeout(function() {
-                                    unrar(dataToPass, null);
-                                }, 100);
-                            }
-                        },
-                        onRuntimeInitialized: function() {},
-                        locateFile: function(file) {
-                            console.log("locateFile");
-                            return "` + path + `";
-                        }
-                    };
-                    ` + res.data + `
-                    let unrar = function(data, password) {
-                        let cb = function(fileName, fileSize, progress) {
-                            postMessage({ "t": 4, "current": progress, "total": fileSize, "name": fileName });
-                        };
-                        let rarContent = readRARContent(data.map(function(d) {
-                            return {
-                                name: d.name,
-                                content: new Uint8Array(d.content)
-                            }
-                        }), password, cb)
-                        let rec = function(entry) {
-                            if (!entry) return;
-                            if (entry.type === "file") {
-                                postMessage({ "t": 2, "file": entry.fullFileName, "size": entry.fileSize, "data": entry.fileContent });
-                            } else if (entry.type === "dir") {
-                                Object.keys(entry.ls).forEach(function(k) {
-                                    rec(entry.ls[k]);
-                                });
-                            } else {
-                                throw "Unknown type";
-                            }
-                        }
-                        rec(rarContent);
-                        postMessage({ "t": 1 });
-                        return rarContent;
-                    };
-                    onmessage = function(data) {
-                        dataToPass.push({ name: "test.rar", content: data.data });
-                    };
-                `;
-                const blob = new Blob([script], {
-                    type: "application/javascript"
-                })
-                resolve(blob);
-            } else {
-                const blob = new Blob([res.data.files[0].bytes], {
-                    type: "application/javascript"
-                })
-                resolve(blob);
-            }
+            const blob = new Blob([res.data.files[0].bytes], {
+                type: "application/javascript"
+            })
+            resolve(blob);
         })
     }
 
     /**
      * Decompresses a file using the specified compression method.
      *
-     * @param {string} method - The compression method ('7z', 'zip', or 'rar')
-     * @param {Uint8Array|ArrayBuffer} data - The compressed data to extract
+     * @param {string} method - The compression method ('7z' or 'zip')
+     * @param {Uint8Array|ArrayBuffer} data - The compressed data to extract (its buffer is transferred)
      * @param {Function} updateMsg - Callback function for progress updates (message, isProgress)
      * @param {Function} fileCbFunc - Callback function called for each extracted file (filename, fileData)
      * @returns {Promise<Object>} Promise that resolves to an object mapping filenames to file data
@@ -205,9 +145,25 @@ class EJS_COMPRESSION {
                     callback(files);
                 }
             }
-            worker.postMessage(data);
+            worker.postMessage(...EJS_COMPRESSION.transferable(data));
         });
+    }
+
+    /**
+     * postMessage arguments that move the bytes to the worker instead of copying them.
+     * A view of part of a larger buffer is copied first, so the rest of that buffer stays usable.
+     */
+    static transferable(data) {
+        let buf;
+        if (data instanceof ArrayBuffer) {
+            buf = data;
+        } else if (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && !(typeof SharedArrayBuffer !== "undefined" && data.buffer instanceof SharedArrayBuffer)) {
+            buf = data.buffer;
+        } else {
+            buf = data.slice().buffer;
+        }
+        return [buf, [buf]];
     }
 }
 
-export { EJS_COMPRESSION };
+export { EJS_COMPRESSION, EJS_ArchiveError };

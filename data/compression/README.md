@@ -14,8 +14,7 @@ Delta and Copy. Not supported: Deflate/BZip2 inside 7z, encrypted archives.
 Zip extraction, our own code. Stored + Deflate entries (via the browser's `DecompressionStream`), zip64,
 UTF-8/CP437 names. Not supported: other methods (BZip2, Deflate64, LZMA), encrypted entries.
 
-## Libunrar.js
+## RAR
 
-Emscripten port of RARLab's open-source unrar library
-
-Source: https://github.com/tnikolai2/libunrar-js
+Not supported. The unRAR licence isn't GPL-compatible, so RAR files are detected and the player shows
+"RAR archives are not supported, use zip or 7z".
