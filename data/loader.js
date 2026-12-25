@@ -192,6 +192,7 @@ const config = {
     saveStorage: window.EJS_saveStorage,
     saveNotice: window.EJS_saveNotice,
     autoSaveState: window.EJS_autoSaveState,
+    saveDisks: window.EJS_saveDisks,
     storage: window.EJS_storage,
     storageUrl: window.EJS_storageUrl,
     storageToken: window.EJS_storageToken,

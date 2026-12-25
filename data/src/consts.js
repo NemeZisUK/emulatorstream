@@ -61,6 +61,15 @@ export const zipStreamCores = ["dosbox_pure"];
 // Cores that copy a whole floppy image into their own memory on insert, so disk reads can't show a disk prompt
 export const wholeDiskCores = ["px68k", "hatari"];
 
+// Cores that write a changed disk back to its file only on eject
+export const diskWritebackCores = ["px68k", "hatari"];
+
+// Disk images whose writes are kept between visits (saved as overlays, see diskoverlay.js)
+export const diskImageExtensions = [
+    "adf", "hdf", "st", "msa", "stx", "dim", "xdf", "d88", "88d", "hdm", "dup", "2hd", "hdi", "fdi", "d64", "d71",
+    "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm"
+];
+
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")
 export const biosSubdir = {
     "neocd": "neocd",

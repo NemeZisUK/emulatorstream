@@ -300,8 +300,22 @@ for (const [port, extra, label] of [[8802, [], "Range"], [8803, ["--no-range"], 
         const w = new Uint8Array([1, 2, 3, 4]);
         eq([lf.write(500, w), lf.writtenBytes, lf.dirty], [4, 4, true], `${label}: write into RAM copy`);
         ok(same(readAt(lf, 498, 8), Buffer.from([disk[498], disk[499], 1, 2, 3, 4, disk[504], disk[505]])), `${label}: read sees the write`);
-        eq([lf.write(disk.length - 2, w), lf.write(disk.length, w)], [2, 0], `${label}: writes never grow the file`);
+        const v0 = lf.version;
+        eq([lf.write(disk.length - 2, w), lf.size, lf.version > v0], [4, disk.length + 2, true], `${label}: write past the end grows the file`);
+        ok(same(readAt(lf, disk.length - 4, 8), Buffer.from([disk[disk.length - 4], disk[disk.length - 3], 1, 2, 3, 4])), `${label}: grown tail readable`);
+        eq([lf.truncate(0), lf.size, readAt(lf, 0, 4).length], [true, 0, 0], `${label}: truncate to 0`);
+        for (let o = 0; o < disk.length; o += 512) lf.write(o, disk.subarray(o, o + 512));
+        ok(lf.size === disk.length && same(readAt(lf, 0, disk.length), disk), `${label}: rewritten from 0 in 512-byte writes`);
+        eq([lf.truncate(disk.length + 100), Array.from(readAt(lf, disk.length, 100)).every((b) => b === 0)], [true, true], `${label}: truncate up zero fills`);
+        lf.truncate(disk.length);
         ok(same(fs.readFileSync(path.join(tmp, "g/disk2.adf")), disk), `${label}: server file untouched`);
+        const hooked = new EJS_LazyFile(s, s.files[1], { syncGet: syncGetWithRange });
+        const seen = [];
+        hooked.onLoad = (f) => {
+            seen.push(f.bytes.length);
+            f.replaceBytes(Uint8Array.from(f.bytes, (b, i) => (i < 4 ? 0xee : b)));
+        };
+        eq([Array.from(readAt(hooked, 0, 5)), seen], [[0xee, 0xee, 0xee, 0xee, disk[4]], [disk.length]], `${label}: onLoad runs once before the first read sees the bytes`);
     });
 }
 await withServer(8804, [], async (base) => {
@@ -577,10 +591,19 @@ await withServer(8800, [], async (base) => {
     wheap.set([5, 6, 7], 4);
     eq(wn.stream_ops.write({ node: wn }, wheap, 4, 3, 100), 3, "FS write goes to the RAM copy");
     eq(Array.from(readAt(lf, 99, 5)), [disk[99], 5, 6, 7, disk[103]], "FS write visible to reads");
-    eq(kindOf(() => wn.stream_ops.write({ node: wn }, wheap, 0, 4, disk.length)), "errno 51", "write past end = ENOSPC");
-    eq(kindOf(() => wn.node_ops.setattr(wn, { size: 10 })), "errno 2", "truncate refused");
+    eq([wn.stream_ops.write({ node: wn }, wheap, 4, 3, disk.length), wn.usedBytes], [3, disk.length + 3], "FS write past end grows the file");
+    wn.node_ops.setattr(wn, { size: 10 });
+    eq([lf.size, wn.usedBytes], [10, 10], "FS truncate (fopen wb) resizes");
+    wn.node_ops.setattr(wn, { size: disk.length });
+    setattrs.length = 0;
     wn.node_ops.setattr(wn, { size: disk.length, timestamp: 1 });
     eq(setattrs, [{ timestamp: 1 }], "same-size setattr passes the rest on");
+    const small = new EJS_LazyFile(s, s.files[2], { syncGet: syncGetWithRange, maxSize: disk.length });
+    const sn = mountStreamFile(FS, "/small.adf", small);
+    eq(kindOf(() => sn.stream_ops.write({ node: sn }, wheap, 0, 4, disk.length)), "errno 51", "write past maxSize = ENOSPC");
+    eq(kindOf(() => sn.node_ops.setattr(sn, { size: disk.length + 1 })), "errno 51", "truncate past maxSize = ENOSPC");
+    const ro = mountStreamFile(FS, "/ro.bin", sf);
+    eq(kindOf(() => ro.node_ops.setattr(ro, { size: 10 })), "errno 2", "read-only file truncate refused");
 });
 
 worker.terminate();

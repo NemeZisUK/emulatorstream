@@ -127,7 +127,45 @@ file written listed):
 | mupen64plus_next | `Mupen64Plus-Next/<name>.srm` | `mupen64plus.ini`, unpacked ROM (not saves) |
 | virtualjaguar | `Virtual Jaguar/<name>.srm` | none |
 | genesis_plus_gx (MD, Mega CD), opera, dosbox_pure, puae, hatari | folder ready; nothing written until the game saves | none |
-| px68k | nothing | **`/keropi/sram.dat`** (X68000 SRAM in the BIOS folder: not kept yet) |
+| px68k | `PX68K/<name>.srm` (X68000 SRAM, 16 KiB, exposed as save RAM by core patch `px68k/0002`) | none (`/keropi/sram.dat` is only read at boot) |
 
-Floppy disk writes (Amiga, Atari ST, X68000 games that save to disk) are not save files and are not kept yet
-(planned: disk overlays).
+Floppy disk writes are kept separately, see below.
+
+## Disk writes
+
+Games that save onto their floppy (Amiga, Atari ST, X68000 …) or hard disk image write into the disk file. The
+server's file is never changed. Instead the pages (32 KiB) of a disk that differ from the server's copy are kept as an
+**overlay** in the save store (kind `disk`, same game key and account as the saves) and put back on top of the disk
+the next time it loads, before the core reads it.
+
+- Covered: every disk image the game can write, whether it was loaded whole into memory or is a disk of a set fetched
+  on demand (`EJS_LazyFile`, also zipped disks). Disk extensions: `adf hdf st msa stx dim xdf d88 88d hdm dup 2hd hdi
+  fdi d64 d71 d81 g64 x64 dsk img ima vfd atr xfd ssd dsd mfm`. Files streamed by Range (big images) are read-only.
+- A disk of a set that isn't loaded this visit keeps its stored overlay untouched; its overlay is applied when the
+  disk is first read or inserted.
+- A disk can change size (a core rewriting it with `fopen("wb")`, e.g. Hatari saving an MSA); the overlay records the
+  new size.
+- Each overlay remembers the size and CRC-32 of the disk it was made from. If the server's disk is different (a new
+  dump, a fixed file), the overlay is **not** applied: the player sees "Saved disk changes not used (…): saved for a
+  different version of this disk" and the old overlay stays in the store until that disk is written again.
+- Writing a disk back to exactly the server's contents removes its overlay.
+- **px68k and hatari** keep each disk in their own memory and write it to the file only when it's ejected. The player
+  writes them back on disk swaps (the core does it) and on exit (eject + re-insert of the current disk);
+  `emulator.writeBackDisks()` does the same at any time. Closing the tab without exiting can lose that visit's disk
+  writes on these two cores. px68k only writes back the disk in the swap drive (`px68k_disk_drive`, FDD1 by default).
+- Host option `EJS_saveDisks = false` (test page `&savedisks=0`): disk writes stay in memory for the visit only.
+
+Overlay file (`<disk path>.esov`, little-endian): `"ESOV"`, u16 version (1), u16 0, u32 page size, u64 base size,
+u32 base CRC-32, u64 size, u32 page count, the page numbers (u32 each, ascending), then each page's bytes
+(`min(page size, size - page × page size)`). Code: `data/src/diskoverlay.js`.
+
+```js
+EJS_emulator.saveStorage().disks;   // { syncing, loadError, files: [{ path, loaded, applied, changed, overlayBytes }], sync }
+await EJS_emulator.writeBackDisks(); // px68k/hatari: eject + re-insert; then stores the overlays
+await EJS_emulator.flushSaves();     // saves + disk overlays
+```
+
+Tested in headless Edge: a real Atari ST write (TOS desktop "New Folder" on a formatted disk → exit → reload → the
+folder is still on the disk), Amiga ADF set (disk 1 + disk 3 written, disk 3 overlay applied only when read, disk 2
+untouched), single ADF loaded whole, whole-disk rewrite, REST store (file under `<account>/disk/<game>/`, other
+account sees nothing), off switch, changed server disk (not applied + message), exit path.

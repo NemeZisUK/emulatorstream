@@ -49,6 +49,7 @@ class EJS_GameManager {
         this.EJS.on("exit", () => {
             if (!this.EJS.failedToStart) {
                 this.EJS.saveAutoState("exit");
+                this.EJS.writeBackDisks();
                 this.saveSaveFiles();
                 this.functions.restart();
                 this.saveSaveFiles();

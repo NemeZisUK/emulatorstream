@@ -1,0 +1,20 @@
+--- a/libretro.c
++++ b/libretro.c
+@@ -3016,6 +3016,8 @@
+ {
+    if ( id == RETRO_MEMORY_SYSTEM_RAM )
+       return MEM;
++   if ( id == RETRO_MEMORY_SAVE_RAM )
++      return SRAM;
+    return NULL;
+ }
+ 
+@@ -3023,6 +3025,8 @@
+ {
+    if ( id == RETRO_MEMORY_SYSTEM_RAM )
+       return 0xc00000;
++   if ( id == RETRO_MEMORY_SAVE_RAM )
++      return sizeof(SRAM);
+     return 0;
+ }
+ 

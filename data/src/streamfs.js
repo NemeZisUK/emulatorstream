@@ -32,6 +32,8 @@ const PRELOAD_WAIT_MS = 100;
 const PRELOAD_YIELD_MS = 300;
 // Head reads of big Deflate members: output bytes served from a compressed prefix, for members at least this big
 const HEAD_OUT = 256 * 1024;
+// An on-demand file the core writes may grow to this size (or its own size if bigger)
+const MAX_GROW = 64 * 1024 * 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 // Emscripten (WASI) errno values
@@ -584,6 +586,11 @@ class EJS_LazyFile {
         // writtenBytes counts bytes the core wrote (disk saves); dirty = the RAM copy differs from the server file
         this.writtenBytes = 0;
         this.dirty = false;
+        // version changes on every write/resize; onLoad(file) runs as soon as the bytes are in, before they're read
+        this.version = 0;
+        this.onLoad = null;
+        this.maxSize = opts.maxSize || Math.max(MAX_GROW, this.size);
+        this.buf = null;
         this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0 };
     }
 
@@ -617,8 +624,27 @@ class EJS_LazyFile {
         } else {
             return false;
         }
-        this.bytes = this.member ? this.unpack(bytes) : bytes;
+        this.setLoaded(this.member ? this.unpack(bytes) : bytes);
         return true;
+    }
+
+    setLoaded(bytes) {
+        this.bytes = bytes;
+        this.buf = bytes;
+        if (!this.onLoad) return;
+        try {
+            this.onLoad(this);
+        } catch (e) {
+            console.warn("[EJS STREAM] onLoad failed for " + this.path, e);
+        }
+    }
+
+    // Replace the contents (e.g. saved disk changes put on top); the size follows
+    replaceBytes(bytes) {
+        this.bytes = bytes;
+        this.buf = bytes;
+        this.size = bytes.length;
+        this.version++;
     }
 
     unpack(raw) {
@@ -677,7 +703,7 @@ class EJS_LazyFile {
         if (this.error) throw this.error;
         if (this.bytes) return;
         if (this.size === 0) {
-            this.bytes = new Uint8Array(0);
+            this.setLoaded(new Uint8Array(0));
             return;
         }
         if (this.fromSource()) return;
@@ -775,16 +801,44 @@ class EJS_LazyFile {
         return res.bytes;
     }
 
-    // Writes stay inside the file's size (a disk image never grows); returns the byte count written
+    // Writes past the end grow the file up to maxSize; returns the byte count written
     write(pos, data) {
         if (this.error) throw this.error;
-        if (pos >= this.size) return 0;
         this.load();
-        const n = Math.min(data.length, this.size - pos);
+        const end = Math.min(pos + data.length, this.maxSize);
+        if (end <= pos) return 0;
+        if (end > this.size) this.resize(end);
+        const n = end - pos;
         this.bytes.set(data.subarray(0, n), pos);
         this.writtenBytes += n;
         this.dirty = true;
+        this.version++;
         return n;
+    }
+
+    // Shrink or grow (zero filled), e.g. a core rewriting the disk with fopen("wb")
+    truncate(size) {
+        if (this.error) throw this.error;
+        if (size > this.maxSize) return false;
+        this.load();
+        if (size !== this.size) {
+            this.resize(size);
+            this.dirty = true;
+            this.version++;
+        }
+        return true;
+    }
+
+    resize(size) {
+        if (size > this.buf.length) {
+            const grown = new Uint8Array(Math.min(this.maxSize, Math.max(size, this.buf.length * 2)));
+            grown.set(this.bytes);
+            this.buf = grown;
+        } else if (size > this.size) {
+            this.buf.fill(0, this.size, size);
+        }
+        this.bytes = this.buf.subarray(0, size);
+        this.size = size;
     }
 }
 
@@ -999,7 +1053,7 @@ class EJS_SliceFile {
 
 /**
  * Create a file at `path` in the Emscripten FS whose reads go to `sfile`. It is writable when sfile has a
- * write(pos, data) method, read-only otherwise. Its size never changes.
+ * write(pos, data) method, read-only otherwise. Its size changes only through sfile.truncate(size), if it has one.
  * onError(err) is called once with the first stream error (the core just sees EIO).
  */
 function mountStreamFile(FS, path, sfile, onError) {
@@ -1020,7 +1074,16 @@ function mountStreamFile(FS, path, sfile, onError) {
     const baseNode = node.node_ops;
     node.node_ops = Object.assign({}, baseNode, {
         setattr(n, attr) {
-            if (attr.size !== undefined && attr.size !== sfile.size) throw new FS.ErrnoError(EACCES);
+            if (attr.size !== undefined && attr.size !== sfile.size) {
+                if (!writable || typeof sfile.truncate !== "function") throw new FS.ErrnoError(EACCES);
+                let ok;
+                try {
+                    ok = sfile.truncate(attr.size);
+                } catch (e) {
+                    throw report(e);
+                }
+                if (!ok) throw new FS.ErrnoError(ENOSPC);
+            }
             const rest = Object.assign({}, attr);
             delete rest.size;
             return baseNode.setattr(n, rest);
@@ -1038,12 +1101,15 @@ function mountStreamFile(FS, path, sfile, onError) {
         },
         write(stream, buffer, offset, length, position) {
             if (!writable) throw new FS.ErrnoError(EACCES);
-            if (position >= sfile.size && length > 0) throw new FS.ErrnoError(ENOSPC);
+            if (position >= sfile.size && length > 0 && typeof sfile.truncate !== "function") throw new FS.ErrnoError(ENOSPC);
+            let n;
             try {
-                return sfile.write(position, new Uint8Array(buffer.buffer, buffer.byteOffset + offset, length));
+                n = sfile.write(position, new Uint8Array(buffer.buffer, buffer.byteOffset + offset, length));
             } catch (e) {
                 throw report(e);
             }
+            if (!n && length > 0) throw new FS.ErrnoError(ENOSPC);
+            return n;
         },
         allocate() {
             throw new FS.ErrnoError(EACCES);

@@ -55,6 +55,8 @@
   if (q.get("savenotice") === "0") window.EJS_saveNotice = false;
   // Auto save state on exit / tab hidden, resumed on the next start: &autostate=1
   if (q.get("autostate") === "1") window.EJS_autoSaveState = true;
+  // Disk writes kept between visits (default on): &savedisks=0 keeps them for this visit only
+  if (q.get("savedisks") === "0") window.EJS_saveDisks = false;
   // COI service worker: &coi=/data/coi-sw.js (needs dev server --sw-allowed for this page's scope), &coi=off removes it
   if (q.get("coi")) window.EJS_coiServiceWorker = q.get("coi") === "off" ? false : q.get("coi");
   // Manifest mode: &manifest=/games/x/manifest.json (&core= optional, the manifest's system is used otherwise)

@@ -14,6 +14,7 @@ import * as POLICY from "./streampolicy.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import { EJS_StateSlots, slotId } from "./statestore.js";
+import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
@@ -1045,6 +1046,7 @@ class EmulatorJS {
                     return null;
                 }
                 this.gameManager.FS.writeFile(`/${fileName}`, fileData);
+                if (type === this.downloadType.bios) this.noteBiosPath(`/${fileName}`);
                 return fileName;
             };
 
@@ -1496,6 +1498,7 @@ class EmulatorJS {
                 if (mode === "skip") continue;
                 const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
                 let fsPath = subdir ? subdir + "/" + f.path : f.path;
+                if (f.role === "bios") this.noteBiosPath("/" + fsPath);
                 if (mode === "members") {
                     const names = await this.mountZipMembers(f, onBytes, (n) => (total += n));
                     if (names) {
@@ -1511,6 +1514,7 @@ class EmulatorJS {
                     const member = members.get(f.path);
                     if (member) fsPath = renamed.get(f.path);
                     const lf = new EJS_LazyFile(s, f, { debug: this.debug, member });
+                    this.hookDiskLoad(lf, fsPath);
                     this.makeStreamDirs(fsPath);
                     mountStreamFile(this.gameManager.FS, "/" + fsPath, lf, (e) => this.onStreamError(e));
                     this.streamFiles.push(lf);
@@ -1632,6 +1636,7 @@ class EmulatorJS {
                 kind = "deflate, streamed (" + points.length + " restart points)";
             } else {
                 sf = new EJS_LazyFile(s, f, { member: e, path: name, debug: this.debug, source: zip });
+                this.hookDiskLoad(sf, name);
                 lazyByName.set(name.toLowerCase(), sf);
                 if (m.big) unindexed.push(sf);
                 kind = "deflate, on demand";
@@ -1803,7 +1808,144 @@ class EmulatorJS {
             this.saveSync = sync;
             sync.start();
         }
+        await this.prepareDiskWrites(picked, id);
         if (this.debug) console.log("[EJS SAVES] " + id.dir + " (" + id.source + ")" + (id.moved.length ? ", moved " + id.moved.join(", ") : ""));
+    }
+    noteBiosPath(path) {
+        if (!this.biosFsPaths) this.biosFsPaths = new Set();
+        this.biosFsPaths.add(path.replace(/\/+/g, "/"));
+    }
+    hookDiskLoad(lf, fsPath) {
+        lf.mountPath = fsPath;
+        lf.onLoad = () => {
+            if (this.diskOverlays) this.diskOverlays.loaded(fsPath);
+        };
+    }
+    // Disk images the game may write (on-demand disks + disks loaded whole into MEMFS): [{ path, bytes, version, setBytes }]
+    writableDisks() {
+        const FS = this.gameManager.FS;
+        const isDisk = (p) => CONSTS.diskImageExtensions.includes(p.split(".").pop().toLowerCase());
+        const out = [];
+        const mounted = new Set();
+        for (const sf of this.streamFiles || []) {
+            if (sf.mountPath) mounted.add("/" + sf.mountPath);
+            if (!(sf instanceof EJS_LazyFile) || !sf.mountPath || !isDisk(sf.mountPath)) continue;
+            out.push({ path: sf.mountPath, bytes: () => sf.bytes, version: () => sf.version, setBytes: (b) => sf.replaceBytes(b) });
+        }
+        const skip = new Set(["dev", "proc", "home", "tmp", "data", "shader"].concat(Object.values(CONSTS.biosSubdir)));
+        const bios = this.biosFsPaths || new Set();
+        const walk = (dir, depth) => {
+            let names = [];
+            try {
+                names = FS.readdir(dir);
+            } catch (e) {
+                return;
+            }
+            for (const n of names) {
+                if (n === "." || n === ".." || (depth === 0 && skip.has(n))) continue;
+                const p = (dir === "/" ? "" : dir) + "/" + n;
+                let node;
+                try {
+                    node = FS.lookupPath(p).node;
+                } catch (e) {
+                    continue;
+                }
+                if (FS.isDir(node.mode)) {
+                    if (depth < 4) walk(p, depth + 1);
+                    continue;
+                }
+                // Streamed files have no contents (read-only, or tracked above)
+                if (!FS.isFile(node.mode) || mounted.has(p) || bios.has(p) || !isDisk(n) || !node.contents) continue;
+                const cur = () => {
+                    try {
+                        return FS.lookupPath(p).node;
+                    } catch (e) {
+                        return null;
+                    }
+                };
+                out.push({
+                    path: p.slice(1),
+                    bytes: () => {
+                        const nd = cur();
+                        return nd && nd.contents ? nd.contents.subarray(0, nd.usedBytes) : null;
+                    },
+                    version: () => {
+                        const nd = cur();
+                        return nd ? nd.usedBytes + ":" + (nd.timestamp || +nd.mtime || 0) + ":" + (nd.contents ? nd.contents.length : 0) : "gone";
+                    },
+                    setBytes: (b) => FS.writeFile(p, b)
+                });
+            }
+        };
+        walk("/", 0);
+        return out;
+    }
+    // Writes to the game's disks are kept as overlays in the save store (kind "disk"), never sent to the game server
+    async prepareDiskWrites(picked, id) {
+        if (this.config.saveDisks === false) return;
+        let disks;
+        try {
+            disks = this.writableDisks();
+        } catch (e) {
+            console.warn("[EJS DISKS] Could not list the game's disks", e);
+            return;
+        }
+        if (!disks.length) return;
+        const loc = (t) => this.frontend.localization(t);
+        const overlays = new EJS_DiskOverlays({
+            onMismatch: (path, why) => {
+                console.warn("[EJS DISKS] Saved changes for " + path + " not used: " + why);
+                this.frontend.displayMessage(loc("Saved disk changes not used") + " (" + path.split("/").pop() + "): " + loc(why), 6000, undefined, "error");
+            },
+            onApplied: (path, pages) => {
+                if (this.debug) console.log("[EJS DISKS] Saved changes put back on " + path + " (" + pages + " page(s))");
+            }
+        });
+        for (const d of disks) overlays.add(d.path, d);
+        const sync = new EJS_SaveSync({
+            store: picked.store,
+            scope: { kind: "disk", game: id.key, account: id.account },
+            fs: overlays.fs(),
+            onError: (e, failures) => {
+                console.warn("[EJS DISKS] " + e.message);
+                if (failures === 1) this.frontend.displayMessage(loc("Disk changes couldn't be stored, retrying") + ": " + e.message, 6000, undefined, "error");
+            }
+        });
+        this.diskOverlays = overlays;
+        try {
+            const got = await sync.pull();
+            if (this.debug) console.log("[EJS DISKS] " + disks.length + " writable disk(s), " + got.files + " saved overlay(s)");
+        } catch (e) {
+            // The game still runs; this visit's disk writes aren't stored so they can't replace the stored ones
+            console.warn("[EJS DISKS] Could not load saved disk changes", e);
+            this.diskLoadError = e.message;
+            return;
+        }
+        this.diskSync = sync;
+        sync.start();
+    }
+    /**
+     * Cores that keep a disk in their own memory and write it to the file only on eject (px68k, hatari):
+     * eject + re-insert the current disk so changes reach the file. Resolves once the overlays are stored.
+     */
+    writeBackDisks() {
+        if (!this.started || !CONSTS.diskWritebackCores.includes(this.getCore())) return this.storeDisks(true);
+        try {
+            if (this.gameManager.getDiskCount() > 0) this.gameManager.setCurrentDisk(this.gameManager.getCurrentDisk());
+        } catch (e) {
+            console.warn("[EJS DISKS] Could not write the disk back", e);
+        }
+        return this.storeDisks(true);
+    }
+    storeDisks(force) {
+        if (!this.diskSync) return Promise.resolve();
+        try {
+            if (force) this.diskOverlays.invalidate();
+            this.diskSync.check();
+        } catch (e) {
+            console.warn("[EJS DISKS] Could not check the disks", e);
+        }
+        return this.diskSync.flush(force);
     }
     // This game's files from the old IDBFS save folder: its own folder, or flat/core-folder files named after the boot file
     async restoreLegacySaves(id) {
@@ -1822,6 +1964,7 @@ class EmulatorJS {
     }
     // Push changed save files to the store (after RetroArch writes them)
     storeSaves() {
+        this.storeDisks(false);
         if (!this.saveSync) return;
         try {
             this.saveSync.check();
@@ -1830,19 +1973,29 @@ class EmulatorJS {
         }
     }
     finishSaves() {
-        return this.saveSync ? this.saveSync.finish() : Promise.resolve();
+        if (this.diskOverlays) this.diskOverlays.invalidate();
+        return Promise.all([
+            this.saveSync ? this.saveSync.finish() : Promise.resolve(),
+            this.diskSync ? this.diskSync.finish() : Promise.resolve()
+        ]);
     }
-    // Resolves once every changed save file is in the store
+    // Resolves once every changed save file and disk overlay is in the store
     flushSaves() {
         if (this.started) this.gameManager.saveSaveFiles();
-        return this.saveSync ? this.saveSync.flush(true) : Promise.resolve();
+        return Promise.all([this.saveSync ? this.saveSync.flush(true) : Promise.resolve(), this.storeDisks(true)]);
     }
     // { mode, signedIn, syncing, loadError, pending, pushed, ... }
     saveStorage() {
         const s = this.saveStoreInfo;
         if (!s) return null;
+        const disks = this.diskOverlays ? {
+            syncing: !!this.diskSync,
+            loadError: this.diskLoadError || null,
+            files: this.diskOverlays.status(),
+            sync: this.diskSync ? this.diskSync.status() : null
+        } : null;
         return Object.assign({ mode: s.mode, signedIn: s.signedIn, syncing: !!this.saveSync, loadError: this.saveLoadError || null, storeError: s.error || null },
-            this.saveSync ? this.saveSync.status() : {});
+            this.saveSync ? this.saveSync.status() : {}, { disks });
     }
     computeSaveIdentity() {
         const s = this.stream;
