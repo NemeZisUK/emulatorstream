@@ -14,7 +14,7 @@ import * as POLICY from "./streampolicy.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import { EJS_StateSlots, slotId } from "./statestore.js";
-import { EJS_Cheevos } from "./cheevos.js";
+import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount, forgetAccount } from "./cheevos.js";
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
@@ -1961,17 +1961,82 @@ class EmulatorJS {
     createCheevos() {
         const c = this.config;
         if (c.achievements === false || typeof c.raProxy !== "string" || !c.raProxy) return null;
+        const account = pickAccount(c, this.cheevosStorage());
         return new EJS_Cheevos({
             proxy: new URL(c.raProxy, location.href).toString(),
-            user: c.raUser,
-            token: c.raToken,
+            user: account.user,
+            token: account.token,
+            source: account.source,
+            canSignIn: account.canSignIn,
+            getAccount: typeof c.raAccount === "function" ? c.raAccount : null,
             hash: c.raHash,
+            hardcore: hardcoreWanted(c),
+            badges: c.raBadges !== false,
             onEvent: (e) => this.callEvent("achievement", e)
         });
     }
+    cheevosStorage() {
+        try {
+            return (window.localStorage && !this.config.disableLocalStorage) ? window.localStorage : null;
+        } catch (e) {
+            return null;
+        }
+    }
     cheevosInfo() {
         if (!this.cheevos) return null;
-        return { configured: this.cheevos.configured, user: this.cheevos.user, requests: this.cheevos.requests, events: this.cheevos.events.slice() };
+        const c = this.cheevos;
+        return {
+            configured: c.configured, user: c.user, source: c.source, canSignIn: c.canSignIn,
+            hardcore: c.hardcoreActive, accountError: c.accountError,
+            requests: c.requests, events: c.events.slice()
+        };
+    }
+    hardcoreActive() {
+        return !!(this.cheevos && this.cheevos.hardcoreActive);
+    }
+    // True (with a notice) when hardcore mode forbids this action; keys are in cheevos.js HARDCORE_BLOCKS
+    hardcoreBlocks(what, quiet) {
+        if (!this.hardcoreActive()) return false;
+        if (!quiet && this.frontend) {
+            this.frontend.displayMessage(HARDCORE_BLOCKS[what] || what, 3000, ": " + this.frontend.localization("not allowed in hardcore mode"), "error");
+        }
+        if (this.debug) console.log("[EJS CHEEVOS] Hardcore blocked " + what);
+        return true;
+    }
+    /**
+     * Player sign-in from the menu: the password goes once through the proxy for a token, only user + token are kept.
+     * Achievements turn on the next time the game loads (the core reads the account at start).
+     */
+    async cheevosSignIn(user, password) {
+        const c = this.cheevos;
+        const storage = this.cheevosStorage();
+        if (!c || !c.canSignIn || !storage) throw new Error("Sign-in is not available on this site");
+        const got = await EJS_Cheevos.login({ proxy: c.proxy, user, password });
+        storeAccount(storage, got);
+        this.callEvent("cheevosAccount", { signedIn: true, user: got.user });
+        return got;
+    }
+    cheevosSignOut() {
+        const c = this.cheevos;
+        const storage = this.cheevosStorage();
+        if (!c || !c.canSignIn || !storage) return false;
+        forgetAccount(storage);
+        this.callEvent("cheevosAccount", { signedIn: false });
+        return true;
+    }
+    // Stores saves/auto state, then reloads the page (used after sign-in/out)
+    async reloadPage() {
+        try {
+            if (this.started && !this.failedToStart) {
+                this.gameManager.saveSaveFiles();
+                const auto = this.saveAutoState("exit");
+                const waits = [auto, this.saveSync ? this.saveSync.finish() : null].filter(Boolean);
+                await Promise.race([Promise.allSettled(waits), new Promise((r) => setTimeout(r, 5000))]);
+            }
+        } catch (e) {
+            console.warn("[EJS] Could not store saves before reload", e);
+        }
+        location.reload();
     }
     hookDiskLoad(lf, fsPath) {
         lf.mountPath = fsPath;
@@ -2294,6 +2359,7 @@ class EmulatorJS {
         const id = slotId(slot == null ? this.currentStateSlot() : slot);
         const loc = (t) => this.frontend.localization(t);
         if (!id || !this.stateSlots || !this.started) return false;
+        if (this.hardcoreBlocks("loadState", opts.quiet)) return false;
         if (id === "1") await this.adoptBrowserState();
         let data;
         try {
@@ -2375,6 +2441,7 @@ class EmulatorJS {
     // On start: load the auto state when auto-save is on and the host didn't give a start state
     async resumeAutoState() {
         if (!this.autoStateEnabled() || this.config.loadState || this.isNetplay || !this.stateSlots) return false;
+        if (this.hardcoreBlocks("loadState", true)) return false;
         let data;
         try {
             data = await this.stateSlots.load("auto");
@@ -2390,6 +2457,11 @@ class EmulatorJS {
     }
     async startGame() {
         if (!(await this.checkBios())) return;
+        if (this.cheevos) {
+            await this.cheevos.resolveAccount();
+            if (this.cheevos.accountError) console.warn("[EJS CHEEVOS] EJS_raAccount failed, achievements are off: " + this.cheevos.accountError);
+            if (this.cheevos.hardcoreActive) this.rewindEnabled = false;
+        }
         this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e)).then(() => this.runGame());
     }
     runGame() {
@@ -3341,7 +3413,9 @@ class EmulatorJS {
                 if (this.isSlowMotion) this.gameManager.toggleSlowMotion(1);
             }, 10);
         } else if (option === "slowMotion") {
-            if (value === "enabled") {
+            if (value === "enabled" && this.hardcoreBlocks("slowMotion")) {
+                this.isSlowMotion = false;
+            } else if (value === "enabled") {
                 this.isSlowMotion = true;
                 this.gameManager.toggleSlowMotion(1);
             } else if (value === "disabled") {
@@ -3411,6 +3485,7 @@ class EmulatorJS {
     }
     cheatChanged(checked, code, index) {
         if (!this.gameManager) return;
+        if (checked && this.hardcoreBlocks("cheats")) return;
         this.gameManager.setCheat(index, checked, code);
     }
 

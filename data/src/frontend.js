@@ -3238,6 +3238,134 @@ class EJS_Frontend {
             addToMenu(this.localization("Auto Disc Swap"), SETTING_IDS.autoDiscSwap, onOff, s.autoDiscSwap ? "enabled" : "disabled", menu, true);
         }
     }
+    // "RetroAchievements" settings: account status + sign in/out (rows run actions, nothing is stored as a setting)
+    addCheevosMenu(createSettingParent, home) {
+        const c = this.ejs.cheevos;
+        if (!c) return;
+        const menu = createSettingParent(true, "RetroAchievements", home);
+        const row = (text, onClick) => {
+            const bar = this.ejs.createElement("div");
+            bar.classList.add("ejs_settings_main_bar");
+            const span = this.ejs.createElement("span");
+            span.innerText = text;
+            bar.appendChild(span);
+            if (onClick) this.ejs.addEventListener(bar, "click", onClick);
+            else bar.style.cursor = "default";
+            menu.appendChild(bar);
+            return span;
+        };
+        const loc = (t) => this.localization(t);
+        if (c.source === "host") {
+            row(c.user ? loc("Signed in by this site as") + " " + c.user : loc("Signed in by this site"));
+        } else if (c.configured) {
+            row(loc("Signed in as") + " " + c.user);
+            if (c.canSignIn) row(loc("Sign out"), () => this.showCheevosSignOut());
+        } else if (c.canSignIn) {
+            row(loc("Not signed in"));
+            row(loc("Sign in") + "…", () => this.showCheevosSignIn());
+        } else {
+            row(loc("Not signed in"));
+        }
+        if (c.configured || c.source === "host") {
+            row(loc("Mode") + ": " + (c.hardcoreActive ? loc("Hardcore") : loc("Softcore")));
+        }
+    }
+    cheevosPopup(titleText) {
+        const popups = this.createSubPopup();
+        this.currentPopup = popups;
+        this.game.appendChild(popups[0]);
+        const popup = popups[1];
+        popup.classList.add("small_popup");
+        popup.style.width = "100%";
+        const title = this.ejs.createElement("h2");
+        title.innerText = this.localization(titleText);
+        popup.appendChild(title);
+        const close = () => {
+            popups[0].remove();
+            if (this.currentPopup === popups) this.currentPopup = null;
+        };
+        const addButton = (text, onClick) => {
+            const b = this.ejs.createElement("button");
+            b.type = "button";
+            b.classList.add("ejs_button_button");
+            b.classList.add("ejs_popup_submit");
+            b.style.margin = "4px";
+            b.innerText = this.localization(text);
+            this.ejs.addEventListener(b, "click", onClick);
+            popup.appendChild(b);
+            return b;
+        };
+        const text = (t, opts = {}) => {
+            const p = this.ejs.createElement("p");
+            p.innerText = t;
+            if (opts.small) p.style.fontSize = "0.85em";
+            if (opts.error) p.style.color = "#ff6b6b";
+            popup.appendChild(p);
+            return p;
+        };
+        return { popup, close, addButton, text };
+    }
+    // Offered after sign in/out because the core reads the account only when the game starts
+    showCheevosReload(message) {
+        const p = this.cheevosPopup("RetroAchievements");
+        p.text(message);
+        p.addButton("Reload now", () => {
+            p.close();
+            this.ejs.reloadPage();
+        });
+        p.addButton("Later", p.close);
+    }
+    showCheevosSignIn() {
+        const p = this.cheevosPopup("Sign in to RetroAchievements");
+        const field = (label, type, autocomplete) => {
+            const l = this.ejs.createElement("label");
+            l.style.display = "block";
+            l.style.margin = "6px 0";
+            l.innerText = this.localization(label);
+            const input = this.ejs.createElement("input");
+            input.type = type;
+            input.autocomplete = autocomplete;
+            input.style.width = "100%";
+            input.style.display = "block";
+            l.appendChild(input);
+            p.popup.appendChild(l);
+            return input;
+        };
+        const user = field("User name", "text", "username");
+        const pass = field("Password", "password", "current-password");
+        const status = p.text("");
+        p.text(this.localization("Your password is sent once to RetroAchievements (through this site) for a login token. Only the token is kept, in this browser."), { small: true });
+        let busy = false;
+        const submit = async () => {
+            if (busy || !user.value.trim() || !pass.value) return;
+            busy = true;
+            status.style.color = "";
+            status.innerText = this.localization("Signing in") + "…";
+            try {
+                const got = await this.ejs.cheevosSignIn(user.value.trim(), pass.value);
+                pass.value = "";
+                p.close();
+                this.showCheevosReload(this.localization("Signed in as") + " " + got.user + ". " + this.localization("Achievements turn on when the game is loaded again."));
+            } catch (e) {
+                pass.value = "";
+                status.style.color = "#ff6b6b";
+                status.innerText = e.message || String(e);
+            }
+            busy = false;
+        };
+        this.ejs.addEventListener(pass, "keydown", (e) => {
+            if (e.key === "Enter") submit();
+            e.stopPropagation();
+        });
+        this.ejs.addEventListener(user, "keydown", (e) => e.stopPropagation());
+        p.addButton("Sign in", submit);
+        p.addButton("Cancel", p.close);
+        user.focus();
+    }
+    showCheevosSignOut() {
+        if (!this.ejs.cheevosSignOut()) return;
+        this.showCheevosReload(this.localization("Signed out of RetroAchievements") + ". " + this.localization("Achievements stay on until the game is loaded again."));
+    }
     setupSettingsMenu() {
         this.settingsMenu = this.ejs.createElement("div");
         this.settingsMenu.classList.add("ejs_settings_parent");
@@ -3500,6 +3628,7 @@ class EJS_Frontend {
         }
 
         this.addStreamingMenu(createSettingParent, addToMenu, home);
+        this.addCheevosMenu(createSettingParent, home);
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);
 

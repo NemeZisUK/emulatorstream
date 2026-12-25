@@ -2,7 +2,7 @@
 // Unit tests for the RetroAchievements glue (data/src/cheevos.js) and proxy (ra-proxy.mjs).
 // node tools/emulatorstream/test-cheevos.mjs
 import { EventEmitter } from "node:events";
-import { EJS_Cheevos, EJS_CheevosError } from "../../data/src/cheevos.js";
+import { EJS_Cheevos, EJS_CheevosError, ACCOUNT_KEY, HARDCORE_APPROVED, HARDCORE_BLOCKS, readStoredAccount, storeAccount, forgetAccount, pickAccount, hardcoreWanted } from "../../data/src/cheevos.js";
 import { checkTarget, clientUserAgent, createRaProxyHandler } from "./ra-proxy.mjs";
 
 let pass = 0, fail = 0;
@@ -130,6 +130,65 @@ try {
 } catch (e) {
     check("login non-json throws", e instanceof EJS_CheevosError && /HTTP 502/.test(e.message), e.message);
 }
+
+// account store + pick
+class MemStorage {
+    constructor() { this.m = new Map(); }
+    getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }
+    setItem(k, v) { this.m.set(k, String(v)); }
+    removeItem(k) { this.m.delete(k); }
+}
+const st = new MemStorage();
+check("stored none", readStoredAccount(st) === null);
+storeAccount(st, { user: " Me ", token: " tok " });
+check("stored roundtrip", JSON.stringify(readStoredAccount(st)) === JSON.stringify({ user: "Me", token: "tok" }));
+check("stored no password", !/password|pw/i.test(st.getItem(ACCOUNT_KEY)));
+st.setItem(ACCOUNT_KEY, "{bad");
+check("stored junk", readStoredAccount(st) === null);
+st.setItem(ACCOUNT_KEY, JSON.stringify({ user: "a" }));
+check("stored no token", readStoredAccount(st) === null);
+storeAccount(st, { user: "Me", token: "tok" });
+let a = pickAccount({}, st);
+check("pick player", a.source === "player" && a.user === "Me" && a.token === "tok" && a.canSignIn);
+a = pickAccount({ raUser: "Host", raToken: "ht" }, st);
+check("pick host wins", a.source === "host" && a.user === "Host" && !a.canSignIn);
+a = pickAccount({ raUser: "Host" }, st);
+check("pick host user only → player", a.source === "player");
+a = pickAccount({ raAccount: () => ({}) }, st);
+check("pick host getter", a.source === "host" && a.user === "" && !a.canSignIn);
+a = pickAccount({ raLogin: false }, st);
+check("pick login off", a.source === "none" && !a.canSignIn && a.user === "");
+a = pickAccount({}, null);
+check("pick no storage", a.source === "none" && !a.canSignIn);
+forgetAccount(st);
+a = pickAccount({}, st);
+check("pick after forget", a.source === "none" && a.canSignIn);
+forgetAccount({ removeItem() { throw new Error("blocked"); } });
+check("forget blocked ok", true);
+
+// hardcore
+check("hardcore off default", !hardcoreWanted({}));
+check("hardcore not approved", HARDCORE_APPROVED === false && !hardcoreWanted({ raHardcore: true }));
+check("hardcore test flag", hardcoreWanted({ raHardcore: true, raHardcoreTest: true }));
+check("hardcore test flag alone", !hardcoreWanted({ raHardcoreTest: true }));
+const hc = new EJS_Cheevos({ proxy: "p", user: "u", token: "t", hardcore: true });
+check("hardcore cfg", /^cheevos_hardcore_mode_enable = true$/m.test(hc.cfgLines()) && hc.hardcoreActive);
+check("hardcore inactive without account", !new EJS_Cheevos({ proxy: "p", hardcore: true }).hardcoreActive);
+check("hardcore blocks list", ["loadState", "rewind", "slowMotion", "cheats"].every((k) => typeof HARDCORE_BLOCKS[k] === "string"));
+check("badges default on", /^cheevos_badges_enable = true$/m.test(c.cfgLines()));
+check("badges off", /^cheevos_badges_enable = false$/m.test(new EJS_Cheevos({ proxy: "p", user: "u", token: "t", badges: false }).cfgLines()));
+
+// host getter
+const cg = new EJS_Cheevos({ proxy: "p", source: "host", getAccount: async () => ({ user: " G ", token: "gt" }) });
+check("getter before", !cg.configured);
+check("getter resolves", (await cg.resolveAccount()) === true && cg.user === "G" && cg.token === "gt" && cg.getAccount === null);
+const cgSync = new EJS_Cheevos({ proxy: "p", getAccount: () => ({ user: "S", token: "st" }) });
+check("getter sync", (await cgSync.resolveAccount()) && cgSync.user === "S");
+const cgBad = new EJS_Cheevos({ proxy: "p", user: "x", token: "y", getAccount: async () => { throw new Error("no link"); } });
+check("getter error → off", (await cgBad.resolveAccount()) === false && cgBad.accountError === "no link" && cgBad.cfgLines() === "cheevos_enable = false\n");
+const cgNull = new EJS_Cheevos({ proxy: "p", getAccount: async () => null });
+check("getter null → off", (await cgNull.resolveAccount()) === false && !cgNull.accountError);
+check("no getter keeps", (await new EJS_Cheevos({ proxy: "p", user: "u", token: "t" }).resolveAccount()) === true);
 
 console.log(`${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

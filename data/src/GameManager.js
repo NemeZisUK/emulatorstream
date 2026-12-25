@@ -265,8 +265,7 @@ class EJS_GameManager {
             "video_smooth = false\n" +
             "fastforward_ratio = 3.0\n" +
             "slowmotion_ratio = 3.0\n" +
-            (this.EJS.rewindEnabled ? "rewind_enable = true\n" : "") +
-            (this.EJS.rewindEnabled ? "rewind_granularity = 6\n" : "") +
+            (this.EJS.rewindEnabled && !this.EJS.hardcoreActive() ? "rewind_enable = true\nrewind_granularity = 6\n" : "") +
             "savefile_directory = \"" + (this.saveDir || SAVE_ROOT) + "\"\n" +
             (this.EJS.cheevos ? this.EJS.cheevos.cfgLines() : "cheevos_enable = false\n");
 
@@ -323,6 +322,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         return this.Module.EmulatorJSGetState();
     }
     loadState(state) {
+        if (this.EJS.hardcoreBlocks("loadState")) return false;
         try {
             this.FS.unlink("game.state");
         } catch(e) {}
@@ -366,6 +366,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
     }
     quickLoad(slot) {
         if (!slot) slot = 1;
+        if (this.EJS.hardcoreBlocks("loadState")) return;
         (async () => {
             let name = slot + "-quick.state";
             this.clearEJSResetTimer();
@@ -398,10 +399,10 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
             if (index === 27) {
                 this.functions.toggleFastForward(this.EJS.isFastForward ? !value : value);
             }
-            if (index === 29) {
+            if (index === 29 && !(value && this.EJS.hardcoreBlocks("slowMotion"))) {
                 this.functions.toggleSlowMotion(this.EJS.isSlowMotion ? !value : value);
             }
-            if (index === 28) {
+            if (index === 28 && !(value && this.EJS.hardcoreBlocks("rewind"))) {
                 if (this.EJS.rewindEnabled) {
                     this.functions.toggleRewind(value);
                 }
@@ -522,6 +523,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         this.functions.setVariable(option, value);
     }
     setCheat(index, enabled, code) {
+        if (enabled && this.EJS.hardcoreBlocks("cheats", true)) return;
         this.functions.setCheat(index, enabled, code);
     }
     resetCheat() {

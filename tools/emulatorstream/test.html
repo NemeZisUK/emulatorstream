@@ -60,6 +60,10 @@
   if (q.get("rauser")) window.EJS_raUser = q.get("rauser");
   if (q.get("ratoken")) window.EJS_raToken = q.get("ratoken");
   if (q.get("rahash")) window.EJS_raHash = q.get("rahash");
+  // &ralogin=0 (no player sign-in) &rabadges=0 &rahardcore=test (hardcore rules, test only)
+  if (q.get("ralogin") === "0") window.EJS_raLogin = false;
+  if (q.get("rabadges") === "0") window.EJS_raBadges = false;
+  if (q.get("rahardcore") === "test") { window.EJS_raHardcore = true; window.EJS_raHardcoreTest = true; }
   if (q.get("storetoken")) window.EJS_storageToken = q.get("storetoken");
   if (q.get("savenotice") === "0") window.EJS_saveNotice = false;
   // Auto save state on exit / tab hidden, resumed on the next start: &autostate=1
