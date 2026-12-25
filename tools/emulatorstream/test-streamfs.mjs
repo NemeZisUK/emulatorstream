@@ -469,6 +469,71 @@ await withServer(8804, [], async (base) => {
     });
 }
 
+// ---------- background preload: whole file into RAM ----------
+const pagesInCache = (cache, sf) => [...cache.map.keys()].filter((k) => k.startsWith(sf.id + ":")).length;
+await withServer(8840, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const cache = new EJS_BlockCache(64 * 1024 * 1024);
+    const sf = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange, pageSize: BS });
+    readAt(sf, BS * 7, 10);
+    eq([sf.preloadedBytes, sf.preloadDone], [0, false], "preload: nothing before preload()");
+    const p = sf.preload();
+    eq(sf.preload(), p, "preload: one run at a time");
+    eq(pagesInCache(cache, sf), 0, "preload: cached pages moved into the RAM copy");
+    eq([await p, sf.preloadDone, sf.preloadedBytes, sf.havePages], [true, true, big.length, sf.blocks], "preload: whole file in RAM");
+    ok(same(sf.full, big), "preload: RAM copy matches the file");
+    syncCalls = [];
+    let good = true;
+    for (let k = 0; k < 100; k++) {
+        const pos = Math.floor(Math.random() * big.length), len = 1 + Math.floor(Math.random() * BS * 3);
+        if (!same(readAt(sf, pos, len), big.subarray(pos, Math.min(big.length, pos + len)))) good = false;
+        await wait(0);
+    }
+    eq([good, syncCalls.length, pagesInCache(cache, sf), sf.inflight.size], [true, 0, 0, 0], "preload: reads from RAM, no requests, no read-ahead");
+    eq(await sf.preload(), true, "preload: done stays done");
+    // A cache smaller than the file doesn't limit the RAM copy
+    const tiny = new EJS_BlockCache(2 * BS);
+    const sf2 = await EJS_StreamFile.open(s, s.files[1], tiny, { syncGet: syncGetWithRange, pageSize: BS });
+    eq([await sf2.preload(), same(sf2.full, big), tiny.evicted], [true, true, 0], "preload: small cache, whole file, nothing evicted");
+});
+await withServer(8841, ["--throttle", "8"], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: BS });
+    const p = sf.preload();
+    await wait(700);
+    sf.stopPreload();
+    const r = await p;
+    const part = sf.preloadedBytes;
+    ok(!r && !sf.preloadDone && part > BS && part < big.length, "preload: stop keeps what arrived", `${r} ${part}`);
+    ok(same(readAt(sf, 0, big.length), big), "preload: stopped file still reads correctly");
+    // Restart, then a blocking miss at the end: the core's read wins, preload still completes
+    const sf3 = await EJS_StreamFile.open(s, s.files[1], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: BS });
+    const p3 = sf3.preload();
+    await wait(300);
+    syncCalls = [];
+    ok(same(readAt(sf3, big.length - 1000, 1000), big.subarray(big.length - 1000)), "preload: blocking miss during preload");
+    eq(syncCalls.length, 1, "preload: miss = one sync request");
+    eq([await p3, same(sf3.full, big)], [true, true], "preload: completes after the miss");
+});
+{
+    const zlib = await import("node:zlib");
+    const st = bytes(500000, 21);
+    const deflated = zlib.deflateRawSync(st);
+    fs.writeFileSync(path.join(tmp, "g/pz.zip"), Buffer.concat([bytes(100, 1), deflated]));
+    const member = { name: "D.ST", method: 8, dataOffset: 100, csize: deflated.length, size: st.length, crc32: zlib.crc32(st).toString(16).padStart(8, "0") };
+    await withServer(8842, [], async (base) => {
+        const s = await EJS_Stream.open({ emulatorstream: 1, base, boot: "pz.zip", files: [{ path: "pz.zip", size: 100 + deflated.length }] });
+        const zip = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange });
+        const lf = new EJS_LazyFile(s, s.files[0], { syncGet: syncGetWithRange, member, source: zip });
+        await zip.preload();
+        syncCalls = [];
+        ok(same(readAt(lf, 0, st.length), st), "preload: zip member unpacked from the zip's RAM copy");
+        eq([syncCalls.length, lf.stats.syncRequests, lf.stats.aheadRequests], [0, 0, 0], "preload: zip member needs no request");
+        const lf2 = new EJS_LazyFile(s, s.files[0], { syncGet: syncGetWithRange, member, source: zip });
+        eq([lf2.fetch(), lf2.loaded], [null, true], "preload: background fetch of a member = from RAM");
+    });
+}
+
 // ---------- FS node ----------
 await withServer(8800, [], async (base) => {
     fs.writeFileSync(path.join(tmp, "g/disc.bin"), big);

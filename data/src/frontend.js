@@ -1,4 +1,5 @@
 import { EJS_license } from "./license.js";
+import { SETTING_IDS, CACHE_CHOICES } from "./streampolicy.js";
 
 import "./vendor/nipplejs.js";
 
@@ -3210,6 +3211,39 @@ class EJS_Frontend {
             }
         }
     }
+    // "Streaming" settings for games read from a server; settings the host locked (EJS_streamLock) are left out
+    addStreamingMenu(createSettingParent, addToMenu, home) {
+        const url = this.ejs.config.gameUrl;
+        const remote = this.ejs.stream || this.ejs.config.gameManifest || (typeof url === "string" && !/^(blob|data):/i.test(url));
+        if (!remote) return;
+        const s = this.ejs.streamSettings();
+        const locked = new Set(s.locked);
+        const discSet = this.ejs.stream && this.ejs.stream.discs.length > 1;
+        if (["mode", "cacheSize", "preload"].every((k) => locked.has(k)) && (locked.has("autoDiscSwap") || !discSet)) return;
+        const restart = " (" + this.localization("Requires restart") + ")";
+        const onOff = { "enabled": this.localization("Enabled"), "disabled": this.localization("Disabled") };
+        const menu = createSettingParent(true, "Streaming", home);
+        if (!locked.has("mode")) {
+            addToMenu(this.localization("Streaming Mode") + restart, SETTING_IDS.mode, {
+                "auto": this.localization("Auto"),
+                "stream": this.localization("Stream when possible"),
+                "whole": this.localization("Load whole into memory")
+            }, s.mode, menu, true);
+        }
+        if (!locked.has("cacheSize")) {
+            const cache = { "auto": this.localization("Auto") };
+            for (const mb of CACHE_CHOICES.slice(1)) cache[mb] = mb + " MB";
+            const current = s.cacheMB === null ? "auto" : String(s.cacheMB);
+            if (!(current in cache)) cache[current] = current + " MB";
+            addToMenu(this.localization("Stream Cache Size") + restart, SETTING_IDS.cacheSize, cache, current, menu, true);
+        }
+        if (!locked.has("preload")) {
+            addToMenu(this.localization("Background Preload"), SETTING_IDS.preload, onOff, s.preload ? "enabled" : "disabled", menu, true);
+        }
+        if (!locked.has("autoDiscSwap") && discSet) {
+            addToMenu(this.localization("Auto Disc Swap"), SETTING_IDS.autoDiscSwap, onOff, s.autoDiscSwap ? "enabled" : "disabled", menu, true);
+        }
+    }
     setupSettingsMenu() {
         this.settingsMenu = this.ejs.createElement("div");
         this.settingsMenu.classList.add("ejs_settings_parent");
@@ -3470,6 +3504,8 @@ class EJS_Frontend {
                 "disabled": this.localization("Disabled")
             }, this.ejs.config.threads === true ? "enabled" : "disabled", home);
         }
+
+        this.addStreamingMenu(createSettingParent, addToMenu, home);
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);
 

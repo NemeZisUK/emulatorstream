@@ -130,6 +130,28 @@ After start, once a streamed file has fetched 2 MB, the link speed is checked on
 (about 6 Mbit/s for 1x CD systems, 11 Mbit/s for 2x, 23 Mbit/s for PSP/DOS) read-ahead doubles and the player sees
 "Slow connection (N Mbit/s): expect pauses while loading". `emulator.streamStats()` reports `budget` and `link`.
 
+#### 2.1.1 Streaming settings (host + player)
+The player's settings menu has a **Streaming** section for games read from a server. Each choice is saved per game
+with the other settings. **The player's choice wins unless the host locks that setting.**
+
+| Setting | Player values | Host default | Effect |
+|---|---|---|---|
+| `mode` | Auto / Stream when possible / Load whole into memory | `EJS_streamMode = "auto" \| "stream" \| "whole"` | auto = the rules above; stream = probe and stream wherever the server allows (as `EJS_streamGameUrl = true`, zip members + lazy disks on); whole = every file loaded into RAM before start (disks of a set too, seek indexes skipped), still checked against the RAM budget first. Needs a restart. |
+| `cacheSize` | Auto, 32, 64, 128, 256 MB | `EJS_streamCacheSize` (MB) | block cache size. Needs a restart. |
+| `preload` | on / off | `EJS_streamPreload = true \| false` (default off) | after start, fetch the streamed files whole into RAM in the background (never stored), so a dropping link can't stall the game later. Only what fits the RAM budget left after the whole loads, the disc in the drive first. A blocking read from the core aborts the chunk in flight and preload pauses 300 ms; misses are still a bit slower while it runs. Turning it off keeps what already arrived. |
+| `autoDiscSwap` | on / off (shown for disc/disk sets) | `EJS_autoDiscSwap` (default on) | manifest autoSwap rules (2.4.1) + disk prompt detector (2.4.2). Applies at once. |
+
+```js
+EJS_streamMode = "whole";
+EJS_streamPreload = true;
+EJS_streamLock = true;               // every setting fixed to the host's value, hidden from the player
+EJS_streamLock = ["mode", "preload"]; // or only these (array or "mode,preload")
+```
+A game too big for RAM in whole mode stops before the download with "… Set Streaming mode to Auto in the settings to
+stream it."; the settings menu is open on that error screen, so the player can switch and reload.
+`emulator.streamStats()` reports `settings` (values, `locked`, `source` of each: player / host / default) and
+`preload` (`state` running / done / partial / stopped / too big, `bytes`, `total`, `room`).
+
 ### 2.2 Format
 JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schema.json).
 
@@ -227,7 +249,8 @@ when it asks for the other disc, e.g. the "insert disc 2" picture or sound, or t
 - Rules only see reads of files that are streamed (not `stream: false`, not loaded whole because the server ignored
   `Range`). The manifest tool warns about rules on files that won't stream.
 - A rule fires once, then waits 5 s before it can fire again. The swap is lid open → swap → lid close.
-- Hosts turn every rule off with `EJS_autoDiscSwap = false` (default on). Bad rules are skipped with a console warning.
+- Hosts turn every rule off with `EJS_autoDiscSwap = false` (default on; the player's Auto Disc Swap setting wins unless
+  locked, 2.1.1). Bad rules are skipped with a console warning.
 - To find a range: just before the game asks for the disc, run `EJS_emulator.streamReadTrace(true)` in the console;
   once the "insert disc" screen is up, `EJS_emulator.streamReadTrace(false)` returns every read
   (`[ms, offset, length]` per file). Take a range that only shows up there, then check that normal play doesn't read it.

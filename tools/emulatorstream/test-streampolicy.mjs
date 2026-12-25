@@ -183,5 +183,54 @@ const dp = (core, cfg, n) => P.diskPromptDetector(core, cfg, n).on;
 eq([dp("puae", {}, 4), dp("hatari", {}, 3), dp("px68k", {}, 5), dp("puae", { autoDiscSwap: false }, 4), dp("puae", {}, 1)],
     [true, false, false, false, false], "disk prompt detector");
 
+// ---- settings: player wins unless the host locks it ----
+const ss = (host, player) => { const s = P.streamSettings(host, player); return [s.mode, s.cacheMB, s.preload, s.autoDiscSwap]; };
+eq(ss({}, {}), ["auto", null, false, true], "settings defaults: auto, cache auto, preload off, auto swap on");
+eq(ss({ streamMode: "whole", streamCacheSize: 48, streamPreload: true, autoDiscSwap: false }, {}), ["whole", 48, true, false], "host values when the player chose nothing");
+eq(ss({ streamMode: "whole", streamCacheSize: 48, streamPreload: true, autoDiscSwap: false }, { mode: "stream", cacheSize: "auto", preload: "disabled", autoDiscSwap: "enabled" }),
+    ["stream", null, false, true], "player wins over host");
+eq(ss({ streamMode: "whole", streamPreload: true, streamLock: true }, { mode: "stream", cacheSize: "256", preload: "disabled", autoDiscSwap: "disabled" }),
+    ["whole", null, true, true], "lock=true: host/default for every setting");
+eq(ss({ streamMode: "whole", streamLock: ["mode"] }, { mode: "stream", preload: "enabled" }), ["whole", null, true, true], "lock list: only mode locked");
+eq(ss({ streamMode: "whole", streamLock: "preload, mode" }, { mode: "stream", preload: "enabled" }), ["whole", null, false, true], "lock as comma string");
+eq(ss({ streamMode: "fast", streamCacheSize: 2 }, { mode: "bogus", cacheSize: "99", preload: "yes" }), ["auto", null, false, true], "invalid values ignored");
+eq(ss({}, { cacheSize: "128" }), ["auto", 128, false, true], "player cache size");
+eq(P.streamSettings({ streamLock: ["mode", "nope"] }, {}).locked, ["mode"], "unknown lock names dropped");
+eq(P.streamSettings({ streamMode: "stream" }, { preload: "enabled" }).source, { mode: "host", cacheSize: "default", preload: "player", autoDiscSwap: "default" }, "source of each setting");
+eq([P.lockedSettings(undefined).size, P.lockedSettings(false).size, P.lockedSettings(true).size], [0, 0, 4], "lockedSettings");
+
+// ---- modeConfig ----
+const mc = (mode, host = {}) => { const c = P.modeConfig(host, P.streamSettings(Object.assign({ streamMode: mode }, host), {})); return [c.streamMode, c.streamGameUrl, c.zipMembers, c.lazyDiscs]; };
+eq(mc("auto", { streamGameUrl: false }), ["auto", false, undefined, undefined], "auto keeps host flags");
+eq(mc("stream", { streamGameUrl: false, zipMembers: false }), ["stream", true, true, true], "stream mode turns streaming flags on");
+eq(mc("whole"), ["whole", undefined, false, false], "whole mode: no members, no lazy disks");
+eq(P.modeConfig({ streamCacheSize: 48 }, P.streamSettings({ streamCacheSize: 48 }, { cacheSize: "auto", autoDiscSwap: "disabled" })).streamCacheSize, null, "player cache auto overrides host size");
+
+// ---- whole mode: URL plan, manifest plan, message ----
+const upw = (o) => { const p = P.urlPlan(Object.assign({ core: "pcsx_rearmed", url: "http://h/g.chd", discUrl: true, mode: "whole" }, o)); return [p.probe, p.zipIndex, !!p.sizeOnly]; };
+eq([upw({}), upw({ streamGameUrl: false }), upw({ url: "blob:x" }), upw({ core: "dosbox_pure", url: "http://h/g.zip", zipUrl: true })],
+    [[true, false, true], [true, false, true], [false, false, false], [true, false, true]], "whole mode: size probe only");
+const wholeCfg = { streamMode: "whole", lazyDiscs: false, zipMembers: false };
+const wp = plan([file("g.chd", 300 * MiB), file("g.cue", 200)], "g.chd", { config: wholeCfg });
+eq(wp.map((d) => d.mode), ["whole", "whole"], "whole mode: big CHD loaded whole");
+const wz = plan([file("sk.zip", 625 * MiB, { zip: { entries: [ent("sk.iso", 700 * MiB)] } }), file("sk.zip.esidx", 40 * MiB)], "sk.zip", { config: wholeCfg });
+eq(wz.map((d) => [d.mode, d.extract]), [["whole", true], ["skip", false]], "whole mode: boot zip unpacked, seek index skipped");
+const disks = [file("d1.adf", 901120), file("d2.adf", 901120), file("d3.adf", 901120)];
+const wd = plan(disks, "d1.adf", { config: wholeCfg, discs: disks.map((d) => ({ path: d.path })) });
+eq(wd.map((d) => [d.mode, !!d.beforeStart]), [["ondemand", true], ["ondemand", true], ["ondemand", true]], "whole mode: every disk of a set before start");
+eq(P.startWholeBytes(wd), 3 * 901120, "whole mode: start bytes count every disk");
+const wDos = plan([file("game.zip", 400 * MiB)], "game.zip", { dontExtract: true, config: wholeCfg });
+eq(wDos.map((d) => [d.mode, d.extract]), [["whole", false]], "whole mode: DOSBox zip given to the core whole");
+ok(P.planCheck(wp, b(256 * MiB), "whole").includes("Streaming mode to Auto"), "whole mode too-big message points at the setting");
+ok(P.urlWholeCheck({ status: 206, size: 1 * GiB }, false, b(256 * MiB), "whole").includes("Auto"), "whole mode URL too-big message");
+ok(!P.urlWholeCheck({ status: 206, size: 1 * GiB }, false, b(256 * MiB)).includes("Auto"), "auto mode message unchanged");
+
+// ---- preloadPlan ----
+const pp = (sizes, budget, used) => { const r = P.preloadPlan(sizes.map((n, i) => ({ path: "f" + i, bytes: n })), b(budget), used); return [r.take, r.skip, r.bytes, r.room]; };
+eq(pp([100, 200], 1000, 0), [["f0", "f1"], [], 300, 1000], "preload: everything fits");
+eq(pp([600, 500, 300], 1000, 0), [["f0", "f2"], ["f1"], 900, 1000], "preload: skips what doesn't fit, keeps going");
+eq(pp([100, 0], 1000, 950), [[], ["f0"], 0, 50], "preload: room after whole loads, 0-byte files ignored");
+eq(pp([100], 1000, 2000), [[], ["f0"], 0, 0], "preload: no room");
+
 console.log(`test-streampolicy: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

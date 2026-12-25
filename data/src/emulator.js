@@ -585,7 +585,8 @@ class EmulatorJS {
             }
         }
         const dontExtract = this.romDontExtract();
-        const plan = POLICY.urlPlan({ core: this.getCore(), dontExtract, url, zipUrl, discUrl, streamGameUrl: this.config.streamGameUrl, zipMembers: this.config.zipMembers });
+        const cfg = this.streamConfig();
+        const plan = POLICY.urlPlan({ core: this.getCore(), dontExtract, url, zipUrl, discUrl, streamGameUrl: cfg.streamGameUrl, zipMembers: cfg.zipMembers, mode: cfg.streamMode });
         if (!plan.probe) {
             this.noteStream(label, "whole", plan.reason);
             return true;
@@ -594,7 +595,7 @@ class EmulatorJS {
         const extract = archive && !dontExtract;
         // Loaded whole after all: stop before the download when it can't fit in memory
         const fits = (r, reason) => {
-            const msg = POLICY.urlWholeCheck(r, extract, this.streamBudget());
+            const msg = POLICY.urlWholeCheck(r, extract, this.streamBudget(), cfg.streamMode);
             this.noteStream(label, msg ? "error" : "whole", msg ? "too big to load into memory (" + this.streamBudget().reason + ")" : reason);
             if (msg) this.startGameError(msg);
             return !msg;
@@ -602,8 +603,9 @@ class EmulatorJS {
         try {
             const result = {};
             const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: plan.zipIndex, result });
+            if (plan.sizeOnly) return fits(s ? { status: 206, size: s.files[0].size } : result.probe, plan.reason);
             if (!s) return fits(result.probe, "server has no Range, the file is small (< " + (POLICY.WHOLE_FILE_LIMIT / 1048576) + " MiB) or its zip directory can't be read");
-            if (plan.zipIndex && this.config.streamGameUrl !== true && !this.zipWorthMembers(s.files[0].zip)) {
+            if (plan.zipIndex && cfg.streamGameUrl !== true && !this.zipWorthMembers(s.files[0].zip)) {
                 if (this.debug) console.log("[EJS STREAM] " + s.boot + " holds one cartridge image; loading it whole");
                 return fits({ status: 206, size: s.files[0].size }, "zip holds one cartridge image");
             }
@@ -636,7 +638,7 @@ class EmulatorJS {
     // Waits for the server's seek index of a streamed boot zip, showing "Preparing game for first play" while it's built
     async addSeekIndex() {
         const s = this.stream;
-        if (!s || !/\.zip$/i.test(s.boot)) return;
+        if (!s || !/\.zip$/i.test(s.boot) || this.streamConfig().streamMode === "whole") return;
         if (!POLICY.coreMountsZip(this.getCore())) {
             // Zip members mode: one lookup without waiting; a server that starts building has it ready next time
             const f = s.files.find((x) => x.path === s.boot);
@@ -1208,9 +1210,25 @@ class EmulatorJS {
         }
         return this.streamBudgetInfo;
     }
-    // Block cache size from EJS_streamCacheSize (MB), else sized from the RAM budget
+    // Block cache size from the Streaming cache setting / EJS_streamCacheSize (MB), else sized from the RAM budget
     streamCacheBytes() {
-        return POLICY.cacheBytes(this.streamBudget(), this.config.streamCacheSize);
+        return POLICY.cacheBytes(this.streamBudget(), this.streamSettings().cacheMB);
+    }
+    /**
+     * Effective streaming settings (mode, cacheMB, preload, autoDiscSwap, locked, source): the player's saved
+     * choice wins unless the host locked it with EJS_streamLock, then the host's EJS_ value, then the default.
+     */
+    streamSettings() {
+        const player = {};
+        for (const k of POLICY.SETTING_KEYS) {
+            const v = this.preGetSetting(POLICY.SETTING_IDS[k]);
+            if (v !== null && v !== undefined) player[k] = v;
+        }
+        return POLICY.streamSettings(this.config, player);
+    }
+    // Host config with the effective streaming settings applied, as read by the load rules
+    streamConfig() {
+        return POLICY.modeConfig(this.config, this.streamSettings());
     }
     /**
      * After start: once enough has been fetched to measure the link, a link slower than the core's drive needs
@@ -1239,6 +1257,46 @@ class EmulatorJS {
         }, LINK_CHECK_MS);
         this.on("exit", () => clearInterval(timer));
     }
+    /**
+     * Background preload (Streaming setting, off by default): after start, fetch the streamed files whole into RAM
+     * (never stored) so a dropping link can't stall the game later. Only what fits the RAM budget left after the
+     * whole loads, the disc in the drive first.
+     */
+    startPreload() {
+        const all = this.streamFiles || [];
+        if (!all.length || (this.streamPreload && this.streamPreload.state === "running")) return;
+        const cur = this.gameManager && this.stream ? this.stream.discs[this.gameManager.getCurrentDisk()]?.path : null;
+        const files = all.filter((sf) => (sf instanceof EJS_StreamFile && !sf.preloadDone) || (sf instanceof EJS_LazyFile && !sf.loaded && !sf.source));
+        files.sort((a, b) => (b.file.path === cur) - (a.file.path === cur));
+        const plan = POLICY.preloadPlan(files.map((sf, i) => ({ path: i, bytes: sf.size })), this.streamBudget(), this.streamWholeBytes || 0);
+        const take = plan.take.map((i) => files[i]);
+        const state = take.length ? "running" : plan.skip.length ? "too big" : "done";
+        const p = (this.streamPreload = { state, total: plan.bytes, room: plan.room, skipped: plan.skip.length, files: take });
+        const msg = (text, ms) => this.frontend.displayMessage(this.frontend.localization(text[0]) + text[1], ms);
+        if (state === "too big") msg(["Game too big to preload", " (" + POLICY.formatBytes(files.reduce((n, sf) => n + sf.size, 0)) + ", " + POLICY.formatBytes(plan.room) + " free)"], 4000);
+        if (state !== "running") return;
+        msg(["Preloading game into memory", " (" + POLICY.formatBytes(plan.bytes) + ")"], 3000);
+        if (this.debug) console.log("[EJS STREAM] Preloading " + take.length + " file(s), " + plan.bytes + " bytes; skipped " + plan.skip.length);
+        (async () => {
+            let failed = 0;
+            for (const sf of take) {
+                if (p.state !== "running") return;
+                const ok = sf instanceof EJS_StreamFile ? await sf.preload() : (await sf.fetch(), sf.loaded);
+                if (!ok) failed++;
+            }
+            if (p.state !== "running") return;
+            p.state = failed ? "stopped" : plan.skip.length ? "partial" : "done";
+            if (p.state === "done") msg(["Game loaded into memory", ""], 4000);
+            else if (p.state === "partial") msg(["Part of the game preloaded", " (" + POLICY.formatBytes(plan.bytes) + ")"], 4000);
+            else msg(["Preload stopped", ": " + this.frontend.localization("the game keeps streaming")], 4000);
+        })();
+    }
+    stopPreload() {
+        const p = this.streamPreload;
+        if (!p || p.state !== "running") return;
+        p.state = "stopped";
+        for (const sf of p.files) if (sf instanceof EJS_StreamFile) sf.stopPreload();
+    }
     // Shown once when a streamed read fails during play (the core only sees a read error); stays up, the error is sticky
     onStreamError(e) {
         console.error("[EJS STREAM]", e);
@@ -1251,9 +1309,11 @@ class EmulatorJS {
         const files = (this.streamFiles || []).map((sf) => {
             const f = Object.assign({ path: sf.path || sf.file.path, size: sf.size, error: sf.error ? sf.error.kind : null, mbit: +((sf.bytesPerMs * 8) / 1000).toFixed(1), rttMs: Math.round(sf.rttMs) }, sf.stats);
             if (sf instanceof EJS_LazyFile) Object.assign(f, { onDemand: true, loaded: sf.loaded, writtenBytes: sf.writtenBytes });
+            if (sf instanceof EJS_StreamFile && sf.full) Object.assign(f, { preloaded: sf.preloadedBytes, preloadDone: sf.preloadDone });
             return f;
         });
         const c = this.streamCache;
+        const p = this.streamPreload;
         return {
             files,
             fetchedBytes: files.reduce((n, f) => n + f.syncBytes + f.aheadBytes, 0),
@@ -1262,7 +1322,9 @@ class EmulatorJS {
             syncSlow: files.reduce((n, f) => n + f.syncSlow, 0),
             cache: c ? { limit: c.limit, bytes: c.bytes, blocks: c.map.size, hits: c.hits, misses: c.misses, evicted: c.evicted } : null,
             budget: this.streamBudgetInfo ? Object.assign({}, this.streamBudgetInfo) : null,
-            link: this.streamLink ? Object.assign({}, this.streamLink) : null
+            link: this.streamLink ? Object.assign({}, this.streamLink) : null,
+            preload: p ? { state: p.state, total: p.total, room: p.room, skipped: p.skipped, bytes: p.files.reduce((n, sf) => n + (sf instanceof EJS_StreamFile ? sf.preloadedBytes : sf.loaded ? sf.size : 0), 0) } : null,
+            settings: this.streamSettings()
         };
     }
     // Disc name from the manifest discs[], else "Disc N"
@@ -1320,7 +1382,7 @@ class EmulatorJS {
             getCurrent: () => this.gameManager.getCurrentDisk(),
             insert: (index, rule) => this.insertDisc(index, rule)
         });
-        this.discSwapper.enabled = this.config.autoDiscSwap !== false;
+        this.discSwapper.enabled = this.streamSettings().autoDiscSwap;
         let watched = 0;
         for (const sf of this.streamFiles) {
             const w = this.discSwapper.watcher(sf.file.path);
@@ -1331,12 +1393,17 @@ class EmulatorJS {
             }
         }
         if (watched < new Set(rules.map((r) => r.file)).size) console.warn("[EJS DISC] Some autoSwap rules watch a file that is not streamed; they never fire");
-        if (this.debug) console.log("[EJS DISC] " + rules.length + " autoSwap rule(s), " + (this.discSwapper.enabled ? "on" : "off (EJS_autoDiscSwap=false)"));
+        if (this.debug) console.log("[EJS DISC] " + rules.length + " autoSwap rule(s), " + (this.discSwapper.enabled ? "on" : "off (auto disc swap setting)"));
     }
-    // Floppy sets (every disk an on-demand file): swap disks at "insert disk N" prompts. Off with EJS_autoDiscSwap=false
+    // Auto disc swap setting changed during play
+    setAutoDiscSwap(on) {
+        if (this.discSwapper) this.discSwapper.enabled = on;
+        if (this.diskDetector) this.diskDetector.enabled = on;
+    }
+    // Floppy sets (every disk an on-demand file): swap disks at "insert disk N" prompts while auto disc swap is on
     setupDiskPromptDetector() {
         const s = this.stream;
-        const p = POLICY.diskPromptDetector(this.getCore(), this.config, s.discs.length);
+        const p = POLICY.diskPromptDetector(this.getCore(), { autoDiscSwap: true }, s.discs.length);
         if (!p.on) {
             if (this.debug && s.discs.length > 1) console.log("[EJS DISC] Disk prompt detector off: " + p.reason);
             return;
@@ -1348,8 +1415,9 @@ class EmulatorJS {
             count: () => s.discs.length,
             insert: (index, info) => this.insertDisc(index, info)
         });
+        this.diskDetector.enabled = this.streamSettings().autoDiscSwap;
         files.forEach((sf, i) => (sf.onRead = this.diskDetector.watcher(i)));
-        if (this.debug) console.log("[EJS DISC] Disk prompt detector on for " + files.length + " disks");
+        if (this.debug) console.log("[EJS DISC] Disk prompt detector " + (this.diskDetector.enabled ? "on" : "off (auto disc swap setting)") + " for " + files.length + " disks");
     }
     /**
      * Manifest mode: files marked `stream` are mounted as block-streamed nodes, the rest are fetched whole into
@@ -1359,11 +1427,12 @@ class EmulatorJS {
     async downloadStreamFiles() {
         const s = this.stream;
         const dontExtract = this.romDontExtract();
-        const planList = POLICY.planFiles(s, { dontExtract, config: this.config });
+        const cfg = this.streamConfig();
+        const planList = POLICY.planFiles(s, { dontExtract, config: cfg });
         const plan = new Map(planList.map((d) => [d.path, d]));
         const modeOf = (f) => plan.get(f.path).mode;
         const budget = this.streamBudget();
-        const tooBig = POLICY.planCheck(planList, budget);
+        const tooBig = POLICY.planCheck(planList, budget, cfg.streamMode);
         if (tooBig) {
             for (const d of planList) this.noteStream(d.path, d.mode, d.reason);
             this.noteStream("(game)", "error", "too big to load into memory (" + budget.reason + ")");
@@ -1374,8 +1443,10 @@ class EmulatorJS {
         let wholeBytes = POLICY.startWholeBytes(planList);
         const addWhole = (n) => {
             wholeBytes += n;
+            this.streamWholeBytes = wholeBytes;
             if (wholeBytes > budget.bytes) throw new EJS_StreamError(POLICY.tooBigMessage(wholeBytes, budget), "memory");
         };
+        this.streamWholeBytes = wholeBytes;
         // Origins whose server already answered Range: further streamed files there are probed by their first read
         const probed = new Map();
         // A set's disk zipped on its own is unpacked in RAM and given to the core as "<zip name>.<image extension>";
@@ -1392,7 +1463,7 @@ class EmulatorJS {
         const startBytes = (f) => {
             const d = plan.get(f.path);
             if (d.mode === "skip") return 0;
-            if (d.mode === "ondemand") return d.firstDisc ? f.size : 0;
+            if (d.mode === "ondemand") return d.firstDisc || d.beforeStart ? f.size : 0;
             if (d.mode === "stream" || d.mode === "members") return Math.min(f.size, s.blockSize);
             return f.size;
         };
@@ -1435,7 +1506,7 @@ class EmulatorJS {
                     this.makeStreamDirs(fsPath);
                     mountStreamFile(this.gameManager.FS, "/" + fsPath, lf, (e) => this.onStreamError(e));
                     this.streamFiles.push(lf);
-                    if (plan.get(f.path).firstDisc) {
+                    if (plan.get(f.path).firstDisc || plan.get(f.path).beforeStart) {
                         await lf.fetch();
                         onBytes(f.size);
                     }
@@ -1490,6 +1561,10 @@ class EmulatorJS {
             }
             this.setupDiscSwap();
             this.startLinkWatch();
+            this.on("start", () => {
+                if (this.streamSettings().preload) this.startPreload();
+            });
+            this.on("exit", () => this.stopPreload());
         } catch (e) {
             console.error("[EJS STREAM]", e);
             this.startGameError(e.name === "EJS_StreamError" || e.name === "EJS_ArchiveError" ? e.message : "Network Error");
@@ -1499,7 +1574,7 @@ class EmulatorJS {
     }
     // Boot zip whose members are mounted one by one (streaming-protocol.md §2.5.3); EJS_zipMembers=false turns it off
     zipMembersMode(f, isBootArchive) {
-        return POLICY.zipMembersMode(f, isBootArchive, this.config);
+        return POLICY.zipMembersMode(f, isBootArchive, this.streamConfig());
     }
     /**
      * Mount every member of a streamed zip as its own file: stored → read by Range inside the zip, small Deflate →
@@ -1548,7 +1623,7 @@ class EmulatorJS {
                 sf = new EJS_InflateFile(zip, name, e, index, points, this.streamCache, { debug: this.debug });
                 kind = "deflate, streamed (" + points.length + " restart points)";
             } else {
-                sf = new EJS_LazyFile(s, f, { member: e, path: name, debug: this.debug });
+                sf = new EJS_LazyFile(s, f, { member: e, path: name, debug: this.debug, source: zip });
                 lazyByName.set(name.toLowerCase(), sf);
                 if (m.big) unindexed.push(sf);
                 kind = "deflate, on demand";
@@ -2553,6 +2628,11 @@ class EmulatorJS {
             this.enableShader(value);
         } else if (option === "disk") {
             this.insertDisc(value);
+        } else if (option === POLICY.SETTING_IDS.preload) {
+            if (value === "enabled") this.startPreload();
+            else this.stopPreload();
+        } else if (option === POLICY.SETTING_IDS.autoDiscSwap) {
+            this.setAutoDiscSwap(value !== "disabled");
         } else if (option === "virtual-gamepad") {
             this.frontend.toggleVirtualGamepad(value !== "disabled");
         } else if (option === "menu-bar-button") {

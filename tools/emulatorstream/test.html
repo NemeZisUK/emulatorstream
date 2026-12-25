@@ -51,6 +51,10 @@
   if (q.get("lazy") === "0") window.EJS_lazyDiscs = false;
   // Big boot zip loaded whole and unpacked instead of mounting its members: &zipmembers=0
   if (q.get("zipmembers") === "0") window.EJS_zipMembers = false;
+  // Host streaming settings: &mode=auto|stream|whole, &preload=1|0, &lock=1 (all) or &lock=mode,preload
+  if (q.get("mode")) window.EJS_streamMode = q.get("mode");
+  if (q.get("preload")) window.EJS_streamPreload = q.get("preload") === "1";
+  if (q.get("lock")) window.EJS_streamLock = q.get("lock") === "1" ? true : q.get("lock");
   // Bearer auth test: &token=T, &gettoken=T (getToken returns T; with &token=old it tests the 401 refresh)
   if (q.get("token") || q.get("gettoken")) {
     window.EJS_streamAuth = { type: "bearer" };

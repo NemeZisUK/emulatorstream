@@ -55,8 +55,86 @@ export function formatBytes(n) {
 }
 
 // Error shown before any download when a game can't be streamed and doesn't fit the RAM budget
-export function tooBigMessage(size, budget) {
-    return "This game is " + formatBytes(size) + ", too big to load into memory on this device (limit " + formatBytes(budget.bytes) + "). The game server needs Range support to stream it.";
+export function tooBigMessage(size, budget, mode) {
+    const head = "This game is " + formatBytes(size) + ", too big to load into memory on this device (limit " + formatBytes(budget.bytes) + ").";
+    return head + (mode === "whole" ? " Set Streaming mode to Auto in the settings to stream it." : " The game server needs Range support to stream it.");
+}
+
+// ---- settings: host config + player choices ----
+export const STREAM_MODES = ["auto", "stream", "whole"];
+export const CACHE_CHOICES = ["auto", "32", "64", "128", "256"];
+export const SETTING_KEYS = ["mode", "cacheSize", "preload", "autoDiscSwap"];
+// Player setting ids (saved per game with the other settings)
+export const SETTING_IDS = { mode: "ejs_stream_mode", cacheSize: "ejs_stream_cache", preload: "ejs_stream_preload", autoDiscSwap: "ejs_auto_disc_swap" };
+
+// EJS_streamLock: true = every setting, or a list (array or comma string) of SETTING_KEYS
+export function lockedSettings(lock) {
+    if (lock === true) return new Set(SETTING_KEYS);
+    if (typeof lock === "string") lock = lock.split(",").map((s) => s.trim());
+    if (Array.isArray(lock)) return new Set(lock.filter((k) => SETTING_KEYS.includes(k)));
+    return new Set();
+}
+
+const onOff = (v) => (v === "enabled" ? true : v === "disabled" ? false : undefined);
+
+/**
+ * Effective streaming settings: the player's saved choice wins unless the host locked that setting, then the
+ * host's value, then the default. host = emulator config, player = { mode, cacheSize, preload, autoDiscSwap }
+ * as saved by the settings menu (strings). Returns { mode, cacheMB (null = auto), preload, autoDiscSwap, locked, source }.
+ */
+export function streamSettings(host = {}, player = {}) {
+    const locked = lockedSettings(host.streamLock);
+    const source = {};
+    const pick = (key, playerVal, hostVal, def) => {
+        if (!locked.has(key) && playerVal !== undefined) {
+            source[key] = "player";
+            return playerVal;
+        }
+        if (hostVal !== undefined) {
+            source[key] = "host";
+            return hostVal;
+        }
+        source[key] = "default";
+        return def;
+    };
+    const hostCache = Number(host.streamCacheSize);
+    const playerCache = player.cacheSize === "auto" ? null : CACHE_CHOICES.includes(String(player.cacheSize)) ? Number(player.cacheSize) : undefined;
+    return {
+        mode: pick("mode", STREAM_MODES.includes(player.mode) ? player.mode : undefined, STREAM_MODES.includes(host.streamMode) ? host.streamMode : undefined, "auto"),
+        cacheMB: pick("cacheSize", playerCache, Number.isFinite(hostCache) && hostCache >= 4 ? hostCache : undefined, null),
+        preload: pick("preload", onOff(player.preload), typeof host.streamPreload === "boolean" ? host.streamPreload : undefined, false),
+        autoDiscSwap: pick("autoDiscSwap", onOff(player.autoDiscSwap), typeof host.autoDiscSwap === "boolean" ? host.autoDiscSwap : undefined, true),
+        locked: SETTING_KEYS.filter((k) => locked.has(k)),
+        source
+    };
+}
+
+// Config the load rules read: the host config with the effective settings applied
+export function modeConfig(config, s) {
+    const c = Object.assign({}, config, { streamMode: s.mode, streamCacheSize: s.cacheMB, autoDiscSwap: s.autoDiscSwap });
+    if (s.mode === "stream") Object.assign(c, { streamGameUrl: true, zipMembers: true, lazyDiscs: true });
+    if (s.mode === "whole") Object.assign(c, { zipMembers: false, lazyDiscs: false });
+    return c;
+}
+
+/**
+ * Background preload: which files fit the RAM left after the whole loads. files = [{ path, bytes }] in priority
+ * order (bytes = RAM the full copy takes, 0 when already in RAM). Returns { take, skip, bytes, room }.
+ */
+export function preloadPlan(files, budget, usedBytes) {
+    const room = Math.max(0, budget.bytes - (usedBytes || 0));
+    const take = [], skip = [];
+    let bytes = 0;
+    for (const f of files) {
+        if (!(f.bytes > 0)) continue;
+        if (bytes + f.bytes <= room) {
+            take.push(f.path);
+            bytes += f.bytes;
+        } else {
+            skip.push(f.path);
+        }
+    }
+    return { take, skip, bytes, room };
 }
 
 // ---- link speed ----
@@ -143,9 +221,11 @@ export function memberMode(e, hasPoints) {
  */
 export function urlPlan(ctx) {
     const v = ctx.streamGameUrl;
-    if (v === false) return { probe: false, zipIndex: false, reason: "host turned streaming off (EJS_streamGameUrl=false)" };
     if (typeof ctx.url !== "string") return { probe: false, zipIndex: false, reason: "game is not a URL" };
     if (/^(blob|data):/i.test(ctx.url)) return { probe: false, zipIndex: false, reason: "game is a local blob/data URL" };
+    // Whole mode still probes once for the size, so a game too big for RAM stops before the download
+    if (ctx.mode === "whole") return { probe: true, zipIndex: false, sizeOnly: true, reason: "streaming mode is Whole (loaded into memory)" };
+    if (v === false) return { probe: false, zipIndex: false, reason: "host turned streaming off (EJS_streamGameUrl=false)" };
     const zipUrl = !!ctx.zipUrl;
     const zipCore = coreMountsZip(ctx.core);
     const members = !zipCore && !ctx.dontExtract && ctx.zipMembers !== false && zipUrl;
@@ -165,11 +245,11 @@ export function isDiscUrlPath(path) {
  * Plain game URL that won't be streamed: can it be loaded whole within the RAM budget?
  * r = size probe result { status, size, length } (null when not probed). Returns null when fine, else the error.
  */
-export function urlWholeCheck(r, extract, budget) {
+export function urlWholeCheck(r, extract, budget, mode) {
     if (!r) return null;
     const size = r.status === 206 ? r.size : r.length;
     if (!(size > 0) || wholeLoadBytes(size, extract) <= budget.bytes) return null;
-    return tooBigMessage(size, budget);
+    return tooBigMessage(size, budget, mode);
 }
 
 /**
@@ -191,7 +271,20 @@ export function planFiles(stream, ctx) {
     return stream.files.map((f) => {
         const ba = bootArchive(f);
         const d = { path: f.path, size: f.size, mode: "whole", reason: "", bootArchive: ba, extract: false, firstDisc: f.path === firstDisc };
-        if (skip.has(f.path)) {
+        if (config.streamMode === "whole") {
+            if (/\.esidx$/i.test(f.path)) {
+                d.mode = "skip";
+                d.reason = "seek index, not needed when loading whole";
+            } else if (setPaths.has(f.path) && f.size > 0 && f.role === "rom" && !ba) {
+                // Disks of a set keep the on-demand file (zipped disks are unpacked for the core), all fetched before start
+                d.mode = "ondemand";
+                d.beforeStart = true;
+                d.reason = "streaming mode is Whole: disk of a set, fetched before start";
+            } else {
+                d.extract = ba;
+                d.reason = "streaming mode is Whole (loaded into memory before start)";
+            }
+        } else if (skip.has(f.path)) {
             d.mode = "skip";
             d.reason = "seek index, opened with its zip";
         } else if (zipMembersMode(f, ba, config)) {
@@ -219,13 +312,13 @@ export function planFiles(stream, ctx) {
 
 // RAM taken before start by files loaded whole (streamed files and later disks of a set cost nothing up front)
 export function startWholeBytes(plan) {
-    return plan.reduce((n, d) => n + (d.mode === "whole" ? wholeLoadBytes(d.size, d.extract) : d.mode === "ondemand" && d.firstDisc ? d.size : 0), 0);
+    return plan.reduce((n, d) => n + (d.mode === "whole" ? wholeLoadBytes(d.size, d.extract) : d.mode === "ondemand" && (d.firstDisc || d.beforeStart) ? d.size : 0), 0);
 }
 
 // Manifest plan that won't fit the RAM budget: the error to show before any download, else null
-export function planCheck(plan, budget) {
+export function planCheck(plan, budget, mode) {
     const n = startWholeBytes(plan);
-    return n > budget.bytes ? tooBigMessage(n, budget) : null;
+    return n > budget.bytes ? tooBigMessage(n, budget, mode) : null;
 }
 
 /**
@@ -245,7 +338,7 @@ export function singleImageMember(f, files, dontExtractArchives) {
 
 // Floppy sets: watch disk reads for "insert disk N" prompts
 export function diskPromptDetector(core, config = {}, discCount = 0) {
-    if (config.autoDiscSwap === false) return { on: false, reason: "host turned auto disc swap off (EJS_autoDiscSwap=false)" };
+    if (config.autoDiscSwap === false) return { on: false, reason: "auto disc swap is off (setting or EJS_autoDiscSwap=false)" };
     if (discCount < 2) return { on: false, reason: "not a disk set" };
     if (CONSTS.wholeDiskCores.includes(core)) return { on: false, reason: core + " reads each disk whole on insert" };
     return { on: true, reason: "disk reads watched for prompts" };

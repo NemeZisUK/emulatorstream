@@ -24,6 +24,12 @@ const RANDOM_TARGET_MS = 100;
 const RANDOM_MIN_MS = 20;
 const SYNC_TARGET_MS = 250;
 const TRACE_MAX = 100000;
+// Background preload: Range request size, retries (with a growing pause) before it gives up, and the pause after
+// a blocking miss took its chunk's place, so the core's reads around it get the link first
+const PRELOAD_CHUNK = 1024 * 1024;
+const PRELOAD_RETRIES = 3;
+const PRELOAD_WAIT_MS = 100;
+const PRELOAD_YIELD_MS = 300;
 // Head reads of big Deflate members: output bytes served from a compressed prefix, for members at least this big
 const HEAD_OUT = 256 * 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -62,6 +68,19 @@ class EJS_BlockCache {
     }
     has(key) {
         return this.map.has(key);
+    }
+    // Lookup without counting a hit or touching the LRU order
+    peek(key) {
+        return this.map.get(key) || null;
+    }
+    // Drop every page of one file (keys "<id>:<page>")
+    dropFile(id) {
+        const prefix = id + ":";
+        for (const [k, v] of this.map) {
+            if (!k.startsWith(prefix)) continue;
+            this.map.delete(k);
+            this.bytes -= v.byteLength;
+        }
     }
     put(key, data) {
         const old = this.map.get(key);
@@ -178,10 +197,112 @@ class EJS_StreamFile {
         this.rttSamples = 0;
         // syncMs = time the core was blocked on cache misses; syncSlow = misses that blocked >= SLOW_MS
         this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0 };
+        // Full RAM copy while preloading: `have` marks its filled pages, which are no longer kept in the block cache
+        this.full = null;
+        this.have = null;
+        this.havePages = 0;
+        this.preloading = null;
+        this.preloadStopped = false;
+        this.preloadDone = false;
     }
 
     key(i) {
         return this.id + ":" + i;
+    }
+
+    hasPage(i) {
+        return (this.have !== null && this.have[i] === 1) || this.cache.has(this.key(i));
+    }
+
+    page(i) {
+        if (this.have !== null && this.have[i] === 1) {
+            const s = i * this.blockSize;
+            return this.full.subarray(s, s + this.blockLength(i));
+        }
+        return this.cache.get(this.key(i));
+    }
+
+    // Keep an arrived page (block = its bytes, may be a view); returns the kept copy
+    store(i, block) {
+        if (this.full === null) {
+            const copy = block.slice();
+            this.cache.put(this.key(i), copy);
+            return copy;
+        }
+        const s = i * this.blockSize;
+        if (this.have[i] !== 1) {
+            this.full.set(block, s);
+            this.have[i] = 1;
+            this.havePages++;
+        }
+        return this.full.subarray(s, s + this.blockLength(i));
+    }
+
+    // Bytes in RAM for this file's full copy so far (0 when not preloading)
+    get preloadedBytes() {
+        if (this.full === null) return 0;
+        if (this.havePages >= this.blocks) return this.size;
+        return Math.min(this.size, this.havePages * this.blockSize);
+    }
+
+    /**
+     * Fetch the whole file into RAM in the background (never stored anywhere else). Reads use the RAM copy as it
+     * fills; a blocking miss aborts the chunk in flight, so the core comes first. Progress: preloadedBytes.
+     * Resolves true once the whole file is in RAM, false when stopped or the server keeps failing.
+     */
+    preload() {
+        if (this.preloadDone) return Promise.resolve(true);
+        if (this.preloading) return this.preloading;
+        if (this.full === null) {
+            this.full = new Uint8Array(this.size);
+            this.have = new Uint8Array(this.blocks);
+            for (let i = 0; i < this.blocks; i++) {
+                const b = this.cache.peek(this.key(i));
+                if (b) this.store(i, b);
+            }
+            this.cache.dropFile(this.id);
+        }
+        this.preloadStopped = false;
+        const chunkPages = Math.max(1, Math.floor(PRELOAD_CHUNK / this.blockSize));
+        this.preloading = (async () => {
+            let failures = 0;
+            try {
+                while (!this.preloadStopped && !this.error && this.havePages < this.blocks) {
+                    let a = 0;
+                    while (a < this.blocks && (this.have[a] === 1 || this.inflight.has(a))) a++;
+                    if (a >= this.blocks) {
+                        // Only in-flight read-ahead is left
+                        await new Promise((r) => setTimeout(r, PRELOAD_WAIT_MS));
+                        continue;
+                    }
+                    let b = a;
+                    while (b < this.blocks && b - a < chunkPages && this.have[b] !== 1 && !this.inflight.has(b)) b++;
+                    const r = await this.prefetch(a, b, true);
+                    if (r.aborted && !this.preloadStopped) await new Promise((res) => setTimeout(res, PRELOAD_YIELD_MS));
+                    if (r.done || r.aborted) {
+                        failures = 0;
+                        continue;
+                    }
+                    if (++failures > PRELOAD_RETRIES) break;
+                    await new Promise((res) => setTimeout(res, 1000 * failures));
+                }
+            } finally {
+                this.preloading = null;
+            }
+            this.preloadDone = this.havePages >= this.blocks;
+            if (this.debug) console.log("[EJS STREAM] preload " + this.file.path + (this.preloadDone ? " complete" : " stopped at " + this.havePages + "/" + this.blocks + " pages"));
+            return this.preloadDone;
+        })();
+        return this.preloading;
+    }
+
+    // Stop the background preload; pages already in RAM stay there
+    stopPreload() {
+        this.preloadStopped = true;
+        for (const p of this.prefetches) {
+            if (!p.preload) continue;
+            p.ctrl.abort();
+        }
     }
 
     // Slow link: read further ahead while the core is busy, up to a quarter of the cache
@@ -213,7 +334,7 @@ class EJS_StreamFile {
             const i = Math.floor(p / this.blockSize);
             const off = p - i * this.blockSize;
             const want = Math.floor((pos + n - 1) / this.blockSize) - i + 1;
-            let b = this.cache.get(this.key(i));
+            let b = this.page(i);
             if (!b && this.randomAccess) {
                 b = this.fetchSync(i, Math.min(this.lim.max, want));
             } else if (!b) {
@@ -242,9 +363,9 @@ class EJS_StreamFile {
         const per = this.lim.random;
         const end = Math.min(this.blocks, (Math.floor(i / per) + 1) * per);
         let a = i + 1;
-        while (a < end && (this.cache.has(this.key(a)) || this.inflight.has(a))) a++;
+        while (a < end && (this.hasPage(a) || this.inflight.has(a))) a++;
         let b = a;
-        while (b < end && !this.cache.has(this.key(b)) && !this.inflight.has(b)) b++;
+        while (b < end && !this.hasPage(b) && !this.inflight.has(b)) b++;
         if (b > a && this.aheadRunning < AHEAD_PARALLEL) this.prefetch(a, b);
     }
 
@@ -292,7 +413,7 @@ class EJS_StreamFile {
         let end = i + 1;
         const fit = Math.max(1, Math.floor(this.cache.limit / this.blockSize / 2));
         const limit = Math.min(this.blocks, i + Math.min(run, fit));
-        while (end < limit && !this.cache.has(this.key(end)) && !this.inflight.has(end)) end++;
+        while (end < limit && !this.hasPage(end) && !this.inflight.has(end)) end++;
         const start = i * this.blockSize;
         const last = Math.min(this.size, end * this.blockSize) - 1;
         const range = "bytes=" + start + "-" + last;
@@ -321,8 +442,7 @@ class EJS_StreamFile {
         let first = null;
         for (let b = i; b < end; b++) {
             const o = (b - i) * this.blockSize;
-            const block = res.bytes.slice(o, o + this.blockLength(b));
-            this.cache.put(this.key(b), block);
+            const block = this.store(b, res.bytes.subarray(o, o + this.blockLength(b)));
             if (b === i) first = block;
         }
         return first;
@@ -354,7 +474,7 @@ class EJS_StreamFile {
         this.ahead = Math.min(this.ahead * 2, this.lim.aheadMax);
         let runStart = -1;
         for (let i = from; i <= last; i++) {
-            const busy = i === last || this.cache.has(this.key(i)) || this.inflight.has(i);
+            const busy = i === last || this.hasPage(i) || this.inflight.has(i);
             if (!busy && runStart < 0) runStart = i;
             if (!busy && runStart >= 0 && i - runStart === this.lim.aheadRequest) {
                 if (this.aheadRunning >= AHEAD_PARALLEL) return;
@@ -382,10 +502,10 @@ class EJS_StreamFile {
         }
     }
 
-    // Async fetch of blocks [a, b); each block goes into the cache as soon as its bytes have arrived
-    async prefetch(a, b) {
+    // Async fetch of blocks [a, b); each block is kept as soon as its bytes have arrived. Returns { done, aborted }
+    async prefetch(a, b, preload = false) {
         for (let i = a; i < b; i++) this.inflight.add(i);
-        const p = { a, b, next: a, ctrl: new AbortController() };
+        const p = { a, b, next: a, ctrl: new AbortController(), preload };
         this.prefetches.add(p);
         this.aheadRunning++;
         const start = a * this.blockSize;
@@ -397,7 +517,7 @@ class EJS_StreamFile {
             const cr = parseContentRange(res.headers.get("Content-Range"));
             if (res.status !== 206 || !cr || cr.start !== start || cr.end !== last) {
                 res.body?.cancel();
-                return;
+                return { done: false, aborted: false };
             }
             const buf = new Uint8Array(last - start + 1);
             let got = 0;
@@ -414,9 +534,9 @@ class EJS_StreamFile {
                 while (p.next < b && got >= Math.min(buf.length, (p.next - a + 1) * this.blockSize)) {
                     const i = p.next++;
                     this.inflight.delete(i);
-                    if (this.cache.has(this.key(i))) continue;
+                    if (this.hasPage(i)) continue;
                     const o = (i - a) * this.blockSize;
-                    this.cache.put(this.key(i), buf.slice(o, o + this.blockLength(i)));
+                    this.store(i, buf.subarray(o, o + this.blockLength(i)));
                 }
             });
             this.noteBandwidth(got - firstBytes, now() - firstAt);
@@ -428,6 +548,7 @@ class EJS_StreamFile {
                 this.aheadRunning--;
             }
         }
+        return { done: p.next >= b, aborted: p.ctrl.signal.aborted };
     }
 }
 
@@ -443,6 +564,7 @@ class EJS_LazyFile {
         this.stream = stream;
         this.file = file;
         this.member = opts.member || null;
+        this.source = opts.source || null;
         // Name shown in stats (the member's path for a zip member)
         this.path = opts.path || file.path;
         this.size = this.member ? this.member.size : file.size;
@@ -512,10 +634,19 @@ class EJS_LazyFile {
         return out;
     }
 
+    // Member of a zip whose stream file (opts.source) is fully preloaded: unpack from that RAM copy, no request
+    fromSource() {
+        const src = this.source;
+        if (this.bytes || !src || !src.preloadDone) return false;
+        this.accept(206, "bytes " + this.start + "-" + (this.start + this.length - 1) + "/" + this.file.size, src.full.subarray(this.start, this.start + this.length));
+        return true;
+    }
+
     // Background fetch, e.g. when the disk goes into the drive, so the core's first read doesn't block
     // onBytes(n) is called as the bytes arrive
     fetch(onBytes = null) {
         if (this.bytes || this.pending || this.error || this.size === 0) return this.pending;
+        if (this.fromSource()) return null;
         const t0 = now();
         this.pending = (async () => {
             try {
@@ -549,6 +680,7 @@ class EJS_LazyFile {
             this.bytes = new Uint8Array(0);
             return;
         }
+        if (this.fromSource()) return;
         const h = { Range: this.range() };
         const v = ifRangeValue(this.file.etag, null);
         if (v) h["If-Range"] = v;
@@ -582,7 +714,7 @@ class EJS_LazyFile {
         this.stats.reads++;
         if (this.onRead) this.onRead(pos, n);
         if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
-        const head = !this.bytes && this.headBytes(pos + n);
+        const head = !this.bytes && !this.source?.preloadDone && this.headBytes(pos + n);
         if (head) {
             out.set(head.subarray(pos, pos + n));
             return n;
