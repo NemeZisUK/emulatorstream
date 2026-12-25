@@ -12,6 +12,9 @@
 //   --no-siblings     a single "(Disc N)" file doesn't pull in its other discs
 //   --index-dir DIR   look for "<zip>.esidx" seek indexes here instead of next to the zip (seekindex.mjs)
 //   --index-url URL   with --index-dir: URL prefix the index files are served from
+//   --ra-hash         add RetroAchievements hashes ("raHash", per disc too) with rahash/rahash.cjs; needs --system
+//                     (or --ra-console N). For images the core can't hash itself, such as CHD.
+//   --ra-console N    RetroAchievements console id, when --system doesn't give it
 //
 // node tools/emulatorstream/manifest.mjs validate <manifest.json> [options]
 //   --dir DIR         check every file exists in DIR with the listed size
@@ -22,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAutoSwap } from "../../data/src/discswap.js";
 
@@ -30,7 +34,7 @@ export const BLOCK_SIZES = [65536, 131072, 262144, 524288, 1048576, 2097152, 419
 const ROLES = ["rom", "bios", "parent", "patch", "support"];
 const AUTH_TYPES = ["none", "cookie", "bearer", "signed"];
 const KNOWN_TOP = new Set(["emulatorstream", "id", "title", "system", "core", "base", "boot", "files", "discs",
-    "generated", "auth", "expires", "blockSize", "autoSwap"]);
+    "generated", "auth", "expires", "blockSize", "autoSwap", "raHash"]);
 const KNOWN_FILE = new Set(["path", "url", "size", "role", "sha1", "crc32", "md5", "etag", "stream", "zip"]);
 const DISC_EXT = new Set([".chd", ".cue", ".iso", ".pbp", ".cso", ".ccd", ".gdi", ".mds", ".img", ".adf", ".ipf",
     ".dsk", ".d64", ".g64", ".fdi", ".d88", ".hdm", ".xdf", ".st", ".msa", ".stx", ".zip", ".7z"]);
@@ -71,6 +75,33 @@ export async function hashFile(file) {
         crc = zlib.crc32(chunk, crc);
     }
     return { sha1: sha1.digest("hex"), crc32: (crc >>> 0).toString(16).padStart(8, "0") };
+}
+
+// ---------- RetroAchievements hashes ----------
+
+const RAHASH_JS = fileURLToPath(new URL("./rahash/rahash.cjs", import.meta.url));
+// EmulatorStream system name → RetroAchievements console id (rcheevos rc_consoles.h). pce: disc images use 76
+export const RA_CONSOLES = {
+    segaMD: 1, n64: 2, snes: 3, gb: 4, gba: 5, gbc: 6, nes: 7, pce: 8, segaCD: 9, sega32x: 10, segaMS: 11, psx: 12,
+    lynx: 13, ngp: 14, segaGG: 15, jaguar: 17, nds: 18, atari2600: 25, arcade: 27, vb: 28, msx: 29, c64: 30, segaSG: 33,
+    vic20: 34, amiga: 35, atarist: 36, segaSaturn: 39, psp: 41, "3do": 43, coleco: 44, pcfx: 49, atari5200: 50,
+    atari7800: 51, x68000: 52, ws: 53, neogeocd: 56
+};
+const RA_DISC_EXT = new Set([".chd", ".cue", ".iso", ".ccd", ".pbp", ".cso", ".gdi", ".bin", ".img"]);
+
+export function raConsoleFor(system, file) {
+    const id = RA_CONSOLES[system];
+    if (system === "pce" && RA_DISC_EXT.has(path.extname(file).toLowerCase())) return 76;
+    return id ?? null;
+}
+
+/** RetroAchievements hash of one file (rahash.cjs = rcheevos rhash + a CHD reader). null = no hash for this image. */
+export function raHashFile(consoleId, file, rahash = RAHASH_JS) {
+    const r = spawnSync(process.execPath, [rahash, String(consoleId), file], { encoding: "utf8" });
+    if (r.error) throw r.error;
+    const h = (r.stdout || "").trim();
+    if (r.status === 0 && /^[0-9a-f]{32}$/.test(h)) return { hash: h };
+    return { hash: null, reason: (r.stderr || "").trim().split(/\r?\n/).pop() || `rahash exit ${r.status}` };
 }
 
 // ---------- zip index ----------
@@ -297,8 +328,24 @@ export async function generate(inputs, o = {}) {
         if (o.indexUrl) ie.url = o.indexUrl.replace(/\/?$/, "/") + encodeURIComponent(name);
         m.files.push(ie);
     }
+    if (o.raHash) addRaHashes(m, set, o, warnings);
     if (m.files.length === 1 && !m.generated) delete m.boot;
     return { manifest: m, warnings };
+}
+
+function addRaHashes(m, set, o, warnings) {
+    const targets = m.discs ? m.discs.map((d) => ({ d, rel: d.path })) : [{ d: null, rel: m.boot ?? m.files[0].path }];
+    for (const t of targets) {
+        const file = set.get(t.rel);
+        if (!file) continue;
+        if (/\.(zip|7z)$/i.test(t.rel)) { warnings.push(`${t.rel}: no raHash for archives (the core hashes what's inside)`); continue; }
+        const id = o.raConsole ? Number(o.raConsole) : raConsoleFor(o.system, file);
+        if (!id) throw new Error("--ra-hash needs --system (a system RetroAchievements knows) or --ra-console N");
+        const r = raHashFile(id, file, o.rahashJs);
+        if (!r.hash) { warnings.push(`${t.rel}: no RetroAchievements hash (${r.reason})`); continue; }
+        if (t.d) t.d.raHash = r.hash;
+        if (!m.raHash) m.raHash = r.hash;
+    }
 }
 
 // ---------- validate ----------
@@ -311,6 +358,7 @@ export function validate(m) {
     for (const k of Object.keys(m)) if (!KNOWN_TOP.has(k)) warn(`unknown field "${k}" (ignored by the client)`);
     for (const k of ["id", "title", "system", "core", "base"]) if (k in m && typeof m[k] !== "string") err(`${k} must be a string`);
     if ("id" in m && m.id === "") err("id must not be empty");
+    if ("raHash" in m && !(typeof m.raHash === "string" && /^[0-9a-f]{32}$/.test(m.raHash))) err("raHash must be 32 lower-case hex digits");
     if ("blockSize" in m && !BLOCK_SIZES.includes(m.blockSize)) err(`blockSize must be one of ${BLOCK_SIZES.join(", ")}`);
     if ("expires" in m && (typeof m.expires !== "string" || Number.isNaN(Date.parse(m.expires)))) err("expires must be an ISO 8601 date-time");
     if ("auth" in m) {
@@ -384,6 +432,7 @@ export function validate(m) {
             if (!isValidPath(d?.path)) err(`discs[${i}].path invalid`);
             else if (!known(d.path)) err(`discs[${i}].path "${d.path}" isn't in files`);
             if ("name" in (d ?? {}) && typeof d.name !== "string") err(`discs[${i}].name must be a string`);
+            if ("raHash" in (d ?? {}) && !/^[0-9a-f]{32}$/.test(d.raHash)) err(`discs[${i}].raHash must be 32 lower-case hex digits`);
         });
     }
     if ("autoSwap" in m) {
@@ -477,7 +526,7 @@ export async function probe(m, base, origin) {
 async function main(argv) {
     const [cmd, ...rest] = argv;
     const pos = [], o = {};
-    const valued = new Set(["--out", "--base", "--boot", "--system", "--core", "--title", "--id", "--dir", "--origin", "--index-dir", "--index-url"]);
+    const valued = new Set(["--out", "--base", "--boot", "--system", "--core", "--title", "--id", "--dir", "--origin", "--index-dir", "--index-url", "--ra-console"]);
     for (let i = 0; i < rest.length; i++) {
         const a = rest[i];
         if (valued.has(a)) o[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = rest[++i];

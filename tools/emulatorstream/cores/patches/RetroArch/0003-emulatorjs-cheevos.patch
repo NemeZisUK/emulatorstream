@@ -93,7 +93,7 @@ diff --git a/cheevos/cheevos.c b/cheevos/cheevos.c
 +#ifdef EMULATORJS
 +      {
 +         char page_hash[33];
-+         if (rcheevos_client_js_hash(page_hash, sizeof(page_hash)))
++         if (rcheevos_client_js_hash(NULL, page_hash, sizeof(page_hash)))
 +         {
 +            CHEEVOS_LOG(RCHEEVOS_TAG "Using game hash from the page: %s\n", page_hash);
 +            rc_client_begin_load_game(rcheevos_locals.client, page_hash,
@@ -105,6 +105,23 @@ diff --git a/cheevos/cheevos.c b/cheevos/cheevos.c
 +
        rc_client_begin_identify_and_load_game(rcheevos_locals.client, console_id,
           info->path, (const uint8_t*)info->data, info->size, rcheevos_client_load_game_callback, NULL);
+    }
+@@ -1702,6 +1743,16 @@ void rcheevos_change_disc(const char* new_disc_path, bool initial_disc)
+ {
+    if (rcheevos_locals.client)
+    {
++#ifdef EMULATORJS
++      char page_hash[33];
++      if (rcheevos_client_js_hash(new_disc_path, page_hash, sizeof(page_hash)))
++      {
++         CHEEVOS_LOG(RCHEEVOS_TAG "Using disc hash from the page: %s\n", page_hash);
++         rc_client_begin_change_media(rcheevos_locals.client, page_hash,
++            rcheevos_client_change_media_callback, NULL);
++         return;
++      }
++#endif
+       rc_client_begin_identify_and_change_media(rcheevos_locals.client, new_disc_path,
+          NULL, 0, rcheevos_client_change_media_callback, NULL);
     }
 diff --git a/cheevos/cheevos_client.c b/cheevos/cheevos_client.c
 --- a/cheevos/cheevos_client.c
@@ -160,9 +177,9 @@ diff --git a/cheevos/cheevos_client.c b/cheevos/cheevos_client.c
 +   } catch (e) { console.warn(e); }
 +});
 +
-+EM_JS(int, es_cheevos_js_hash, (char* out, int n), {
++EM_JS(int, es_cheevos_js_hash, (const char* path, char* out, int n), {
 +   var h = Module.esCheevosHash;
-+   if (typeof h === "function") h = h();
++   if (typeof h === "function") h = h(path ? UTF8ToString(path) : "");
 +   if (typeof h !== "string" || !/^[0-9a-fA-F]{32}$/.test(h) || n < 33) return 0;
 +   h = h.toLowerCase();
 +   for (var i = 0; i < 32; i++) HEAPU8[out + i] = h.charCodeAt(i);
@@ -232,9 +249,9 @@ diff --git a/cheevos/cheevos_client.c b/cheevos/cheevos_client.c
 +   es_cheevos_js_event(type, id, title, desc, value);
 +}
 +
-+bool rcheevos_client_js_hash(char* out, size_t len)
++bool rcheevos_client_js_hash(const char* path, char* out, size_t len)
 +{
-+   return es_cheevos_js_hash(out, (int)len) != 0;
++   return es_cheevos_js_hash(path, out, (int)len) != 0;
 +}
 +#endif
 +
@@ -288,7 +305,7 @@ diff --git a/cheevos/cheevos_client.c b/cheevos/cheevos_client.c
 diff --git a/cheevos/cheevos_client.h b/cheevos/cheevos_client.h
 --- a/cheevos/cheevos_client.h
 +++ b/cheevos/cheevos_client.h
-@@ -30,6 +30,15 @@ void rcheevos_client_server_call(const rc_api_request_t* request,
+@@ -30,6 +30,16 @@ void rcheevos_client_server_call(const rc_api_request_t* request,
  
  void rcheevos_get_user_agent(rcheevos_locals_t* locals, char* buffer, size_t len);
  
@@ -297,8 +314,9 @@ diff --git a/cheevos/cheevos_client.h b/cheevos/cheevos_client.h
 +void rcheevos_client_js_poll(void);
 +/* Tells the page about logins, game loads and unlocks (Module.esCheevosEvent) */
 +void rcheevos_client_js_event(const char* type, int id, const char* title, const char* desc, int value);
-+/* Game hash supplied by the page (Module.esCheevosHash), for images rhash can't read */
-+bool rcheevos_client_js_hash(char* out, size_t len);
++/* Game hash supplied by the page (Module.esCheevosHash), for images rhash can't read.
++ * path = disc being inserted, or NULL for the game load */
++bool rcheevos_client_js_hash(const char* path, char* out, size_t len);
 +#endif
 +
  RETRO_END_DECLS

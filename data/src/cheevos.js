@@ -53,6 +53,20 @@ export function pickAccount(config = {}, storage = null) {
     return { user: "", token: "", source: "none", canSignIn };
 }
 
+/**
+ * Manifest discs[] entry for a path the core opened (an m3u line, usually "/<dir>/<disc path>").
+ * Exact relative path first, then the file name, then the file name ignoring case.
+ */
+export function discForPath(discs, path) {
+    const p = String(path).replace(/\\/g, "/");
+    const base = p.slice(p.lastIndexOf("/") + 1);
+    const baseOf = (d) => d.path.slice(d.path.lastIndexOf("/") + 1);
+    return discs.find((d) => p === d.path || p.endsWith("/" + d.path))
+        || discs.find((d) => baseOf(d) === base)
+        || discs.find((d) => baseOf(d).toLowerCase() === base.toLowerCase())
+        || null;
+}
+
 export function hardcoreWanted(config = {}) {
     return config.raHardcore === true && (HARDCORE_APPROVED || config.raHardcoreTest === true);
 }
@@ -71,7 +85,9 @@ export class EJS_Cheevos {
      * @param {string} opts.proxy   proxy URL (EJS_raProxy)
      * @param {string} [opts.user]  RA user name (EJS_raUser)
      * @param {string} [opts.token] RA login token (EJS_raToken), never a password
-     * @param {string|function} [opts.hash] RA game hash for images the core can't hash (EJS_raHash)
+     * @param {string|function} [opts.hash] RA game hash for images the core can't hash (EJS_raHash);
+     *        a function gets the disc path being inserted, or "" for the game load
+     * @param {function} [opts.manifest] returns the streaming manifest (raHash, discs[].raHash), or null
      * @param {function} [opts.onEvent] called with {type, id, title, description, value}
      * @param {function} [opts.fetch]
      * @param {string} [opts.source]  "host" | "player" | "none" (see pickAccount)
@@ -85,6 +101,7 @@ export class EJS_Cheevos {
         this.user = cleanText(opts.user);
         this.token = cleanText(opts.token);
         this.hash = opts.hash;
+        this.manifest = typeof opts.manifest === "function" ? opts.manifest : () => null;
         this.onEvent = typeof opts.onEvent === "function" ? opts.onEvent : null;
         this.fetch = opts.fetch || ((...a) => globalThis.fetch(...a));
         this.source = opts.source || (this.user && this.token ? "host" : "none");
@@ -133,9 +150,24 @@ export class EJS_Cheevos {
             "cheevos_visibility_account = true\n";
     }
 
-    gameHash() {
-        let h = typeof this.hash === "function" ? this.hash() : this.hash;
-        return typeof h === "string" && HASH_RE.test(h) ? h.toLowerCase() : null;
+    /**
+     * Hash the core should use instead of hashing the file itself: host first, then the manifest.
+     * path = disc being inserted (RetroArch disk control), "" for the game load. null = let the core hash it.
+     */
+    gameHash(path = "") {
+        const ok = (h) => (typeof h === "string" && HASH_RE.test(h) ? h.toLowerCase() : null);
+        let m = null;
+        try { m = this.manifest(); } catch (e) { m = null; }
+        const own = ok(typeof this.hash === "function" ? this.hash(path || "") : path ? null : this.hash);
+        if (own) return own;
+        const discs = m && Array.isArray(m.discs) ? m.discs.filter((d) => d && typeof d.path === "string") : [];
+        if (path && discs.length) {
+            const d = discForPath(discs, path);
+            return d ? ok(d.raHash) : null;
+        }
+        // Single-image game: every insert is the same image
+        if (path && typeof this.hash === "string") return ok(this.hash);
+        return ok(m && m.raHash) || (discs.length ? ok(discs[0].raHash) : null);
     }
 
     async request(url, post, userAgent) {
@@ -163,7 +195,7 @@ export class EJS_Cheevos {
         return {
             esCheevosRequest: (url, post, ua) => this.request(url, post, ua),
             esCheevosEvent: (e) => this.event(e),
-            esCheevosHash: () => this.gameHash()
+            esCheevosHash: (path) => this.gameHash(path)
         };
     }
 

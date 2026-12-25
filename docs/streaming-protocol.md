@@ -189,6 +189,7 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
 | `auth` | no | Auth options (2.6). |
 | `expires` | no | ISO 8601 time the signed URLs stop working (2.6). |
 | `blockSize` | no | Hint for the read block size in bytes (power of two, 64 KiB-4 MiB). Default chosen by the client. |
+| `raHash` | no | RetroAchievements hash of the game (first disc for sets), 32 lower-case hex. Each `discs[]` entry can carry its own `raHash` for disc swaps. Needed for images the core can't hash itself (CHD). `manifest.mjs --ra-hash` adds them. `EJS_raHash` from the host wins. |
 
 ### 2.3 Files
 | Field | Req. | Meaning |
@@ -463,6 +464,9 @@ node tools/emulatorstream/manifest.mjs validate manifest.json [--dir DIR [--hash
 - `generate` follows cue / m3u / gdi / ccd references (warns when a reference only matches ignoring case), adds
   sha1 + crc32, writes a zip index for zips (offsets from the local headers, zip64 supported) and turns a single
   `(Disc N)` file into the whole set with a `generated` m3u and `discs[]` (`--no-siblings` to stop).
+- `--ra-hash` (with `--system`, or `--ra-console N`) adds RetroAchievements hashes: `raHash` for the game and for
+  each disc. It runs `tools/emulatorstream/rahash/rahash.cjs` (rcheevos' own hashing plus a CHD reader, built to wasm,
+  so it runs anywhere Node does). Only a few sectors of each disc are read.
 - `validate` checks the schema rules plus cross-references (boot/discs/m3u lines exist, no secrets, zip entries inside
   the file). `--dir` compares sizes (and hashes with `--hash`) with a local folder. `--probe` checks a server: `206`
   + size, no `Content-Encoding`, `If-Range` with the current validator gives `206` and a stale one gives `200`, CORS

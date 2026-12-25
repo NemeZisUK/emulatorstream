@@ -2,7 +2,7 @@
 // Unit tests for the RetroAchievements glue (data/src/cheevos.js) and proxy (ra-proxy.mjs).
 // node tools/emulatorstream/test-cheevos.mjs
 import { EventEmitter } from "node:events";
-import { EJS_Cheevos, EJS_CheevosError, ACCOUNT_KEY, HARDCORE_APPROVED, HARDCORE_BLOCKS, readStoredAccount, storeAccount, forgetAccount, pickAccount, hardcoreWanted } from "../../data/src/cheevos.js";
+import { EJS_Cheevos, EJS_CheevosError, ACCOUNT_KEY, HARDCORE_APPROVED, HARDCORE_BLOCKS, readStoredAccount, storeAccount, forgetAccount, pickAccount, hardcoreWanted, discForPath } from "../../data/src/cheevos.js";
 import { checkTarget, clientUserAgent, createRaProxyHandler } from "./ra-proxy.mjs";
 
 let pass = 0, fail = 0;
@@ -90,6 +90,33 @@ check("cfg no password", !/password/.test(cfg));
 check("hash lower", c.gameHash() === "8e2c29a1e65111fe2078359e685e7943");
 check("hash fn", new EJS_Cheevos({ hash: () => "0123456789abcdef0123456789abcdef" }).gameHash() === "0123456789abcdef0123456789abcdef");
 check("hash bad", new EJS_Cheevos({ hash: "xyz" }).gameHash() === null && new EJS_Cheevos({}).gameHash() === null);
+
+// Manifest hashes + disc swaps
+{
+    const H = (n) => String(n).repeat(32).slice(0, 32);
+    const set = { raHash: H(1), discs: [{ path: "Game (Disc 1).chd", raHash: H(1) }, { path: "sub/Game (Disc 2).chd", raHash: H(2) }, { path: "Game (Disc 3).chd" }] };
+    const cm = new EJS_Cheevos({ manifest: () => set });
+    check("manifest game hash", cm.gameHash() === H(1) && cm.gameHash("") === H(1));
+    check("disc by rel path", cm.gameHash("/game/sub/Game (Disc 2).chd") === H(2));
+    check("disc by name", cm.gameHash("/other/Game (Disc 2).chd") === H(2));
+    check("disc by name, case", cm.gameHash("/x/GAME (DISC 1).CHD") === H(1));
+    check("disc without hash = core hashes", cm.gameHash("/game/Game (Disc 3).chd") === null);
+    check("unknown disc = core hashes", cm.gameHash("/game/Other.cue") === null);
+    check("no top hash = first disc", new EJS_Cheevos({ manifest: () => ({ discs: set.discs }) }).gameHash() === H(1));
+    const host = new EJS_Cheevos({ hash: H(9), manifest: () => set });
+    check("host string wins for game", host.gameHash() === H(9));
+    check("host string not used for discs of a set", host.gameHash("/game/sub/Game (Disc 2).chd") === H(2));
+    check("host string, single image insert", new EJS_Cheevos({ hash: H(9) }).gameHash("/game/x.chd") === H(9));
+    check("manifest single image insert", new EJS_Cheevos({ manifest: () => ({ raHash: H(3) }) }).gameHash("/game/x.chd") === H(3));
+    let seen = null;
+    const fnHost = new EJS_Cheevos({ hash: (p) => { seen = p; return p.includes("Disc 2") ? H(7) : null; }, manifest: () => set });
+    check("host fn gets path", fnHost.gameHash("/g/Game (Disc 2).chd") === H(7) && seen === "/g/Game (Disc 2).chd");
+    check("host fn null → manifest", fnHost.gameHash("/g/Game (Disc 1).chd") === H(1) && fnHost.gameHash() === H(1) && seen === "");
+    check("manifest throws → none", new EJS_Cheevos({ manifest: () => { throw new Error("x"); } }).gameHash() === null);
+    check("bad manifest hash ignored", new EJS_Cheevos({ manifest: () => ({ raHash: "nope" }) }).gameHash() === null);
+    check("hook passes path", new EJS_Cheevos({ manifest: () => set }).moduleHooks().esCheevosHash("/g/Game (Disc 2).chd") === H(2));
+    check("discForPath none", discForPath([{ path: "a.chd" }], "/b.chd") === null);
+}
 
 const calls = [];
 const cf = new EJS_Cheevos({ proxy: "https://host/ra", user: "u", token: "t", fetch: async (url, init) => { calls.push({ url, init }); return new Response(new Uint8Array([1, 2, 3]), { status: 200 }); } });

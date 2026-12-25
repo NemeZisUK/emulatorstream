@@ -1970,6 +1970,7 @@ class EmulatorJS {
             canSignIn: account.canSignIn,
             getAccount: typeof c.raAccount === "function" ? c.raAccount : null,
             hash: c.raHash,
+            manifest: () => (this.stream ? this.stream.manifest : null),
             hardcore: hardcoreWanted(c),
             badges: c.raBadges !== false,
             onEvent: (e) => this.callEvent("achievement", e)

@@ -213,6 +213,34 @@ async function withServer(extra, fn) {
     eq(n.files.length, 1, "no index, no extra file");
 }
 
+// RetroAchievements hashes (rahash/rahash.js). Mega CD hash = md5 of the first 512 bytes of the data track.
+{
+    const crypto = await import("node:crypto");
+    const md5 = (b) => crypto.createHash("md5").update(b).digest("hex");
+    const disc = (seed) => { const b = bytes(2048 * 40, seed); b.write("SEGADISCSYSTEM  ", 0, "latin1"); return b; };
+    const d1 = disc(1), d2 = disc(2);
+    mk("ra/Game (Disc 1).iso", d1); mk("ra/Game (Disc 2).iso", d2);
+    const { manifest: m, warnings } = await generate([path.join(tmp, "ra/Game (Disc 1).iso")], { noHash: true, raHash: true, system: "segaCD" });
+    eq([m.raHash, m.discs.map((d) => d.raHash)], [md5(d1.subarray(0, 512)), [md5(d1.subarray(0, 512)), md5(d2.subarray(0, 512))]], "ra: per-disc hashes, game = disc 1");
+    eq(validate(m).errors, [], "ra: validates");
+    ok(warnings.every((w) => !/RetroAchievements/.test(w)), "ra: no hash warnings");
+    const { manifest: one } = await generate([path.join(tmp, "ra/Game (Disc 1).iso")], { noHash: true, raHash: true, raConsole: "9", noSiblings: true });
+    eq([one.raHash, one.discs], [md5(d1.subarray(0, 512)), undefined], "ra: single file with --ra-console");
+    mk("ra2/Blank.iso", Buffer.alloc(2048 * 40));
+    const { manifest: bad, warnings: bw } = await generate([path.join(tmp, "ra2/Blank.iso")], { noHash: true, raHash: true, system: "segaCD" });
+    ok(!("raHash" in bad) && bw.some((w) => /no RetroAchievements hash/.test(w)), "ra: unhashable image = warning, no field");
+    let threw = false;
+    try { await generate([path.join(tmp, "ra2/Blank.iso")], { noHash: true, raHash: true }); } catch (e) { threw = /--ra-hash needs/.test(e.message); }
+    ok(threw, "ra: no system = error");
+    const { warnings: zw } = await generate([path.join(tmp, "zip/Game.zip")], { noHash: true, raHash: true, system: "segaMD" });
+    ok(zw.some((w) => /no raHash for archives/.test(w)), "ra: archives skipped");
+    const base = { emulatorstream: 1, files: [{ path: "a.chd", size: 1 }] };
+    ok(validate({ ...base, raHash: "ABC" }).errors.some((e) => /raHash/.test(e)), "ra: bad top hash rejected");
+    ok(validate({ ...base, raHash: "0123456789abcdef0123456789abcdef" }).errors.length === 0, "ra: good top hash");
+    ok(validate({ ...base, discs: [{ path: "a.chd", raHash: 5 }] }).errors.some((e) => /discs\[0\]\.raHash/.test(e)), "ra: bad disc hash rejected");
+    ok(!validate({ ...base, raHash: "0123456789abcdef0123456789abcdef" }).warnings.some((w) => /raHash/.test(w)), "ra: raHash is a known field");
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

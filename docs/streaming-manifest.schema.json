@@ -18,9 +18,14 @@
       "items": {
         "type": "object",
         "required": ["path"],
-        "properties": { "name": { "type": "string" }, "path": { "$ref": "#/$defs/path" } }
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "$ref": "#/$defs/path" },
+          "raHash": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+        }
       }
     },
+    "raHash": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "generated": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/path" },

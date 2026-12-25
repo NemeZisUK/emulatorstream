@@ -37,13 +37,29 @@ X-RA-User-Agent, Content-Type`.
 | `EJS_raUser` + `EJS_raToken` | The player's RA user name and login token, from the host's own account system. Never pass a password. When both are set, the player can't sign in or out in the menu. |
 | `EJS_raAccount` | Function returning `{ user, token }` (or a promise of it), called once before the game starts. Use it when the token is looked up on demand, e.g. the RA account linked to the site's logged-in user. Returning nothing or throwing leaves achievements off for that game (console warning). Locks the menu like `EJS_raUser`. |
 | `EJS_raLogin` | `false` hides the player's own sign-in (only host accounts are used). |
-| `EJS_raHash` | RA game hash (32 hex characters, or a function returning one). Use it for images the core can't hash itself, such as CHD discs. |
+| `EJS_raHash` | RA game hash (32 hex characters). Wins over the manifest `raHash`. A function is called with the disc path being inserted (`""` for the game load) and returns a hash, or nothing to fall back to the manifest/core. |
 | `EJS_raBadges` | `false` skips downloading the achievement badge images (one request per achievement, plus locked versions, at game start). |
 | `EJS_raHardcore` | `true` asks for hardcore mode. It has no effect until RetroAchievements approves the client (see Status). |
 | `EJS_achievements` | `false` turns achievements off even when a proxy is set. |
 
 To get a token from a host's own code, exchange the password once: `EJS_Cheevos.login({ proxy, user, password })` in
 `data/src/cheevos.js` returns `{ user, token }`. Keep the token and throw the password away.
+
+## Game hashes (CHD and other discs)
+
+RA finds the game by a hash of the image. Cores hash carts, bin/cue and iso themselves, reading only a few sectors
+through the stream layer. **They can't hash CHD**: the CD cores are built without RetroArch's CHD reader (`noCHD`), so
+a CHD game without a supplied hash is simply not identified (the game runs, no achievements).
+
+The hash then comes from the manifest: `manifest.mjs generate … --system psx --ra-hash` adds `raHash` (the game) and
+`discs[].raHash` (each disc of a set). The tool runs `tools/emulatorstream/rahash/rahash.cjs`: rcheevos' own hashing
+plus a CHD reader, built to wasm, so it runs wherever Node does. It reads only the few sectors the hash needs (about
+1 s for a 2-disc PS1 set from a network drive). A CHD and its bin/cue give the same hash.
+
+Order used by the client: `EJS_raHash` → manifest `raHash` (first disc when missing) → the core hashes the file. On a
+disc swap: the host function, then the matching `discs[].raHash` (by path, then file name), else the core hashes the new
+disc. rcheevos has no hash for CD-i or Amiga CDTV/CD32 discs, so those have no achievements.
+Tested consoles: PS1, PC Engine CD, PC-FX, 3DO, Neo Geo CD, PSP (DVD CHD), Saturn, Mega CD.
 
 ## Player sign-in
 

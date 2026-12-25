@@ -19,6 +19,7 @@ This file lists everything we ship or build that was written by someone else. La
 | LZMA SDK 26.06 7z decoder (Igor Pavlov), inside `data/compression/extract7z.js` | https://github.com/ip7z/7zip `C/` @ `d3296e3`; our wrapper + build: `tools/emulatorstream/compression/` | Public domain (wrapper: GPL-3.0-or-later) |
 | `data/compression/extractzip.js` | our own code (uses the browser's `DecompressionStream`) | GPL-3.0-or-later |
 | rcheevos (RetroAchievements library), linked into every core through RetroArch's `deps/rcheevos` | https://github.com/RetroAchievements/rcheevos | MIT |
+| rahash server tool `tools/emulatorstream/rahash/rahash.cjs`: rcheevos rhash (from the RetroArch tree, with libretro-common `utils/md5.c`) + libchdr, zstd, LZMA 19.00, zlib 1.2.11 from beetle-pce-libretro `deps/` @ `a178f2f` | build: `tools/emulatorstream/rahash/` | rcheevos MIT, md5.c public domain (Solar Designer), libchdr BSD-3-Clause, zstd BSD-3-Clause, LZMA public domain, zlib zlib licence (our `rahash.c`: GPL-3.0-or-later). Server-side only, not in the player. |
 
 ## Emulator cores
 
