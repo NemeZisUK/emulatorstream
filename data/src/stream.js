@@ -5,6 +5,10 @@ const PROTOCOL_VERSION = 1;
 const DEFAULT_BLOCK = 256 * 1024;
 const WHOLE_FILE_LIMIT = 8 * 1024 * 1024;
 const RETRY_DELAYS = [250, 1000, 3000];
+const ZIP_TAIL = 65557;
+const ZIP_MAX_DIRECTORY = 64 * 1024 * 1024;
+const ZIP_HEADER_GROUP = 256 * 1024;
+const ZIP_HEADER_PARALLEL = 6;
 
 const MESSAGES = {
     cors: "The game server doesn't allow this site to read its files (CORS). Host: see docs/streaming-protocol.md 1.5.",
@@ -86,7 +90,7 @@ class EJS_Stream {
      * No manifest: stream a single game file from its URL when the server answers Range and the file is big enough
      * to be worth it. Returns null when it isn't (the caller loads the file whole as usual).
      */
-    static async fromUrl(url, auth, debug) {
+    static async fromUrl(url, auth, debug, opts = {}) {
         const abs = new URL(url, document.baseURI);
         let name;
         try { name = decodeURIComponent(abs.pathname.split("/").pop() || ""); } catch (e) { return null; }
@@ -97,11 +101,132 @@ class EJS_Stream {
             if (debug) console.log("[EJS STREAM] Not streaming " + name + " (" + (r ? "status " + r.status + ", size " + r.size : "no answer") + ")");
             return null;
         }
-        s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [{ path: name, size: r.size, url: abs.href, stream: true }], boot: name });
+        const file = { path: name, size: r.size, url: abs.href, stream: true };
+        if (r.etag && !r.etag.startsWith("W/")) file.etag = r.etag;
+        s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: name });
+        if (opts.zipIndex && /\.zip$/i.test(name)) {
+            const t0 = Date.now();
+            const zip = await s.readZipIndex(s.files[0]);
+            if (!zip) {
+                if (debug) console.log("[EJS STREAM] " + name + " has no usable zip directory");
+                return null;
+            }
+            file.zip = zip;
+            s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: name });
+            if (debug) console.log("[EJS STREAM] Zip directory of " + name + " read by Range: " + zip.entries.length + " members, " + zip.requests + " requests, " + (Date.now() - t0) + " ms");
+        }
         return s;
     }
 
-    // 1-byte Range request: { status, size (total from Content-Range, or null), body (parsed JSON for a 202) }, or null
+    /**
+     * Zip index (§2.5) read from the zip itself: end record + central directory (usually one request), then each
+     * member's local header for its data offset, headers close together sharing a request. Returns
+     * { entries, requests } or null when it isn't a zip that can be read member by member.
+     */
+    async readZipIndex(file) {
+        const size = file.size;
+        const view = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+        let requests = 0;
+        const read = (start, length) => { requests++; return this.readRange(file, start, length); };
+        const tailLen = Math.min(size, ZIP_TAIL);
+        const tailStart = size - tailLen;
+        const tail = await read(tailStart, tailLen);
+        const t = view(tail);
+        let eocd = -1;
+        for (let i = tail.length - 22; i >= 0; i--) if (t.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+        if (eocd < 0) return null;
+        let count = t.getUint16(eocd + 10, true), cdSize = t.getUint32(eocd + 12, true), cdOffset = t.getUint32(eocd + 16, true);
+        if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+            const loc = eocd - 20;
+            if (loc < 0 || t.getUint32(loc, true) !== 0x07064b50) return null;
+            const z64At = Number(t.getBigUint64(loc + 8, true));
+            if (z64At + 56 > size) return null;
+            const z = view(z64At >= tailStart && z64At + 56 <= size ? tail.subarray(z64At - tailStart, z64At - tailStart + 56) : await read(z64At, 56));
+            if (z.getUint32(0, true) !== 0x06064b50) return null;
+            count = Number(z.getBigUint64(32, true)); cdSize = Number(z.getBigUint64(40, true)); cdOffset = Number(z.getBigUint64(48, true));
+        }
+        if (count === 0 || cdOffset + cdSize > size || cdSize > ZIP_MAX_DIRECTORY) return null;
+        const cdBytes = cdOffset >= tailStart ? tail.subarray(cdOffset - tailStart, cdOffset - tailStart + cdSize) : await read(cdOffset, cdSize);
+        const cd = view(cdBytes);
+        const utf8 = new TextDecoder("utf-8"), latin1 = new TextDecoder("latin1");
+        const entries = [];
+        let p = 0;
+        for (let i = 0; i < count; i++) {
+            if (p + 46 > cdBytes.length || cd.getUint32(p, true) !== 0x02014b50) return null;
+            const flags = cd.getUint16(p + 8, true), method = cd.getUint16(p + 10, true), crc = cd.getUint32(p + 16, true);
+            let csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true), local = cd.getUint32(p + 42, true);
+            const nLen = cd.getUint16(p + 28, true), xLen = cd.getUint16(p + 30, true), cLen = cd.getUint16(p + 32, true);
+            if (p + 46 + nLen + xLen > cdBytes.length) return null;
+            const name = (flags & 0x800 ? utf8 : latin1).decode(cdBytes.subarray(p + 46, p + 46 + nLen));
+            for (let x = p + 46 + nLen, end = x + xLen; x + 4 <= end;) {
+                const id = cd.getUint16(x, true), len = cd.getUint16(x + 2, true);
+                if (id === 0x0001) {
+                    let q = x + 4;
+                    if (usize === 0xffffffff) { usize = Number(cd.getBigUint64(q, true)); q += 8; }
+                    if (csize === 0xffffffff) { csize = Number(cd.getBigUint64(q, true)); q += 8; }
+                    if (local === 0xffffffff) { local = Number(cd.getBigUint64(q, true)); q += 8; }
+                }
+                x += 4 + len;
+            }
+            p += 46 + nLen + xLen + cLen;
+            if (name.endsWith("/")) continue;
+            if (flags & 1) return null;
+            entries.push({ name, method, local, csize, size: usize, crc32: (crc >>> 0).toString(16).padStart(8, "0") });
+        }
+        if (!entries.length) return null;
+        // Local headers, grouped when they sit close together
+        const byOffset = entries.slice().sort((a, b) => a.local - b.local);
+        const groups = [];
+        for (const e of byOffset) {
+            if (e.local + 30 > size) return null;
+            const g = groups[groups.length - 1];
+            if (g && e.local + 30 - g.start <= ZIP_HEADER_GROUP) g.list.push(e);
+            else groups.push({ start: e.local, list: [e] });
+        }
+        let next = 0;
+        const worker = async () => {
+            while (next < groups.length) {
+                const g = groups[next++];
+                const last = g.list[g.list.length - 1];
+                const bytes = await read(g.start, last.local + 30 - g.start);
+                const v = view(bytes);
+                for (const e of g.list) {
+                    const o = e.local - g.start;
+                    if (v.getUint32(o, true) !== 0x04034b50) throw new Error("zip local header missing for " + e.name);
+                    e.dataOffset = e.local + 30 + v.getUint16(o + 26, true) + v.getUint16(o + 28, true);
+                }
+            }
+        };
+        try {
+            await Promise.all(Array.from({ length: Math.min(ZIP_HEADER_PARALLEL, groups.length) }, worker));
+        } catch (e) {
+            if (e instanceof EJS_StreamError) throw e;
+            if (this.debug) console.log("[EJS STREAM]", e.message);
+            return null;
+        }
+        if (entries.some((e) => e.dataOffset + e.csize > size)) return null;
+        return { entries: entries.map(({ name, method, dataOffset, csize, size, crc32 }) => ({ name, method, dataOffset, csize, size, crc32 })), requests };
+    }
+
+    // Bytes start … start+length-1 by Range, If-Range guarded; anything but the exact 206 means the file changed
+    async readRange(file, start, length) {
+        const res = await this.request(file, "bytes=" + start + "-" + (start + length - 1), ifRangeValue(file.etag, null));
+        if (res.status !== 206) {
+            res.body?.cancel();
+            if (res.status === 200) throw new EJS_StreamError(MESSAGES.changed, "changed");
+            throw new EJS_StreamError(MESSAGES.http(res.status, file.path), "http");
+        }
+        const cr = parseContentRange(res.headers.get("Content-Range"));
+        if (!cr || cr.start !== start || cr.end !== start + length - 1 || (cr.total !== null && cr.total !== file.size)) {
+            res.body?.cancel();
+            throw new EJS_StreamError(cr ? MESSAGES.changed : MESSAGES.corsHeaders, cr ? "changed" : "corsHeaders");
+        }
+        const out = new Uint8Array(length);
+        await this.readInto(res, out, 0, length);
+        return out;
+    }
+
+    // 1-byte Range request: { status, size (total from Content-Range, or null), etag, body (parsed JSON for a 202) }, or null
     async sizeOf(url) {
         let res;
         try {
@@ -116,7 +241,7 @@ class EJS_Stream {
             res.body?.cancel();
         }
         const cr = res.status === 206 ? parseContentRange(res.headers.get("Content-Range")) : null;
-        return { status: res.status, size: cr ? cr.total : null, body };
+        return { status: res.status, size: cr ? cr.total : null, etag: res.headers.get("ETag"), body };
     }
 
     /**

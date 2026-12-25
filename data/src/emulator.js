@@ -559,21 +559,39 @@ class EmulatorJS {
         return true;
     }
     /**
-     * No manifest: stream the game URL when the core mounts zips itself (or EJS_streamGameUrl is true) and the
-     * server answers Range. Otherwise the game is loaded whole as before.
+     * No manifest: stream the game URL when the server answers Range and either the core mounts zips itself, the
+     * URL is a zip of a disc game or a multi-file set (its directory read by Range, members mounted as in
+     * zipMembersMode), or EJS_streamGameUrl is true. Otherwise the game is loaded whole as before.
      */
     async openUrlStream() {
         const url = this.config.gameUrl;
         const v = this.config.streamGameUrl;
         if (v === false || typeof url !== "string" || /^(blob|data):/i.test(url)) return;
-        if (v !== true && !CONSTS.zipStreamCores.includes(this.getCore())) return;
+        const core = this.getCore();
+        const zipCore = CONSTS.zipStreamCores.includes(core);
+        const dontExtract = this.downloadType.rom.dontExtractIfCore?.includes(core) || this.config.dontExtractRom === true;
+        let zipUrl = false;
+        try { zipUrl = /\.zip$/i.test(new URL(url, document.baseURI).pathname); } catch (e) { return; }
+        const members = !zipCore && !dontExtract && this.config.zipMembers !== false && zipUrl;
+        if (v !== true && !zipCore && !members) return;
         this.frontend.setLoadingText("Download Game List");
         try {
-            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug);
-            if (s) this.stream = s;
+            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: members });
+            if (!s) return;
+            if (members && v !== true && !this.zipWorthMembers(s.files[0].zip)) {
+                if (this.debug) console.log("[EJS STREAM] " + s.boot + " holds one cartridge image; loading it whole");
+                return;
+            }
+            this.stream = s;
         } catch (e) {
             if (this.debug) console.log("[EJS STREAM] Not streaming the game URL:", e);
         }
+    }
+    // A cartridge-style zip (one image the core reads whole) gains nothing from members mode
+    zipWorthMembers(zip) {
+        if (!zip) return false;
+        const files = zip.entries.filter((e) => !e.name.endsWith("/"));
+        return files.length > 1 || files.some((e) => /\.(iso|bin|img|chd|cue|cso|pbp|mdf|mds|ccd|toc|gdi|nrg|ecm|m3u|cdi)$/i.test(e.name));
     }
     // Waits for the server's seek index of a streamed boot zip, showing "Preparing game for first play" while it's built
     async addSeekIndex() {

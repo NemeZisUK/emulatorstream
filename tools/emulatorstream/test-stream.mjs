@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import zlib from "node:zlib";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -133,6 +134,120 @@ await withServer(8793, ["--token", "good"], async (base) => {
     eq(n, 1, "file refresh: getToken once");
     const g = await open(base, {}, { type: "bearer", getToken: async () => "good" });
     ok(same((await g.loadWhole(g.files[0])).bytes, Buffer.from(cue)), "getToken only (no static token)");
+});
+
+// ---------- zip directory by Range (no manifest) ----------
+// Minimal zip writer: stored/deflate, local extra field differing from the central one, optional zip64 records
+function makeZip(entries, { zip64 = false, comment = 0, gap = 0 } = {}) {
+    const parts = [], centrals = [];
+    let off = 0;
+    for (const e of entries) {
+        const name = Buffer.from(e.name), data = e.method === 8 ? zlib.deflateRawSync(e.data) : e.data;
+        const crc = zlib.crc32(e.data) >>> 0, lx = Buffer.alloc(e.localExtra ?? 0);
+        const lh = Buffer.alloc(30);
+        lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x800, 6); lh.writeUInt16LE(e.method, 8);
+        lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(e.data.length, 22);
+        lh.writeUInt16LE(name.length, 26); lh.writeUInt16LE(lx.length, 28);
+        const z = zip64 ? Buffer.alloc(28) : Buffer.alloc(0);
+        if (zip64) { z.writeUInt16LE(1, 0); z.writeUInt16LE(24, 2); z.writeBigUInt64LE(BigInt(e.data.length), 4); z.writeBigUInt64LE(BigInt(data.length), 12); z.writeBigUInt64LE(BigInt(off), 20); }
+        const ch = Buffer.alloc(46);
+        ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(45, 4); ch.writeUInt16LE(45, 6); ch.writeUInt16LE(0x800, 8); ch.writeUInt16LE(e.method, 10);
+        ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(zip64 ? 0xffffffff : data.length, 20); ch.writeUInt32LE(zip64 ? 0xffffffff : e.data.length, 24);
+        ch.writeUInt16LE(name.length, 28); ch.writeUInt16LE(z.length, 30); ch.writeUInt32LE(zip64 ? 0xffffffff : off, 42);
+        const pad = Buffer.alloc(gap);
+        parts.push(lh, name, lx, data, pad); centrals.push(ch, name, z);
+        off += 30 + name.length + lx.length + data.length + gap;
+    }
+    const cd = Buffer.concat(centrals), end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(zip64 ? 0xffff : entries.length, 8); end.writeUInt16LE(zip64 ? 0xffff : entries.length, 10);
+    end.writeUInt32LE(zip64 ? 0xffffffff : cd.length, 12); end.writeUInt32LE(zip64 ? 0xffffffff : off, 16); end.writeUInt16LE(comment, 20);
+    const tailParts = [cd];
+    if (zip64) {
+        const r = Buffer.alloc(56), l = Buffer.alloc(20);
+        r.writeUInt32LE(0x06064b50, 0); r.writeBigUInt64LE(44n, 4); r.writeUInt16LE(45, 12); r.writeUInt16LE(45, 14);
+        r.writeBigUInt64LE(BigInt(entries.length), 24); r.writeBigUInt64LE(BigInt(entries.length), 32);
+        r.writeBigUInt64LE(BigInt(cd.length), 40); r.writeBigUInt64LE(BigInt(off), 48);
+        l.writeUInt32LE(0x07064b50, 0); l.writeBigUInt64LE(BigInt(off + cd.length), 8); l.writeUInt32LE(1, 16);
+        tailParts.push(r, l);
+    }
+    return Buffer.concat([...parts, ...tailParts, end, Buffer.alloc(comment, 0x41)]);
+}
+const zipFile = (name, buf) => { const p = mk("z/" + name, buf); return { p, file: { path: name, size: buf.length } }; };
+const cdEntries = [
+    { name: "Game.cue", method: 8, data: Buffer.from('FILE "Game.iso" BINARY\n  TRACK 01 MODE1/2048\n') },
+    { name: "Game.iso", method: 8, data: bytes(9 * 1024 * 1024, 4), localExtra: 9 },
+    { name: "Track 02.wav", method: 0, data: bytes(300000, 5), localExtra: 28 },
+    { name: "DIR/", method: 0, data: Buffer.alloc(0) },
+    { name: "Ünïcode.txt", method: 8, data: Buffer.from("x") }
+];
+const zips = {
+    plain: zipFile("Game.zip", makeZip(cdEntries)),
+    zip64: zipFile("Game64.zip", makeZip(cdEntries, { zip64: true })),
+    comment: zipFile("Comment.zip", makeZip(cdEntries, { comment: 40000 })),
+    big: zipFile("Big.zip", makeZip(cdEntries.map((e) => (e.name === "Game.iso" ? { ...e, method: 0 } : e)))),
+    many: zipFile("Many.zip", makeZip(Array.from({ length: 200 }, (_, i) => ({ name: "f" + i + ".bin", method: i % 2 ? 8 : 0, data: bytes(3000 + i, i) })))),
+    spread: zipFile("Spread.zip", makeZip(Array.from({ length: 5 }, (_, i) => ({ name: "t" + i + ".bin", method: 0, data: bytes(1000, i) })), { gap: 400 * 1024 })),
+    cart: zipFile("Cart.zip", makeZip([{ name: "Game.z64", method: 0, data: bytes(9 * 1024 * 1024, 9) }])),
+    notzip: zipFile("NotZip.zip", bytes(9 * 1024 * 1024, 11))
+};
+if (process.platform === "win32") {
+    // A zip written by a real tool (PowerShell Compress-Archive, .NET ZipArchive)
+    const src = path.join(tmp, "ps-src");
+    fs.mkdirSync(path.join(src, "SUB"), { recursive: true });
+    fs.writeFileSync(path.join(src, "a.bin"), bytes(200000, 21));
+    fs.writeFileSync(path.join(src, "SUB", "b.txt"), "hello ".repeat(5000));
+    const out = path.join(tmp, "z", "PS.zip");
+    spawnSync("powershell", ["-NoProfile", "-Command", `Compress-Archive -Path '${src}\\*' -DestinationPath '${out}'`]);
+    if (fs.existsSync(out)) zips.ps = { p: out, file: { path: "PS.zip", size: fs.statSync(out).size } };
+}
+const { zipIndex } = await import("./manifest.mjs");
+await withServer(8794, [], async (gbase) => {
+    const base = gbase.replace(/g\/$/, "z/");
+    const idx = async (z) => { const s = await EJS_Stream.open({ emulatorstream: 1, base, files: [z.file] }); return s.readZipIndex(s.files[0]); };
+    for (const k of ["plain", "zip64", "comment", "many", "spread", "ps"]) {
+        if (!zips[k]) continue;
+        const got = await idx(zips[k]);
+        eq(got && got.entries, zipIndex(zips[k].p).entries, `zip directory by Range = manifest tool (${k})`);
+    }
+    eq((await idx(zips.plain)).requests, 3, "plain zip (350 KiB): tail + 2 local header groups");
+    eq((await idx(zips.many)).requests, 3, "200 small members (350 KiB): local headers in 2 requests");
+    eq((await idx(zips.spread)).requests, 6, "headers 400 KiB apart: one request each");
+    eq(await idx(zips.notzip), null, "not a zip → null");
+    {
+        const raw = fs.readFileSync(zips.plain.p);
+        const enc = Buffer.from(raw); enc.writeUInt16LE(0x801, enc.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 8);
+        const ze = zipFile("Enc.zip", enc);
+        eq(await idx(ze), null, "encrypted member → null");
+        const broken = Buffer.from(raw); broken.writeUInt32LE(0, 0);
+        const zb = zipFile("Broken.zip", broken);
+        eq(await idx(zb), null, "local header missing → null");
+    }
+    {
+        // File replaced between the size probe and the directory read: If-Range → 200 → changed
+        const s = await EJS_Stream.open({ emulatorstream: 1, base, files: [{ ...zips.plain.file, etag: '"stale"' }] });
+        eq(await kindOf(() => s.readZipIndex(s.files[0])), "changed", "If-Range mismatch → changed");
+    }
+    // fromUrl: zip index attached for a big zip, members' data matches
+    eq(await EJS_Stream.fromUrl(base + "Game.zip", null, false, { zipIndex: true }), null, "fromUrl: zip under 8 MiB → null (load whole)");
+    const s = await EJS_Stream.fromUrl(base + "Big.zip", null, false, { zipIndex: true });
+    ok(s && s.files[0].stream && s.files[0].zip && s.files[0].zip.entries.length === 4, "fromUrl + zipIndex: streamed file with 4 members");
+    ok(s && /^"/.test(s.files[0].etag || ""), "fromUrl keeps the strong ETag");
+    if (s) {
+        const raw = fs.readFileSync(zips.big.p);
+        const iso = s.files[0].zip.entries.find((e) => e.name === "Game.iso");
+        ok(raw.subarray(iso.dataOffset, iso.dataOffset + iso.csize).equals(cdEntries[1].data), "fromUrl: stored iso bytes at dataOffset");
+        const cueE = s.files[0].zip.entries.find((e) => e.name === "Game.cue");
+        ok(zlib.inflateRawSync(raw.subarray(cueE.dataOffset, cueE.dataOffset + cueE.csize)).equals(cdEntries[0].data), "fromUrl: cue member inflates");
+    }
+    eq(await EJS_Stream.fromUrl(base + "NotZip.zip", null, false, { zipIndex: true }), null, "fromUrl: not a zip → null (load whole)");
+    const c = await EJS_Stream.fromUrl(base + "Cart.zip", null, false, { zipIndex: true });
+    eq(c && c.files[0].zip.entries.map((e) => e.name), ["Game.z64"], "fromUrl: cartridge zip directory");
+    const nz = await EJS_Stream.fromUrl(base + "Big.zip", null, false);
+    eq(nz && nz.files[0].zip, null, "fromUrl without zipIndex: no directory read");
+});
+await withServer(8795, ["--no-range"], async (gbase) => {
+    eq(await EJS_Stream.fromUrl(gbase.replace(/g\/$/, "z/") + "Big.zip", null, false, { zipIndex: true }), null, "no-range server → null (load whole)");
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

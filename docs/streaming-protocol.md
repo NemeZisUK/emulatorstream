@@ -248,8 +248,12 @@ Lets the client read files out of a zip by range without first downloading the c
   directory's, so the generator reads the local header).
 - `method` 0 (stored) entries stream by range like a normal file. `method` 8 (deflate) entries are fetched
   (`dataOffset`…`+csize`) and inflated in memory, or streamed through a seek index (§2.5.3).
-- Without an index, the client reads the zip's end-of-central-directory (last 64 KiB) and central directory by range
-  itself: works on any server, costs 2 round trips.
+- Without a zip index (manifest without `zip`, or no manifest at all), the client reads the zip's
+  end-of-central-directory and central directory by range itself (the last 64 KiB, usually one request; zip64
+  supported), then each member's 30-byte local header for its `dataOffset`. Headers within 256 KiB of each other share a
+  request, up to 6 requests run at once. Works on any Range server. Done for a plain game URL ending in `.zip`, 8 MiB or
+  more, on a core that doesn't open zips itself (see §2.5.3). An encrypted member, a damaged directory or a missing local
+  header means the zip loads whole as before.
 - A disk of a set (`discs`, 2+ entries) that is a zip holding one image (one non-directory entry, `method` 0 or 8,
   listed in the zip index) is fetched on demand like any other disk, but only `dataOffset`…`+csize` is requested. The
   client unpacks it in RAM, checks `crc32` and gives the core `<zip path without .zip>.<entry extension>`; m3u lines
@@ -311,8 +315,12 @@ Each member is given to the core as its own file at the member's path:
   the index, and a server that started building has it ready for the next play.
 - A restart point's stored CRC is checked when its piece is inflated; a mismatch stops the game with the "damaged"
   message instead of giving the core wrong data.
-- Not used for cores that open zips themselves (`dontExtractIfCore`: DOSBox Pure, arcade), for zips without a zip index
-  (they load whole as before), or when the host sets `EJS_zipMembers = false`.
+- No manifest: a plain `EJS_gameUrl` zip gets its zip index by range (§2.5) and is then handled the same way, when it
+  holds more than one file or a disc image (iso, bin, img, chd, cue, cso, pbp, mdf/mds, ccd, toc, gdi, nrg, ecm, m3u,
+  cdi). A zip holding a single cartridge image loads whole, since the core reads the whole ROM anyway. The seek index
+  lookup is the same one-shot `<zip URL>.esidx` probe.
+- Not used for cores that open zips themselves (`dontExtractIfCore`: DOSBox Pure, arcade), when the server ignores
+  Range, or when the host sets `EJS_zipMembers = false` (or `EJS_streamGameUrl = false` for plain URLs).
 - Only stored and Deflate members; a zip with any other method loads whole as before.
 
 ### 2.6 Auth
