@@ -390,7 +390,9 @@ On `401`/`403` during play the client pauses the core, refreshes once (new token
 | Case | Message |
 |---|---|
 | CORS blocked | "The game server doesn't allow this site to read its files (CORS). Host: see docs/streaming-protocol.md 1.5." |
-| No Range support, file too big | "This server can't send parts of files, and the game is too big to load in one go (N MB)." |
+| No Range support, file too big | "This game is N MB, too big to load into memory on this device (limit N MB). The game server needs Range support to stream it." (shown before any download) |
+| Whole mode, file too big | "This game is N MB, too big to load into memory on this device (limit N MB). Set Streaming mode to Auto in the settings to stream it." |
+| RAR archive | "RAR archives are not supported, use zip or 7z" |
 | 404 | "Game file not found: <path>" |
 | File changed | "The game file changed on the server while playing. Reload to start again." |
 | Auth failed after refresh | "Not allowed to read the game files (signed in? link expired?)." |
