@@ -70,7 +70,9 @@ const table = [
     ["zip, members off", { zipMembers: false }, [false, false]],
     ["zip, dontExtract core", { core: "fbneo", dontExtract: true }, [false, false]],
     ["zip, dosbox_pure", { core: "dosbox_pure", dontExtract: true }, [true, false]],
-    ["chd, auto", { url: "http://h/g.chd", zipUrl: false }, [false, false]],
+    ["chd, auto", { url: "http://h/g.chd", zipUrl: false, discUrl: true }, [true, false]],
+    ["cartridge URL, auto", { url: "http://h/g.sfc", zipUrl: false }, [false, false]],
+    ["chd, host off", { url: "http://h/g.chd", zipUrl: false, discUrl: true, streamGameUrl: false }, [false, false]],
     ["chd, host on", { url: "http://h/g.chd", zipUrl: false, streamGameUrl: true }, [true, false]],
     ["zip, host on", { streamGameUrl: true }, [true, true]],
     ["zip, host on, arcade", { core: "fbneo", dontExtract: true, streamGameUrl: true }, [true, false]]
@@ -84,7 +86,11 @@ const modes = (files, boot, opts) => plan(files, boot, opts).map((d) => d.mode +
 const isoZip = { entries: [ent("game.cue", 200), ent("game.iso", 600 * MiB), ent("t02.wav", 30 * MiB)] };
 const rows = [
     ["PS1 CHD", [file("g.chd", 300 * MiB)], "g.chd", {}, ["stream"]],
-    ["bin/cue, small track", [file("g.cue", 500), file("g (Track 1).bin", 200 * MiB), file("g (Track 2).bin", 4 * MiB)], "g.cue", {}, ["whole", "stream", "whole"]],
+    ["bin/cue, small track", [file("g.cue", 500), file("g (Track 1).bin", 200 * MiB), file("g (Track 2).bin", 4 * MiB)], "g.cue", {}, ["whole", "stream", "stream"]],
+    ["bin/cue, small track stream:false", [file("g.cue", 500), file("g (Track 1).bin", 200 * MiB), file("g (Track 2).bin", 4 * MiB, { stream: false, streamSet: true })], "g.cue", {}, ["whole", "stream", "whole"]],
+    ["gdi + wav/raw tracks", [file("g.gdi", 90), file("track01.bin", 1 * MiB), file("track02.raw", 2 * MiB), file("t03.wav", 3 * MiB)], "g.gdi", {}, ["whole", "stream", "stream", "stream"]],
+    ["small bin, no cue sheet", [file("g.bin", 4 * MiB)], "g.bin", {}, ["whole"]],
+    ["cue set, BIOS stays whole", [file("g.cue", 500), file("g.bin", 4 * MiB), file("bios.bin", 512 * 1024, { role: "bios" })], "g.cue", {}, ["whole", "stream", "whole"]],
     ["manifest stream:false", [file("g.chd", 300 * MiB, { stream: false })], "g.chd", {}, ["whole"]],
     ["manifest stream:true small", [file("g.bin", 1 * MiB, { stream: true })], "g.bin", {}, ["stream"]],
     ["empty file", [file("g.chd", 0, { stream: true })], "g.chd", {}, ["whole"]],
@@ -110,8 +116,53 @@ const rows = [
 ];
 for (const [name, files, boot, opts, want] of rows) eq(modes(files, boot, opts), want, "plan " + name);
 ok(plan([file("g.chd", 300 * MiB)], "g.chd").every((d) => typeof d.reason === "string" && d.reason.length > 0), "every decision has a reason");
-ok(plan(rows[2][1], "g.chd")[0].reason.includes("stream: false"), "stream:false reason");
-ok(plan(rows[1][1], "g.cue")[2].reason.includes("small"), "small file reason");
+ok(plan(rows.find((r) => r[0] === "manifest stream:false")[1], "g.chd")[0].reason.includes("stream: false"), "stream:false reason");
+ok(plan(rows[1][1], "g.cue")[2].reason.includes("CD track"), "CD track reason");
+ok(plan(rows[1][1], "g.cue")[0].reason.includes("small"), "small file reason");
+
+// ---- RAM budget ----
+const GiB = 1024 * MiB;
+const mb = (env) => P.memoryBudget(env).bytes;
+eq([mb({ deviceMemory: 8 }), mb({ deviceMemory: 4 }), mb({ deviceMemory: 2 }), mb({ deviceMemory: 0.5 }), mb({ deviceMemory: 16 })],
+    [2 * GiB, 1 * GiB, 512 * MiB, 256 * MiB, 2 * GiB], "budget = RAM / 4, 256 MiB..2 GiB");
+eq([mb({}), mb({ mobile: true }), mb({ deviceMemory: undefined, mobile: false })], [1 * GiB, 512 * MiB, 1 * GiB], "budget defaults: desktop 4 GB, phone 2 GB");
+eq([mb({ deviceMemory: 8, overrideMB: 300 }), mb({ deviceMemory: 8, overrideMB: 0 }), mb({ deviceMemory: 8, overrideMB: "x" })], [300 * MiB, 2 * GiB, 2 * GiB], "host budget override");
+ok(/host/.test(P.memoryBudget({ overrideMB: 300 }).reason) && /phone/.test(P.memoryBudget({ mobile: true }).reason), "budget reasons");
+const b = (bytes) => ({ bytes, reason: "t" });
+eq([P.cacheBytes(b(2 * GiB)), P.cacheBytes(b(1 * GiB)), P.cacheBytes(b(512 * MiB)), P.cacheBytes(b(256 * MiB)), P.cacheBytes(b(2 * GiB), 16), P.cacheBytes(b(2 * GiB), 2)],
+    [128 * MiB, 64 * MiB, 32 * MiB, 32 * MiB, 16 * MiB, 128 * MiB], "cache = budget / 16, 32..128 MiB, host size >= 4 MB wins");
+eq([P.wholeLoadBytes(100, false), P.wholeLoadBytes(100, true)], [100, 200], "archives count twice");
+eq([P.formatBytes(1.9 * GiB), P.formatBytes(300 * MiB), P.formatBytes(10)], ["1.9 GB", "300 MB", "1 MB"], "formatBytes");
+ok(P.tooBigMessage(1.9 * GiB, b(1 * GiB)).includes("1.9 GB") && P.tooBigMessage(1.9 * GiB, b(1 * GiB)).includes("Range"), "too-big message names size + Range");
+
+// ---- urlWholeCheck ----
+const uw = (r, x, bytes) => P.urlWholeCheck(r, x, b(bytes)) !== null;
+eq([
+    uw(null, false, 1 * GiB),
+    uw({ status: 200, size: null, length: 1.9 * GiB }, false, 1 * GiB),
+    uw({ status: 200, size: null, length: 900 * MiB }, false, 1 * GiB),
+    uw({ status: 200, size: null, length: 600 * MiB }, true, 1 * GiB),
+    uw({ status: 206, size: 4 * MiB, length: 1 }, false, 1 * GiB),
+    uw({ status: 206, size: 700 * MiB, length: 1 }, true, 1 * GiB),
+    uw({ status: 200, size: null, length: null }, false, 1 * GiB)
+], [false, true, false, true, false, true, false], "plain URL whole load vs budget");
+
+// ---- planCheck ----
+const pl = (files, boot, opts) => plan(files, boot, opts);
+eq(P.startWholeBytes(pl([file("g.cue", 500), file("g.bin", 400 * MiB)], "g.cue")), 500, "streamed track costs nothing up front");
+eq(P.startWholeBytes(pl([file("mk2-1.adf", 901120), file("mk2-2.adf", 901120)], "mk2-1.adf", { discs: [{ path: "mk2-1.adf" }, { path: "mk2-2.adf" }] })), 901120, "only disk 1 of a set up front");
+eq(P.startWholeBytes(pl([file("sk.zip", 625 * MiB)], "sk.zip")), 1250 * MiB, "boot zip loaded whole counts twice");
+eq([
+    P.planCheck(pl([file("g.chd", 2 * GiB, { stream: false })], "g.chd"), b(1 * GiB)) !== null,
+    P.planCheck(pl([file("g.chd", 2 * GiB)], "g.chd"), b(256 * MiB)) !== null,
+    P.planCheck(pl([file("sk.zip", 625 * MiB)], "sk.zip"), b(1 * GiB)) !== null,
+    P.planCheck(pl([file("sk.zip", 625 * MiB)], "sk.zip"), b(2 * GiB)) !== null
+], [true, false, true, false], "plan too big for RAM only when whole loads exceed the budget");
+
+// ---- link speed ----
+eq([P.linkNeedMbit("genesis_plus_gx"), P.linkNeedMbit("pcsx_rearmed"), P.linkNeedMbit("ppsspp"), P.linkNeedMbit("unknown")], [5.6, 11.3, 22.6, 11.3], "link need = drive x 1.41 x 4");
+eq([P.slowLink(4, "mednafen_pce"), P.slowLink(8, "mednafen_pce"), P.slowLink(8, "mednafen_psx_hw"), P.slowLink(0, "pcsx_rearmed"), P.slowLink(20, "ppsspp")],
+    [true, false, true, false, true], "slow link per drive speed");
 
 // ---- singleImageMember ----
 const zf = (entries) => file("d1.zip", 400000, { zip: { entries } });

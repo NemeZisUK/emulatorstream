@@ -13,9 +13,67 @@ export const HEAD_MIN_SIZE = 8 * MiB;
 
 export const MODES = ["stream", "whole", "ondemand", "members", "skip"];
 
+const GiB = 1024 * MiB;
 const ARCHIVE_RE = /\.(zip|7z|rar)$/i;
 const ZIP_RE = /\.zip$/i;
 const DISC_IMAGE_RE = /\.(iso|bin|img|chd|cue|cso|pbp|mdf|mds|ccd|toc|gdi|nrg|ecm|m3u|cdi)$/i;
+// Single-file disc images worth a size probe when given as a plain game URL
+const DISC_URL_RE = /\.(chd|iso|cso|pbp)$/i;
+// Track data of a cue/gdi/ccd/toc set
+const TRACK_RE = /\.(bin|img|iso|raw|wav|ogg|flac|mp3|aif|aiff)$/i;
+const SHEET_RE = /\.(cue|gdi|ccd|toc)$/i;
+
+// ---- RAM budget ----
+// Memory the game files may take when loaded whole: a quarter of the device RAM, 256 MiB to 2 GiB.
+// env = { deviceMemory (GB, navigator.deviceMemory), mobile, overrideMB (EJS_streamMemoryBudget) }
+export function memoryBudget(env = {}) {
+    const mb = Number(env.overrideMB);
+    if (Number.isFinite(mb) && mb > 0) return { bytes: Math.floor(mb * MiB), reason: "host set " + mb + " MB (EJS_streamMemoryBudget)" };
+    let gb = Number(env.deviceMemory);
+    let src = "device reports " + gb + " GB";
+    if (!(gb > 0)) {
+        gb = env.mobile ? 2 : 4;
+        src = (env.mobile ? "phone" : "desktop") + " default " + gb + " GB";
+    }
+    return { bytes: Math.min(2 * GiB, Math.max(256 * MiB, Math.floor(gb * GiB / 4))), reason: src };
+}
+
+// Stream block cache: EJS_streamCacheSize (MB, >= 4) or 1/16 of the RAM budget, 32 to 128 MiB
+export function cacheBytes(budget, overrideMB) {
+    const mb = Number(overrideMB);
+    if (Number.isFinite(mb) && mb >= 4) return Math.floor(mb * MiB);
+    return Math.min(128 * MiB, Math.max(32 * MiB, Math.floor(budget.bytes / 16 / MiB) * MiB));
+}
+
+// RAM a whole load needs: archives are held once packed and once unpacked
+export function wholeLoadBytes(size, extract) {
+    return extract ? size * 2 : size;
+}
+
+export function formatBytes(n) {
+    return n >= GiB ? (n / GiB).toFixed(1) + " GB" : Math.max(1, Math.round(n / MiB)) + " MB";
+}
+
+// Error shown before any download when a game can't be streamed and doesn't fit the RAM budget
+export function tooBigMessage(size, budget) {
+    return "This game is " + formatBytes(size) + ", too big to load into memory on this device (limit " + formatBytes(budget.bytes) + "). The game server needs Range support to stream it.";
+}
+
+// ---- link speed ----
+// Drive speed (multiples of 1x CD) of the systems each streaming core plays
+const DRIVE_SPEED = {
+    genesis_plus_gx: 1, picodrive: 1, mednafen_pce: 1, neocd: 1, same_cdi: 1,
+    pcsx_rearmed: 2, mednafen_psx_hw: 2, mednafen_pcfx: 2, opera: 2, yabause: 2, yabasanshiro: 2, puae: 2,
+    ppsspp: 4, dosbox_pure: 4
+};
+const CD_1X_MBIT = 1.41;
+// Read-ahead headroom: the link should carry 4x the drive's rate
+export function linkNeedMbit(core) {
+    return +((DRIVE_SPEED[core] || 2) * CD_1X_MBIT * 4).toFixed(1);
+}
+export function slowLink(mbit, core) {
+    return mbit > 0 && mbit < linkNeedMbit(core);
+}
 
 export function isArchive(path) {
     return ARCHIVE_RE.test(path || "");
@@ -94,7 +152,24 @@ export function urlPlan(ctx) {
     if (v === true) return { probe: true, zipIndex: members, reason: "host asked to stream (EJS_streamGameUrl=true)" };
     if (zipCore) return { probe: true, zipIndex: false, reason: ctx.core + " mounts the zip itself" };
     if (members) return { probe: true, zipIndex: true, reason: "zip URL, members may be mounted" };
-    return { probe: false, zipIndex: false, reason: "not a zip and the host didn't ask to stream" };
+    if (ctx.discUrl) return { probe: true, zipIndex: false, reason: "disc image URL, streamed when the server answers Range" };
+    return { probe: false, zipIndex: false, reason: "not a zip or disc image and the host didn't ask to stream" };
+}
+
+// Path of a plain game URL is a single-file disc image (chd/iso/cso/pbp)
+export function isDiscUrlPath(path) {
+    return DISC_URL_RE.test(path || "");
+}
+
+/**
+ * Plain game URL that won't be streamed: can it be loaded whole within the RAM budget?
+ * r = size probe result { status, size, length } (null when not probed). Returns null when fine, else the error.
+ */
+export function urlWholeCheck(r, extract, budget) {
+    if (!r) return null;
+    const size = r.status === 206 ? r.size : r.length;
+    if (!(size > 0) || wholeLoadBytes(size, extract) <= budget.bytes) return null;
+    return tooBigMessage(size, budget);
 }
 
 /**
@@ -110,6 +185,7 @@ export function planFiles(stream, ctx) {
     const setPaths = discs.length > 1 ? new Set(discs.map((d) => d && d.path)) : new Set();
     const firstDisc = discs[0]?.path;
     const bootFile = stream.files.find((f) => f.path === boot);
+    const hasSheet = stream.files.some((f) => SHEET_RE.test(f.path));
     const skip = new Set();
     if (bootFile && zipMembersMode(bootFile, bootArchive(bootFile), config)) skip.add(bootFile.path + ".esidx");
     return stream.files.map((f) => {
@@ -127,6 +203,9 @@ export function planFiles(stream, ctx) {
         } else if (f.stream && f.size > 0 && !ba) {
             d.mode = "stream";
             d.reason = "streamed by Range";
+        } else if (hasSheet && !f.streamSet && f.role === "rom" && f.size > 0 && !ba && TRACK_RE.test(f.path)) {
+            d.mode = "stream";
+            d.reason = "CD track, read by Range when the game plays it";
         } else {
             d.extract = ba;
             if (ba) d.reason = "boot archive, loaded whole and unpacked";
@@ -136,6 +215,17 @@ export function planFiles(stream, ctx) {
         }
         return d;
     });
+}
+
+// RAM taken before start by files loaded whole (streamed files and later disks of a set cost nothing up front)
+export function startWholeBytes(plan) {
+    return plan.reduce((n, d) => n + (d.mode === "whole" ? wholeLoadBytes(d.size, d.extract) : d.mode === "ondemand" && d.firstDisc ? d.size : 0), 0);
+}
+
+// Manifest plan that won't fit the RAM budget: the error to show before any download, else null
+export function planCheck(plan, budget) {
+    const n = startWholeBytes(plan);
+    return n > budget.bytes ? tooBigMessage(n, budget) : null;
 }
 
 /**

@@ -41,6 +41,8 @@
   }
   // Stream block cache size in MB: &cache=16
   if (q.get("cache")) window.EJS_streamCacheSize = Number(q.get("cache"));
+  // RAM budget for whole loads in MB (low-memory device test): &ram=256
+  if (q.get("ram")) window.EJS_streamMemoryBudget = Number(q.get("ram"));
   // Streaming the game URL without a manifest: &urlstream=0 off, &urlstream=1 for any core (default: zip-mounting cores)
   if (q.get("urlstream") === "0") window.EJS_streamGameUrl = false;
   if (q.get("urlstream") === "1") window.EJS_streamGameUrl = true;

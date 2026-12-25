@@ -37,7 +37,7 @@ parentPort.on("message", async ({ url, headers }) => {
     try {
         const res = await fetch(url, { headers, cache: "no-store" });
         status = res.status;
-        const cr = new TextEncoder().encode(res.headers.get("content-range") || "");
+        const cr = new TextEncoder().encode((res.headers.get("content-range") || "") + "\\n" + (res.headers.get("etag") || ""));
         hdr.set(cr); h = cr.length;
         const buf = new Uint8Array(await res.arrayBuffer());
         body.set(buf);
@@ -54,9 +54,10 @@ function syncGetWithRange(url, headers) {
     worker.postMessage({ url, headers });
     Atomics.wait(ctl, 0, 0);
     const status = ctl[1];
-    const contentRange = new TextDecoder().decode(new Uint8Array(sab, 16, ctl[3]).slice()) || null;
+    const [contentRange, etag] = new TextDecoder().decode(new Uint8Array(sab, 16, ctl[3]).slice()).split("\n");
     const body = new Uint8Array(sab, 272, ctl[2]).slice();
-    return { status, header: (name) => (name.toLowerCase() === "content-range" ? contentRange : null), bytes: status ? body : null };
+    const got = { "content-range": contentRange || null, etag: etag || null };
+    return { status, header: (name) => got[name.toLowerCase()] ?? null, bytes: status ? body : null };
 }
 
 // ---------- fixtures ----------
@@ -248,6 +249,38 @@ await withServer(8798, ["--token", "sekrit"], async (base) => {
 await withServer(8799, ["--no-range"], async (base) => {
     const s = await EJS_Stream.open(manifest(base));
     eq(await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS }), null, "no Range server = null (load whole)");
+    const d = EJS_StreamFile.deferred(s, s.files[1], new EJS_BlockCache(BS * 4), { syncGet: syncGetWithRange, pageSize: BS });
+    eq(kindOf(() => readAt(d, 0, 10)), "range", "deferred probe on a server that ignores Range = range error");
+});
+
+// ---------- deferred probe (further files of a server that answered Range) ----------
+await withServer(8809, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const cache = new EJS_BlockCache(64 * 1024 * 1024);
+    const first = await EJS_StreamFile.open(s, s.files[0], cache, { syncGet: syncGetWithRange, pageSize: BS });
+    syncCalls = [];
+    const d = EJS_StreamFile.deferred(s, s.files[1], cache, { syncGet: syncGetWithRange, pageSize: BS }, first);
+    eq([d.deferred, d.stats.aheadBytes + d.stats.syncBytes, syncCalls.length, d.bytesPerMs === first.bytesPerMs], [true, 0, 0, true], "deferred = no request at mount, speed from the probed file");
+    ok(same(readAt(d, BS * 5 + 3, 20), big.subarray(BS * 5 + 3, BS * 5 + 23)), "deferred first read correct");
+    ok(!d.deferred && typeof d.validator === "string" && d.validator.length > 0, "validator taken from the first response", String(d.validator));
+    eq(syncCalls.length, 1, "first read = one request");
+    const t = new Date(Date.now() + 9000);
+    fs.utimesSync(path.join(tmp, "g/disc2.bin"), t, t);
+    eq(kindOf(() => readAt(d, BS * 30, 10)), "changed", "deferred file changed after first read = changed");
+});
+
+// ---------- slow link: longer read-ahead ----------
+await withServer(8810, [], async (base) => {
+    const s = await EJS_Stream.open(manifest(base));
+    const sf = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(64 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: 16384 });
+    const normal = sf.lim.aheadMax;
+    sf.setSlowLink(true);
+    eq([normal, sf.lim.aheadMax, sf.slowLink], [32 * 4, 64 * 4, true], "slow link doubles read-ahead (pages)");
+    sf.setSlowLink(false);
+    eq(sf.lim.aheadMax, normal, "slow link off restores read-ahead");
+    const small = await EJS_StreamFile.open(s, s.files[0], new EJS_BlockCache(4 * 1024 * 1024), { syncGet: syncGetWithRange, pageSize: 16384 });
+    small.setSlowLink(true);
+    eq(small.lim.aheadMax, 32 * 4, "small cache: read-ahead not raised past a quarter of it");
 });
 
 // ---------- on-demand whole files (floppy disks of a set) ----------

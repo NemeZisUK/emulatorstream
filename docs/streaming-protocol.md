@@ -100,7 +100,8 @@ EJS_gameManifest = { emulatorstream: 1, files: [ ... ] };                  // ob
 ```
 `EJS_gameUrl` keeps working (plain mode). If both are set, the manifest wins.
 
-Plain mode streams too, for cores that mount a game zip themselves (DOSBox Pure): the client sends a 1-byte range
+Plain mode streams too, for single-file disc images (`.chd`, `.iso`, `.cso`, `.pbp`), zips of disc games (2.5.3)
+and cores that mount a game zip themselves (DOSBox Pure): the client sends a 1-byte range
 request, and if the server answers `206` and the file is at least 8 MiB, it is streamed as a one-file manifest (and its
 seek index is looked for, 2.5.2). Otherwise it's loaded whole as before. Hosts change this with
 `EJS_streamGameUrl = false` (never) or `true` (any core).
@@ -110,14 +111,24 @@ core runs: a specific core set by the host in `EJS_core` (e.g. `mednafen_psx_hw`
 `system` > `EJS_core` as a system name. `title` fills `EJS_gameName` when the host didn't set one.
 
 Files with `stream: true` (2.3) are read block by block while the game runs; the rest are loaded whole into memory
-(probe block + one range for the rest, guarded by `If-Range`). `generated` files are written next to them, and a boot
-zip/7z is always loaded whole and unpacked as in plain mode. If the server ignores `Range`, streamed files fall back
-to a whole load. Code: `data/src/stream.js` (manifest, whole loads), `data/src/streamfs.js` (block reads).
+(probe block + one range for the rest, guarded by `If-Range`). Track files of a cue/gdi/ccd/toc set with no `stream`
+flag are streamed whatever their size. Only the first streamed file is probed before start; further streamed files
+from the same origin are probed by their first read (`If-Range` from then on). `generated` files are written next to
+them, and a boot zip/7z is loaded whole and unpacked as in plain mode unless its members are mounted (2.5.3). If the
+server ignores `Range`, streamed files fall back to a whole load. Code: `data/src/streampolicy.js` (load rules),
+`data/src/stream.js` (manifest, whole loads), `data/src/streamfs.js` (block reads).
 
-Block cache size (RAM only, shared by the game's streamed files, freed on exit):
+Memory: files loaded whole must fit a RAM budget, a quarter of `navigator.deviceMemory` (4 GB desktop / 2 GB phone
+when the browser doesn't say), 256 MB to 2 GB; zips being unpacked count twice. A game that doesn't fit and can't be
+streamed (no `Range`) stops with a message before anything is downloaded. Block cache = 1/16 of the budget, 32 to
+128 MB (RAM only, shared by the game's streamed files, freed on exit). Host overrides:
 ```js
-EJS_streamCacheSize = 64; // MB, default 64, minimum 4
+EJS_streamMemoryBudget = 1024; // MB
+EJS_streamCacheSize = 64;      // MB, minimum 4
 ```
+After start, once a streamed file has fetched 2 MB, the link speed is checked once: below 4x the system's drive rate
+(about 6 Mbit/s for 1x CD systems, 11 Mbit/s for 2x, 23 Mbit/s for PSP/DOS) read-ahead doubles and the player sees
+"Slow connection (N Mbit/s): expect pauses while loading". `emulator.streamStats()` reports `budget` and `link`.
 
 ### 2.2 Format
 JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schema.json).

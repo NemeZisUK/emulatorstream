@@ -97,6 +97,7 @@ class EJS_Stream {
         if (checkPath(name)) return null;
         const s = new EJS_Stream({ emulatorstream: PROTOCOL_VERSION, files: [{ path: name, size: 0, url: abs.href }] }, null, auth, debug);
         const r = await s.sizeOf(abs.href);
+        if (opts.result) opts.result.probe = r;
         if (!r || !urlWorthStreaming(r.status, r.size)) {
             if (debug) console.log("[EJS STREAM] Not streaming " + name + " (" + (r ? "status " + r.status + ", size " + r.size : "no answer") + ")");
             return null;
@@ -226,7 +227,7 @@ class EJS_Stream {
         return out;
     }
 
-    // 1-byte Range request: { status, size (total from Content-Range, or null), etag, body (parsed JSON for a 202) }, or null
+    // 1-byte Range request: { status, size (total from Content-Range, or null), length (Content-Length), etag, body (parsed JSON for a 202) }, or null
     async sizeOf(url) {
         let res;
         try {
@@ -241,7 +242,8 @@ class EJS_Stream {
             res.body?.cancel();
         }
         const cr = res.status === 206 ? parseContentRange(res.headers.get("Content-Range")) : null;
-        return { status: res.status, size: cr ? cr.total : null, etag: res.headers.get("ETag"), body };
+        const len = parseInt(res.headers.get("Content-Length"), 10);
+        return { status: res.status, size: cr ? cr.total : null, length: Number.isFinite(len) ? len : null, etag: res.headers.get("ETag"), body };
     }
 
     /**
@@ -329,6 +331,7 @@ class EJS_Stream {
                 role: typeof f.role === "string" ? f.role : "rom",
                 etag: typeof f.etag === "string" ? f.etag : null,
                 stream: typeof f.stream === "boolean" ? f.stream : defaultStreamFlag(f.size),
+                streamSet: typeof f.stream === "boolean",
                 sha1: f.sha1 || null,
                 crc32: f.crc32 || null,
                 zip: f.zip || null

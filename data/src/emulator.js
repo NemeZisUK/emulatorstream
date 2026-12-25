@@ -7,13 +7,18 @@ import { cyrb53 } from "./utils.js";
 import { EJS_SETUP } from "./setup.js";
 import { Netplay } from "./netplay.js";
 import { EJS_Frontend } from "./frontend.js";
-import { EJS_Stream } from "./stream.js";
-import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile, DEFAULT_CACHE_BYTES } from "./streamfs.js";
+import { EJS_Stream, EJS_StreamError } from "./stream.js";
+import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
 import * as POLICY from "./streampolicy.js";
 import * as CONSTS from "./consts.js";
 
 import "./vendor/socket.io.min.js";
+
+// Link speed check after start: bytes a streamed file must have fetched before its speed counts, poll interval, polls
+const LINK_SAMPLE_BYTES = 2 * 1024 * 1024;
+const LINK_CHECK_MS = 2000;
+const LINK_TRIES = 60;
 
 class EmulatorJS {
     getCores() {
@@ -567,35 +572,47 @@ class EmulatorJS {
     async openUrlStream() {
         const url = this.config.gameUrl;
         const label = typeof url === "string" ? url : "(game)";
-        let zipUrl = false;
+        let zipUrl = false, discUrl = false, archive = false;
         if (typeof url === "string" && !/^(blob|data):/i.test(url)) {
-            try { zipUrl = POLICY.isZip(new URL(url, document.baseURI).pathname); } catch (e) {
+            try {
+                const path = new URL(url, document.baseURI).pathname;
+                zipUrl = POLICY.isZip(path);
+                discUrl = POLICY.isDiscUrlPath(path);
+                archive = POLICY.isArchive(path);
+            } catch (e) {
                 this.noteStream(label, "whole", "game URL can't be parsed");
-                return;
+                return true;
             }
         }
-        const plan = POLICY.urlPlan({ core: this.getCore(), dontExtract: this.romDontExtract(), url, zipUrl, streamGameUrl: this.config.streamGameUrl, zipMembers: this.config.zipMembers });
+        const dontExtract = this.romDontExtract();
+        const plan = POLICY.urlPlan({ core: this.getCore(), dontExtract, url, zipUrl, discUrl, streamGameUrl: this.config.streamGameUrl, zipMembers: this.config.zipMembers });
         if (!plan.probe) {
             this.noteStream(label, "whole", plan.reason);
-            return;
+            return true;
         }
         this.frontend.setLoadingText("Download Game List");
+        const extract = archive && !dontExtract;
+        // Loaded whole after all: stop before the download when it can't fit in memory
+        const fits = (r, reason) => {
+            const msg = POLICY.urlWholeCheck(r, extract, this.streamBudget());
+            this.noteStream(label, msg ? "error" : "whole", msg ? "too big to load into memory (" + this.streamBudget().reason + ")" : reason);
+            if (msg) this.startGameError(msg);
+            return !msg;
+        };
         try {
-            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: plan.zipIndex });
-            if (!s) {
-                this.noteStream(label, "whole", "server has no Range, the file is small (< " + (POLICY.WHOLE_FILE_LIMIT / 1048576) + " MiB) or its zip directory can't be read");
-                return;
-            }
+            const result = {};
+            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: plan.zipIndex, result });
+            if (!s) return fits(result.probe, "server has no Range, the file is small (< " + (POLICY.WHOLE_FILE_LIMIT / 1048576) + " MiB) or its zip directory can't be read");
             if (plan.zipIndex && this.config.streamGameUrl !== true && !this.zipWorthMembers(s.files[0].zip)) {
                 if (this.debug) console.log("[EJS STREAM] " + s.boot + " holds one cartridge image; loading it whole");
-                this.noteStream(label, "whole", "zip holds one cartridge image");
-                return;
+                return fits({ status: 206, size: s.files[0].size }, "zip holds one cartridge image");
             }
             this.stream = s;
         } catch (e) {
             if (this.debug) console.log("[EJS STREAM] Not streaming the game URL:", e);
             this.noteStream(label, "whole", "probe failed: " + (e && e.message || e));
         }
+        return true;
     }
     zipWorthMembers(zip) {
         return POLICY.zipWorthMembers(zip);
@@ -653,7 +670,7 @@ class EmulatorJS {
         }
         if (!this.config.gameManifest && !this.urlStreamChecked) {
             this.urlStreamChecked = true;
-            this.openUrlStream().then(() => this.addSeekIndex()).then(() => this.downloadGameCore());
+            this.openUrlStream().then((ok) => { if (ok) this.addSeekIndex().then(() => this.downloadGameCore()); });
             return;
         }
         this.frontend.setLoadingText("Download Game Core");
@@ -1183,10 +1200,44 @@ class EmulatorJS {
         this.makeStreamDirs(path);
         this.gameManager.FS.writeFile("/" + path, data);
     }
-    // Block cache size from EJS_streamCacheSize (MB), else the 64 MB default
+    // RAM the game files may take when loaded whole (device RAM, or EJS_streamMemoryBudget in MB)
+    streamBudget() {
+        if (!this.streamBudgetInfo) {
+            const nav = typeof navigator !== "undefined" ? navigator : {};
+            this.streamBudgetInfo = POLICY.memoryBudget({ deviceMemory: nav.deviceMemory, mobile: this.isMobile, overrideMB: this.config.streamMemoryBudget });
+        }
+        return this.streamBudgetInfo;
+    }
+    // Block cache size from EJS_streamCacheSize (MB), else sized from the RAM budget
     streamCacheBytes() {
-        const mb = Number(this.config.streamCacheSize);
-        return Number.isFinite(mb) && mb >= 4 ? Math.floor(mb * 1024 * 1024) : DEFAULT_CACHE_BYTES;
+        return POLICY.cacheBytes(this.streamBudget(), this.config.streamCacheSize);
+    }
+    /**
+     * After start: once enough has been fetched to measure the link, a link slower than the core's drive needs
+     * gets longer read-ahead and a short notice. Checked once.
+     */
+    startLinkWatch() {
+        const files = (this.streamFiles || []).filter((sf) => sf instanceof EJS_StreamFile);
+        if (!files.length) return;
+        const core = this.getCore();
+        this.streamLink = { mbit: 0, needMbit: POLICY.linkNeedMbit(core), slow: false, checked: false };
+        let tries = 0;
+        const timer = setInterval(() => {
+            const measured = files.filter((sf) => sf.bytesPerMs > 0 && sf.stats.syncBytes + sf.stats.aheadBytes >= LINK_SAMPLE_BYTES);
+            if (!measured.length) {
+                if (++tries >= LINK_TRIES) clearInterval(timer);
+                return;
+            }
+            clearInterval(timer);
+            const mbit = Math.max(...measured.map((sf) => (sf.bytesPerMs * 8) / 1000));
+            Object.assign(this.streamLink, { mbit: +mbit.toFixed(1), checked: true });
+            if (!POLICY.slowLink(mbit, core)) return;
+            this.streamLink.slow = true;
+            for (const sf of this.streamFiles) if (sf instanceof EJS_StreamFile) sf.setSlowLink(true);
+            this.frontend.displayMessage(this.frontend.localization("Slow connection") + " (" + mbit.toFixed(1) + " Mbit/s): " + this.frontend.localization("expect pauses while loading"), 6000);
+            if (this.debug) console.log("[EJS STREAM] Slow link " + mbit.toFixed(1) + " Mbit/s (" + core + " wants " + this.streamLink.needMbit + "), longer read-ahead");
+        }, LINK_CHECK_MS);
+        this.on("exit", () => clearInterval(timer));
     }
     // Shown once when a streamed read fails during play (the core only sees a read error); stays up, the error is sticky
     onStreamError(e) {
@@ -1209,7 +1260,9 @@ class EmulatorJS {
             syncMs: Math.round(files.reduce((n, f) => n + f.syncMs, 0)),
             syncMaxMs: Math.round(files.reduce((n, f) => Math.max(n, f.syncMaxMs), 0)),
             syncSlow: files.reduce((n, f) => n + f.syncSlow, 0),
-            cache: c ? { limit: c.limit, bytes: c.bytes, blocks: c.map.size, hits: c.hits, misses: c.misses, evicted: c.evicted } : null
+            cache: c ? { limit: c.limit, bytes: c.bytes, blocks: c.map.size, hits: c.hits, misses: c.misses, evicted: c.evicted } : null,
+            budget: this.streamBudgetInfo ? Object.assign({}, this.streamBudgetInfo) : null,
+            link: this.streamLink ? Object.assign({}, this.streamLink) : null
         };
     }
     // Disc name from the manifest discs[], else "Disc N"
@@ -1306,8 +1359,25 @@ class EmulatorJS {
     async downloadStreamFiles() {
         const s = this.stream;
         const dontExtract = this.romDontExtract();
-        const plan = new Map(POLICY.planFiles(s, { dontExtract, config: this.config }).map((d) => [d.path, d]));
+        const planList = POLICY.planFiles(s, { dontExtract, config: this.config });
+        const plan = new Map(planList.map((d) => [d.path, d]));
         const modeOf = (f) => plan.get(f.path).mode;
+        const budget = this.streamBudget();
+        const tooBig = POLICY.planCheck(planList, budget);
+        if (tooBig) {
+            for (const d of planList) this.noteStream(d.path, d.mode, d.reason);
+            this.noteStream("(game)", "error", "too big to load into memory (" + budget.reason + ")");
+            this.startGameError(tooBig);
+            return null;
+        }
+        // RAM taken by whole loads; a file the server won't stream may not push it over the budget
+        let wholeBytes = POLICY.startWholeBytes(planList);
+        const addWhole = (n) => {
+            wholeBytes += n;
+            if (wholeBytes > budget.bytes) throw new EJS_StreamError(POLICY.tooBigMessage(wholeBytes, budget), "memory");
+        };
+        // Origins whose server already answered Range: further streamed files there are probed by their first read
+        const probed = new Map();
         // A set's disk zipped on its own is unpacked in RAM and given to the core as "<zip name>.<image extension>";
         // m3u lines are renamed to match
         const renamed = new Map();
@@ -1354,6 +1424,7 @@ class EmulatorJS {
                         continue;
                     }
                     // Server ignores Range: the zip is loaded whole and unpacked
+                    addWhole(POLICY.wholeLoadBytes(f.size, true));
                     total += f.size - Math.min(f.size, s.blockSize);
                     this.noteStream(f.path, "whole", "boot archive, loaded whole and unpacked", { fallback: "server ignored Range" });
                 }
@@ -1372,16 +1443,22 @@ class EmulatorJS {
                     continue;
                 }
                 if (mode === "stream") {
-                    const sf = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug, randomAccess: /\.esidx$/i.test(f.path) });
+                    const opts = { debug: this.debug, randomAccess: /\.esidx$/i.test(f.path) };
+                    const origin = new URL(f.url).origin;
+                    const like = probed.get(origin);
+                    const sf = like ? EJS_StreamFile.deferred(s, f, this.streamCache, opts, like) : await EJS_StreamFile.open(s, f, this.streamCache, opts);
                     if (sf) {
+                        if (!like) probed.set(origin, sf);
+                        else this.noteStream(f.path, "stream", plan.get(f.path).reason, { probe: "first read" });
                         this.makeStreamDirs(fsPath);
                         mountStreamFile(this.gameManager.FS, "/" + fsPath, sf, (e) => this.onStreamError(e));
                         this.streamFiles.push(sf);
                         onBytes(Math.min(f.size, s.blockSize));
-                        if (this.debug) console.log("[EJS STREAM] Streaming " + f.path + " (" + f.size + " bytes)");
+                        if (this.debug) console.log("[EJS STREAM] Streaming " + f.path + " (" + f.size + " bytes" + (like ? ", probed on first read" : "") + ")");
                         continue;
                     }
                     // Server ignores Range: this file is loaded whole after all
+                    addWhole(f.size);
                     total += f.size - Math.min(f.size, s.blockSize);
                     this.noteStream(f.path, "whole", "loaded whole", { fallback: "server ignored Range" });
                 }
@@ -1412,6 +1489,7 @@ class EmulatorJS {
                 this.writeStreamFile(path, /\.m3u$/i.test(path) ? renameLines(text) : text);
             }
             this.setupDiscSwap();
+            this.startLinkWatch();
         } catch (e) {
             console.error("[EJS STREAM]", e);
             this.startGameError(e.name === "EJS_StreamError" || e.name === "EJS_ArchiveError" ? e.message : "Network Error");

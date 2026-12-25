@@ -15,6 +15,7 @@ const SYNC_RUN = 4;
 const SYNC_MAX = 64;
 const AHEAD_MIN = 8;
 const AHEAD_MAX = 32;
+const AHEAD_MAX_SLOW = 64;
 const AHEAD_REQUEST = 8;
 const AHEAD_PARALLEL = 2;
 const SLOW_MS = 50;
@@ -37,6 +38,7 @@ const CHANGED = "The game file changed on the server while playing. Reload to st
 const AUTH = "Not allowed to read the game files (signed in? link expired?).";
 const NETWORK = "Lost the connection to the game server.";
 const CORRUPT = "A game file from the server is damaged (zip data or checksum wrong).";
+const NO_RANGE = "The game server stopped answering Range requests, so the game can't be streamed.";
 
 class EJS_BlockCache {
     constructor(limitBytes) {
@@ -126,6 +128,22 @@ class EJS_StreamFile {
         return sf;
     }
 
+    /**
+     * Reader probed by its first read instead of at start, for further files of a server that already answered
+     * Range. like = an opened reader whose speed and latency are taken as the starting estimate.
+     */
+    static deferred(stream, file, cache, opts = {}, like = null) {
+        const sf = new EJS_StreamFile(stream, file, cache, opts);
+        sf.deferred = true;
+        sf.validator = ifRangeValue(file.etag, null);
+        if (like) {
+            sf.bytesPerMs = like.bytesPerMs;
+            sf.rttMs = like.rttMs;
+            sf.rttSamples = like.rttSamples ? 1 : 0;
+        }
+        return sf;
+    }
+
     constructor(stream, file, cache, opts = {}) {
         this.stream = stream;
         this.file = file;
@@ -136,6 +154,9 @@ class EJS_StreamFile {
         this.blockSize = Math.min(opts.pageSize || DEFAULT_PAGE, stream.blockSize);
         this.blocks = Math.ceil(file.size / this.blockSize);
         const per = Math.max(1, Math.floor(stream.blockSize / this.blockSize));
+        this.per = per;
+        this.deferred = false;
+        this.slowLink = false;
         this.lim = { random: RANDOM_MAX * per, run: SYNC_RUN * per, max: SYNC_MAX * per, aheadMin: AHEAD_MIN * per, aheadMax: AHEAD_MAX * per, aheadRequest: AHEAD_REQUEST * per };
         this.validator = null;
         this.syncGet = opts.syncGet || xhrSyncGet;
@@ -161,6 +182,13 @@ class EJS_StreamFile {
 
     key(i) {
         return this.id + ":" + i;
+    }
+
+    // Slow link: read further ahead while the core is busy, up to a quarter of the cache
+    setSlowLink(on) {
+        this.slowLink = !!on;
+        const fit = Math.max(this.per, Math.floor(this.cache.limit / this.blockSize / 4));
+        this.lim.aheadMax = on ? Math.max(AHEAD_MAX * this.per, Math.min(AHEAD_MAX_SLOW * this.per, fit)) : AHEAD_MAX * this.per;
     }
     blockLength(i) {
         return Math.min(this.blockSize, this.size - i * this.blockSize);
@@ -283,6 +311,10 @@ class EJS_StreamFile {
             this.fail(CHANGED, "changed");
         }
         this.stats.syncBytes += res.bytes.length;
+        if (this.deferred) {
+            this.deferred = false;
+            if (!this.validator) this.validator = ifRangeValue(res.header("ETag"), res.header("Last-Modified"));
+        }
         // A sync XHR gives only the total time: what the transfer doesn't explain is latency
         if (this.bytesPerMs) this.noteRtt(now() - t0 - res.bytes.length / this.bytesPerMs);
         if (this.debug) console.log("[EJS STREAM] sync " + this.file.path + " " + range + " " + Math.round(now() - t0) + "ms, read-ahead in flight " + this.inflight.size);
@@ -311,7 +343,7 @@ class EJS_StreamFile {
             break;
         }
         if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) this.fail(NETWORK, "network");
-        if (res.status === 200) this.fail(CHANGED, "changed");
+        if (res.status === 200) this.fail(this.deferred && !this.validator ? NO_RANGE : CHANGED, this.deferred && !this.validator ? "range" : "changed");
         if (res.status !== 206) this.fail("The game server answered " + res.status + " for " + this.file.path, "http");
         return res;
     }
