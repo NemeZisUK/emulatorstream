@@ -123,7 +123,37 @@ Each cell: start time / time blocked in the 30 s window / frame gaps ≥ 1 s.
 
 ### D: hosts
 
-Not run yet.
+Run 2026-12-26: Edge 159, headless, current client (`data/` and the minified build). Games from the library
+drive, read only. All 45 cases passed: game started, right core, no page errors, nothing from the CDN.
+
+| Host | Setup | Cases | Result |
+|---|---|---|---|
+| Static site, isolated | `static-site.mjs` output (1656 games, 11 systems) served by the dev server with COOP/COEP | 12 (list page + 11 games) | 12/12 |
+| Static site, no headers | Same output on plain `http-server` (no COOP/COEP, `coi-sw.js` does isolation), games and BIOS from another origin | 5 (list page + 4 games) | 5/5 |
+| Reference server | `server.mjs` with one config file: library, BIOS, seek indexes, DOS hints, save store, site built at start | 11 (list page + 9 games + save store) | 11/11 |
+| RomM overlay | Live RomM with the overlay installed: player boots, RomM theme preset, F1 menu, state browser hidden | 4 (PS1 CHD, Mega CD CHD, Mega Drive zip, DOS) | 4/4 |
+| RomM save sync | RomM's own save/state sync driving our fork: state and save upload, resume from newest, our store off | 13 checks | 13/13 |
+
+Start time / MB fetched before start (whole-loaded files such as cartridges and the CD32 zip show 0 MB streamed):
+
+| Game | Static, isolated | Static, no headers | Reference server |
+|---|---|---|---|
+| PS1 CHD (Alien Trilogy) | 1.3 s / 9.4 MB | 1.1 s / 10.9 MB | 1.3 s / 9.5 MB |
+| Mega CD CHD (Final Fight CD) | 2.1 s / 2.1 MB | 1.4 s / 2.1 MB | 1.1 s / 2.1 MB |
+| DOS zip + hint + index (Discworld) | 1.6 s / 19.3 MB | 1.2 s / 20.8 MB | 1.4 s / 16.5 MB |
+| Amiga CD32 zip (Akira, threads) | 4.0 s | 4.9 s | 2.9 s |
+| PS1 two-disc set (Retaliation) | 1.1 s / 5.7 MB | | 1.2 s / 5.2 MB |
+| PSP CHD (Lumines, threads) | 2.1 s / 8.6 MB | | 2.2 s / 8.3 MB |
+| CDTV CHD | 2.9 s / 2.8 MB | | |
+| PC-FX CHD | 2.0 s / 4.2 MB | | |
+| Neo Geo CD CHD | 1.5 s / 2.3 MB | | |
+| X68000 m3u (2 disks) | 1.4 s / 2.4 MB | | |
+| Mega Drive zip | 1.0 s | | 0.9 s |
+| DOS small zip (Keen 4) | | | 1.1 s |
+
+- The reference server's "first play waits for the index" case reused an index from an earlier run, so it measured a
+  second play; the first-index wait (49 s for Discworld from the library drive) was measured when `server.mjs` was built.
+- The site with no headers lists 609 games because the rig built it from 5 systems (CD32, CDTV, DOS, Mega CD, PS1).
 
 ### F: phone checklist
 
