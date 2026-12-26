@@ -154,6 +154,15 @@ bad({ generated: { "s.m3u": "nope.chd\n" }, boot: "s.m3u" }, "isn't in files", "
 bad({ files: [{ path: "z.zip", size: 100, zip: { entries: [{ name: "a", method: 0, dataOffset: 90, csize: 20, size: 20 }] } }] }, "past the end", "zip overrun");
 bad({ expires: "tomorrow" }, "expires", "bad expires");
 ok(validate({ ...base, extraThing: 1 }).warnings.some((w) => w.includes("extraThing")), "validate: unknown field warns");
+{
+    const dosBase = { ...structuredClone(base), boot: base.files[0].path.replace(/\.[^.]+$/, ".zip") };
+    dosBase.files[0].path = dosBase.boot;
+    const v = validate({ ...dosBase, dosLaunch: { run: "C:\\GAME\\GO.EXE", mount: "cd/a.cue" } });
+    ok(v.errors.length === 0 && !v.warnings.some((w) => /dosLaunch/.test(w)), "dosLaunch: good hint, known field");
+    ok(validate({ ...dosBase, dosLaunch: { run: "A\nB" } }).errors.some((e) => /dosLaunch: run/.test(e)), "dosLaunch: unusable hint is an error");
+    ok(validate({ ...dosBase, dosLaunch: { run: "C:\\A.EXE", settings: { nope: 1 } } }).warnings.some((w) => /settings\.nope/.test(w)), "dosLaunch: partly bad hint warns");
+    ok(validate({ ...base, boot: base.files[0].path, dosLaunch: { run: "C:\\A.EXE" } }).warnings.some((w) => /only used when the boot file is a zip/.test(w)) || /\.zip$/i.test(base.files[0].path), "dosLaunch: non-zip boot warns");
+}
 
 // ---------- dev server: Range, ETag, If-Range, --no-range ----------
 async function withServer(extra, fn) {

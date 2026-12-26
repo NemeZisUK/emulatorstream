@@ -161,6 +161,8 @@ function readConfig() { return {
     streamLock: window.EJS_streamLock,
     streamPreload: window.EJS_streamPreload,
     seekIndexBase: window.EJS_seekIndexBase,
+    dosLaunch: window.EJS_dosLaunch,
+    dosLaunchBase: window.EJS_dosLaunchBase,
     dataPath: scriptPath,
     system: window.EJS_core,
     biosUrl: window.EJS_biosUrl,

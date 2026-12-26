@@ -28,13 +28,14 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAutoSwap } from "../../data/src/discswap.js";
+import { parseDosLaunch } from "../../data/src/doslaunch.js";
 
 export const PROTOCOL_VERSION = 1;
 export const BLOCK_SIZES = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304];
 const ROLES = ["rom", "bios", "parent", "patch", "support"];
 const AUTH_TYPES = ["none", "cookie", "bearer", "signed"];
 const KNOWN_TOP = new Set(["emulatorstream", "id", "title", "system", "core", "base", "boot", "files", "discs",
-    "generated", "auth", "expires", "blockSize", "autoSwap", "raHash"]);
+    "generated", "auth", "expires", "blockSize", "autoSwap", "raHash", "dosLaunch"]);
 const KNOWN_FILE = new Set(["path", "url", "size", "role", "sha1", "crc32", "md5", "etag", "stream", "zip"]);
 const DISC_EXT = new Set([".chd", ".cue", ".iso", ".pbp", ".cso", ".ccd", ".gdi", ".mds", ".img", ".adf", ".ipf",
     ".dsk", ".d64", ".g64", ".fdi", ".d88", ".hdm", ".xdf", ".st", ".msa", ".stx", ".zip", ".7z"]);
@@ -447,6 +448,11 @@ export function validate(m) {
                 if (!streamed) warn(`autoSwap[${r.index}]: ${r.file} isn't streamed (stream:false or < 8 MiB), so the rule never fires`);
             }
         }
+    }
+    if ("dosLaunch" in m) {
+        const { hint, errors: bad } = parseDosLaunch(m.dosLaunch);
+        bad.forEach((e) => (hint ? warn("dosLaunch: " + e) : err("dosLaunch: " + e)));
+        if (hint && m.boot && !/\.zip$/i.test(m.boot)) warn("dosLaunch is only used when the boot file is a zip (DOSBox Pure)");
     }
     return { errors, warnings };
 }

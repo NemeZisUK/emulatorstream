@@ -190,6 +190,7 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
 | `expires` | no | ISO 8601 time the signed URLs stop working (2.6). |
 | `blockSize` | no | Hint for the read block size in bytes (power of two, 64 KiB-4 MiB). Default chosen by the client. |
 | `raHash` | no | RetroAchievements hash of the game (first disc for sets), 32 lower-case hex. Each `discs[]` entry can carry its own `raHash` for disc swaps. Needed for images the core can't hash itself (CHD). `manifest.mjs --ra-hash` adds them. `EJS_raHash` from the host wins. |
+| `dosLaunch` | no | DOSBox Pure launch hint for a zip boot file (program to run, image to insert, typed keys, settings, variants), see [dos-launch.md](dos-launch.md). `EJS_dosLaunch` from the host wins. |
 
 ### 2.3 Files
 | Field | Req. | Meaning |

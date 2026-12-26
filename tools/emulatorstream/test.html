@@ -89,6 +89,8 @@
   if (q.get("lazy") === "0") window.EJS_lazyDiscs = false;
   // Big boot zip loaded whole and unpacked instead of mounting its members: &zipmembers=0
   if (q.get("zipmembers") === "0") window.EJS_zipMembers = false;
+  // &doslaunch=<JSON hint> = EJS_dosLaunch, &doslaunch=0 turns hints off
+  if (q.get("doslaunch")) window.EJS_dosLaunch = q.get("doslaunch") === "0" ? false : JSON.parse(q.get("doslaunch"));
   // Host streaming settings: &mode=auto|stream|whole, &preload=1|0, &lock=1 (all) or &lock=mode,preload
   if (q.get("mode")) window.EJS_streamMode = q.get("mode");
   if (q.get("preload")) window.EJS_streamPreload = q.get("preload") === "1";

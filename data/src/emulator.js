@@ -19,6 +19,7 @@ import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
 import { applyHostProfile, romHints } from "./hostprofile.js";
+import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -2609,7 +2610,65 @@ class EmulatorJS {
             if (this.cheevos.accountError) console.warn("[EJS CHEEVOS] EJS_raAccount failed, achievements are off: " + this.cheevos.accountError);
             if (this.cheevos.hardcoreActive) this.rewindEnabled = false;
         }
-        this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e)).then(() => this.runGame());
+        this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e))
+            .then(() => this.applyDosLaunch().catch((e) => console.warn("[EJS DOS] Launch hint not used:", e)))
+            .then(() => this.runGame());
+    }
+    // Launch hint for a DOSBox Pure zip: EJS_dosLaunch (object, function or false) > manifest dosLaunch > host profile
+    async resolveDosLaunch() {
+        const c = this.config.dosLaunch;
+        if (c === false) return null;
+        if (typeof c === "function") {
+            const raw = await c({ fileName: this.fileName, gameUrl: this.config.gameUrl, gameId: this.config.gameId, rom: this.hostRom || null });
+            if (raw) return { raw, source: "host" };
+        } else if (c && typeof c === "object") {
+            return { raw: c, source: "host" };
+        }
+        const m = this.stream && this.stream.manifest;
+        if (m && m.dosLaunch) return { raw: m.dosLaunch, source: "manifest" };
+        const p = this.hostProfile;
+        if (p && p.dosLaunch && !this.config.gameManifest) {
+            const raw = await p.dosLaunch(this.config, this.hostRom);
+            if (raw) return { raw, source: p.name };
+        }
+        return null;
+    }
+    /**
+     * Mounts the game as <name>.dosz with a generated <name>.dosc (DOS.YML) next to it, so DOSBox Pure starts the
+     * game the hint names. The player's own auto start choice (AUTOBOOT.DBP in the save) still comes first.
+     */
+    async applyDosLaunch() {
+        this.dosLaunchInfo = null;
+        if (this.getCore() !== "dosbox_pure") return;
+        const names = launchNames(this.fileName);
+        if (!names) return;
+        const r = await this.resolveDosLaunch();
+        if (!r) return;
+        const parsed = parseDosLaunch(r.raw);
+        for (const e of parsed.errors) console.warn("[EJS DOS] Launch hint (" + r.source + "): " + e);
+        if (!parsed.hint) return;
+        const FS = this.gameManager.FS;
+        const exists = (p) => FS.analyzePath("/" + p).exists;
+        if (!exists(names.zip) || exists(names.dosz) || exists(names.dosc)) return;
+        const hint = parsed.hint;
+        const movedIndex = exists(names.zipIndex);
+        FS.rename("/" + names.zip, "/" + names.dosz);
+        try {
+            if (movedIndex) FS.rename("/" + names.zipIndex, "/" + names.doszIndex);
+            FS.writeFile("/" + names.dosc, buildDosc(hint));
+        } catch (e) {
+            FS.rename("/" + names.dosz, "/" + names.zip);
+            if (movedIndex && exists(names.doszIndex)) FS.rename("/" + names.doszIndex, "/" + names.zipIndex);
+            throw e;
+        }
+        this.fileName = names.dosz;
+        this.dosLaunchInfo = { source: r.source, hint, text: describeHint(hint) };
+        console.log("[EJS DOS] Launch hint from " + r.source + ": " + this.dosLaunchInfo.text);
+        this.callEvent("dosLaunch", { source: r.source, hint });
+    }
+    // The launch hint in use ({ source, hint, text }) or null
+    dosLaunch() {
+        return this.dosLaunchInfo ? JSON.parse(JSON.stringify(this.dosLaunchInfo)) : null;
     }
     runGame() {
         try {

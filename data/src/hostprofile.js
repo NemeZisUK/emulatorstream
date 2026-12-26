@@ -4,11 +4,33 @@
  */
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
-    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl }
+    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch }
 };
 
 // Where a RomM install serves seek indexes (docs/romm.md); EJS_seekIndexBase changes it, false turns lookups off
 export const ROMM_SEEK_INDEX_BASE = "/emulatorstream/idx/";
+// Where a RomM install serves DOS launch hints (docs/dos-launch.md); EJS_dosLaunchBase changes it, false turns them off
+export const ROMM_DOS_LAUNCH_BASE = "/emulatorstream/hints/";
+
+// URL of <base><library path of the zip>.json, or null when there is none to ask for
+export function rommDosLaunchUrl(config, rom) {
+    const base = config.dosLaunchBase === undefined ? ROMM_DOS_LAUNCH_BASE : config.dosLaunchBase;
+    if (typeof base !== "string" || !base || !rom || rom.multiFile || typeof rom.fullPath !== "string" || !/\.zip$/i.test(rom.fullPath)) return null;
+    const page = typeof location !== "undefined" ? location.href : "http://localhost/";
+    const origin = new URL(String(config.gameUrl || "/"), page).origin;
+    const rel = rom.fullPath.split("/").filter((p) => p && p !== "." && p !== "..").map(encodeURIComponent).join("/");
+    return new URL(base.replace(/\/?$/, "/") + rel + ".json", origin).href;
+}
+
+// The rom's launch hint from the RomM install's hint folder; null when it has none (404)
+export async function rommDosLaunch(config, rom, fetchFn = fetch) {
+    const url = rommDosLaunchUrl(config, rom);
+    if (!url) return null;
+    const res = await fetchFn(url, { credentials: "same-origin", cache: "no-store" });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+}
 
 /**
  * Seek index URL for a RomM rom: <base><library path of the zip>.esidx, or null when there is none to ask for.

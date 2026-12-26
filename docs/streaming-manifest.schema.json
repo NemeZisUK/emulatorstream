@@ -55,6 +55,31 @@
         }
       }
     },
+    "dosLaunch": {
+      "description": "DOSBox Pure launch hint (docs/dos-launch.md)",
+      "type": "object",
+      "properties": {
+        "run": { "type": "string", "maxLength": 128 },
+        "mount": { "type": "string", "maxLength": 128 },
+        "input": { "type": "string", "maxLength": 1024 },
+        "settings": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] } },
+        "variants": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "run": { "type": "string", "maxLength": 128 },
+              "mount": { "type": "string", "maxLength": 128 },
+              "input": { "type": "string", "maxLength": 1024 },
+              "settings": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] } }
+            }
+          }
+        }
+      }
+    },
     "expires": { "type": "string", "format": "date-time" },
     "blockSize": { "enum": [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304] }
   },
