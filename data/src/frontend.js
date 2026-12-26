@@ -3213,7 +3213,6 @@ class EJS_Frontend {
         const s = this.ejs.streamSettings();
         const locked = new Set(s.locked);
         const discSet = this.ejs.stream && this.ejs.stream.discs.length > 1;
-        if (["mode", "cacheSize", "preload"].every((k) => locked.has(k)) && (locked.has("autoDiscSwap") || !discSet)) return;
         const restart = " (" + this.localization("Requires restart") + ")";
         const onOff = { "enabled": this.localization("Enabled"), "disabled": this.localization("Disabled") };
         const menu = createSettingParent(true, "Streaming", home);
@@ -3237,6 +3236,58 @@ class EJS_Frontend {
         if (!locked.has("autoDiscSwap") && discSet) {
             addToMenu(this.localization("Auto Disc Swap"), SETTING_IDS.autoDiscSwap, onOff, s.autoDiscSwap ? "enabled" : "disabled", menu, true);
         }
+        if (!locked.has("badge")) {
+            addToMenu(this.localization("Network Badge"), SETTING_IDS.badge, {
+                "auto": this.localization("Auto (when slow)"),
+                "on": this.localization("Always"),
+                "off": this.localization("Off")
+            }, s.badge, menu, true);
+        }
+        const info = this.ejs.createElement("div");
+        info.classList.add("ejs_settings_main_bar");
+        const span = this.ejs.createElement("span");
+        span.innerText = this.localization("Stream info") + "…";
+        info.appendChild(span);
+        this.ejs.addEventListener(info, "click", () => this.showStreamInfo());
+        menu.appendChild(info);
+    }
+    // Live streaming numbers (emulator.streamInfo()), refreshed every second while open
+    showStreamInfo() {
+        if (this.streamInfoPopup) return;
+        const p = this.cheevosPopup("Stream info");
+        const table = this.ejs.createElement("div");
+        table.classList.add("ejs_stream_info");
+        p.popup.appendChild(table);
+        let timer = null;
+        const fill = () => {
+            // Closed some other way (another popup, game exit)
+            if (timer !== null && !p.popup.isConnected) {
+                clearInterval(timer);
+                this.streamInfoPopup = null;
+                return;
+            }
+            table.innerHTML = "";
+            for (const [label, value] of this.ejs.streamInfo()) {
+                const row = this.ejs.createElement("div");
+                row.classList.add("ejs_stream_info_row");
+                const l = this.ejs.createElement("span");
+                l.innerText = this.localization(label);
+                const v = this.ejs.createElement("span");
+                v.innerText = this.localization(value);
+                row.appendChild(l);
+                row.appendChild(v);
+                table.appendChild(row);
+            }
+        };
+        fill();
+        timer = setInterval(fill, 1000);
+        const close = () => {
+            clearInterval(timer);
+            this.streamInfoPopup = null;
+            p.close();
+        };
+        this.streamInfoPopup = close;
+        p.addButton("Close", close);
     }
     // "RetroAchievements" settings: account status + sign in/out (rows run actions, nothing is stored as a setting)
     addCheevosMenu(createSettingParent, home) {

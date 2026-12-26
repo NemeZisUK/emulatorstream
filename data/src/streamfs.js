@@ -36,6 +36,21 @@ const HEAD_OUT = 256 * 1024;
 const MAX_GROW = 64 * 1024 * 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
+// Time the core was blocked on one request; file.onStall(ms, file) is told after each one
+function noteSync(file, ms) {
+    const s = file.stats;
+    s.syncMs += ms;
+    if (ms > s.syncMaxMs) s.syncMaxMs = ms;
+    if (ms >= SLOW_MS) s.syncSlow++;
+    if (file.onStall) {
+        try {
+            file.onStall(ms, file);
+        } catch (e) {
+            console.warn("[EJS STREAM] onStall", e);
+        }
+    }
+}
+
 // Emscripten (WASI) errno values
 const EACCES = 2;
 const EIO = 29;
@@ -424,10 +439,7 @@ class EJS_StreamFile {
         try {
             res = this.syncFetch(range);
         } finally {
-            const ms = now() - t0;
-            this.stats.syncMs += ms;
-            if (ms > this.stats.syncMaxMs) this.stats.syncMaxMs = ms;
-            if (ms >= SLOW_MS) this.stats.syncSlow++;
+            noteSync(this, now() - t0);
         }
         const cr = parseContentRange(res.header("Content-Range"));
         if (!cr || cr.start !== start || cr.end !== last || (cr.total !== null && cr.total !== this.size) || res.bytes.length !== last - start + 1) {
@@ -724,9 +736,7 @@ class EJS_LazyFile {
             break;
         }
         const ms = now() - t0;
-        this.stats.syncMs += ms;
-        this.stats.syncMaxMs = Math.max(this.stats.syncMaxMs, ms);
-        if (ms >= SLOW_MS) this.stats.syncSlow++;
+        noteSync(this, ms);
         if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) this.fail(NETWORK, "network");
         if (!this.accept(res.status, res.header("Content-Range"), res.bytes)) this.fail("The game server answered " + res.status + " for " + this.file.path, "http");
         this.stats.syncBytes += res.bytes.length;
@@ -785,10 +795,7 @@ class EJS_LazyFile {
             if (res.status === 0 || res.status >= 500 || res.status === 408 || res.status === 429) continue;
             break;
         }
-        const ms = now() - t0;
-        this.stats.syncMs += ms;
-        this.stats.syncMaxMs = Math.max(this.stats.syncMaxMs, ms);
-        if (ms >= SLOW_MS) this.stats.syncSlow++;
+        noteSync(this, now() - t0);
         if (res.status === 401 || res.status === 403) {
             this.stream.refreshAuth().catch(() => {});
             this.fail(AUTH, "auth");

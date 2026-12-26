@@ -53,7 +53,7 @@ On top of that:
 
 ## 3. Settings
 
-Four settings, each with a host default and a player choice. **The player's choice wins unless the host locks
+Five settings, each with a host default and a player choice. **The player's choice wins unless the host locks
 it.** Player choices are saved per game together with the other settings.
 
 | Setting | Host variable | Values | Default | Restart? |
@@ -62,6 +62,7 @@ it.** Player choices are saved per game together with the other settings.
 | Stream Cache Size | `EJS_streamCacheSize` | MB (player menu: Auto, 32, 64, 128, 256) | Auto (budget / 16) | yes |
 | Background Preload | `EJS_streamPreload` | `true` / `false` | `false` | no |
 | Auto Disc Swap | `EJS_autoDiscSwap` | `true` / `false` | `true` | no |
+| Network Badge | `EJS_streamBadge` | `"auto"`, `"on"`, `"off"` | `"auto"` | no |
 
 Modes:
 
@@ -85,8 +86,29 @@ after the whole loads. While it runs a blocking read from the core comes first, 
 EJS_streamLock = true;                 // every streaming setting fixed to the host's value
 EJS_streamLock = ["mode", "preload"];  // only these (also "mode,preload")
 ```
-Lock names: `mode`, `cacheSize`, `preload`, `autoDiscSwap`. Locked settings are hidden from the player's menu;
-with all four locked the Streaming section disappears.
+Lock names: `mode`, `cacheSize`, `preload`, `autoDiscSwap`, `badge`. Locked settings are hidden from the player's
+menu; the Streaming section itself stays, for its "Stream info…" panel.
+
+### Streaming status
+
+What the player sees while a streamed game loads and runs:
+
+- **Loading text**: "Connecting to server" while the server is checked for Range, "Reading game archive" while a
+  zip's directory is read, then "Download Game Data 45% (12.3 MB / 27.1 MB)" for the data needed before start
+  (just the percent below 1 MB).
+- **Network badge** (top right, Network Badge setting): speed now (`↓ 12.3 Mbit/s`) or the measured link speed,
+  green normally, amber for 20 s after a wait of 500 ms or more (shorter is about what a real CD seek takes) and while the link is slow, red with "Connection
+  lost" on a stream error. Auto shows it only when amber or red. Clicking it opens Stream info.
+- **"Paused N s waiting for data"**: after a wait of `EJS_streamPauseNotice` ms or more (default 1000; waits less than
+  300 ms apart count as one), at most once every 10 s.
+- **Stream info…** (Streaming menu, or click the badge): mode, status, speed now, link speed and what the system
+  wants, latency, fetched vs game size, total and longest wait, block cache use + hit rate, memory limit, preload,
+  and how each file is loaded. Refreshed every second.
+
+A cache miss blocks the page while the data arrives, so nothing on the page can update during the wait itself. The
+badge's spinner is a CSS transform animation, which the browser keeps running while the page is blocked; it spins
+whenever the badge is amber or data is being fetched, so it's already moving when a wait starts. The pause notice
+appears right after the wait.
 
 ### Other host variables
 

@@ -11,6 +11,7 @@ import { EJS_Stream, EJS_StreamError } from "./stream.js";
 import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
 import * as POLICY from "./streampolicy.js";
+import { EJS_StreamStatus, loadingSuffix, streamInfoLines } from "./streamstatus.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import { EJS_StateSlots, slotId } from "./statestore.js";
@@ -611,7 +612,7 @@ class EmulatorJS {
             this.noteStream(label, "whole", plan.reason);
             return true;
         }
-        this.frontend.setLoadingText("Download Game List");
+        this.frontend.setLoadingText("Connecting to server");
         const extract = archive && !dontExtract;
         // Loaded whole after all: stop before the download when it can't fit in memory
         const fits = (r, reason) => {
@@ -1383,6 +1384,18 @@ class EmulatorJS {
     onStreamError(e) {
         console.error("[EJS STREAM]", e);
         this.frontend.displayMessage(e.name === "EJS_StreamError" ? e.message : "Network Error", 3600000, undefined, "error");
+        if (this.streamStatus) this.streamStatus.setError();
+    }
+    // Corner network badge + "Paused N s waiting for data" notices for the streamed files (Streaming settings)
+    startStreamStatus() {
+        if (this.streamStatus) this.streamStatus.stop();
+        const st = (this.streamStatus = new EJS_StreamStatus(this));
+        st.start();
+        this.on("exit", () => st.stop());
+    }
+    // Stream info panel lines: [[label, value], …]
+    streamInfo() {
+        return streamInfoLines(this.streamStats(), this.streamDecisions(), this.streamStatus ? this.streamStatus.live() : {});
     }
     /**
      * Totals for every streamed file: bytes fetched (sync + read-ahead), requests, time blocked on misses, cache counters
@@ -1551,13 +1564,13 @@ class EmulatorJS {
         };
         let total = s.files.reduce((sum, f) => sum + startBytes(f), 0) || 1;
         for (const d of plan.values()) this.noteStream(d.path, d.mode, d.reason, renamed.has(d.path) ? { as: renamed.get(d.path) } : null);
-        let loaded = 0, shown = -1;
+        let loaded = 0, shown = "";
         const onBytes = (n) => {
             loaded += n;
-            const pct = Math.floor(loaded / total * 100);
-            if (pct !== shown) {
-                shown = pct;
-                this.frontend.setLoadingText("Download Game Data", " " + pct + "%");
+            const suffix = loadingSuffix(loaded, total);
+            if (suffix !== shown) {
+                shown = suffix;
+                this.frontend.setLoadingText("Download Game Data", suffix);
             }
         };
         let extracted = null;
@@ -1601,6 +1614,7 @@ class EmulatorJS {
                     const opts = { debug: this.debug, randomAccess: /\.esidx$/i.test(f.path) };
                     const origin = new URL(f.url).origin;
                     const like = probed.get(origin);
+                    if (!like) this.frontend.setLoadingText("Connecting to server");
                     const sf = like ? EJS_StreamFile.deferred(s, f, this.streamCache, opts, like) : await EJS_StreamFile.open(s, f, this.streamCache, opts);
                     if (sf) {
                         if (!like) probed.set(origin, sf);
@@ -1645,6 +1659,7 @@ class EmulatorJS {
             }
             this.setupDiscSwap();
             this.startLinkWatch();
+            this.startStreamStatus();
             this.on("start", () => {
                 if (this.streamSettings().preload) this.startPreload();
             });
@@ -1668,6 +1683,7 @@ class EmulatorJS {
      */
     async mountZipMembers(f, onBytes, addTotal) {
         const s = this.stream;
+        this.frontend.setLoadingText("Reading game archive");
         const zip = await EJS_StreamFile.open(s, f, this.streamCache, { debug: this.debug });
         if (!zip) return null;
         onBytes(Math.min(f.size, s.blockSize));
@@ -3616,6 +3632,8 @@ class EmulatorJS {
             else this.stopPreload();
         } else if (option === POLICY.SETTING_IDS.autoDiscSwap) {
             this.setAutoDiscSwap(value !== "disabled");
+        } else if (option === POLICY.SETTING_IDS.badge) {
+            if (this.streamStatus && POLICY.BADGE_MODES.includes(value)) this.streamStatus.setMode(value);
         } else if (option === "virtual-gamepad") {
             this.frontend.toggleVirtualGamepad(value !== "disabled");
         } else if (option === "menu-bar-button") {

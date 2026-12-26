@@ -73,6 +73,8 @@ them while the loader is loading). Unset = default.
 | `EJS_streamCacheSize` | auto | RAM block cache in MB (auto = RAM budget / 16, 32-128 MB). |
 | `EJS_streamMemoryBudget` | deviceMemory / 4 | RAM budget in MB (256-2048) used for "too big for RAM" checks. |
 | `EJS_streamPreload` | `false` | After start, fetch the streamed files whole into RAM in the background (never stored). |
+| `EJS_streamBadge` | `"auto"` | Corner network badge: `"auto"` (only when the link is slow, after a long wait, or on an error), `"on"` (always while streaming), `"off"`. The player setting wins unless locked (`badge`). |
+| `EJS_streamPauseNotice` | `1000` | Show "Paused N s waiting for data" after a wait at least this long (ms, 100 minimum); `false` or `0` = never. |
 | `EJS_streamGameUrl` | auto | `false` = never stream a plain `EJS_gameUrl`; `true` = probe any plain URL, whatever the core. |
 | `EJS_zipMembers` | `true` | `false` = load game zips whole instead of mounting their members. |
 | `EJS_lazyDiscs` | `true` | `false` = fetch every disc/disk of a set before start. |

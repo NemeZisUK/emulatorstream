@@ -1751,6 +1751,87 @@
     color: #ff6b6b;
 }
 
+/* Streaming network badge (top right). The spinner only animates transform, so it keeps turning while the page
+   is blocked on a read. */
+.ejs_stream_badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0.55);
+    color: #6fdc8c;
+    font-size: 12px;
+    line-height: 16px;
+    text-shadow: rgb(0, 0, 0) 1px 1px 1px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.ejs_stream_badge[hidden] {
+    display: none;
+}
+
+.ejs_stream_badge_slow {
+    color: #ffc04d;
+}
+
+.ejs_stream_badge_error {
+    color: #ff6b6b;
+}
+
+.ejs_stream_badge_spin {
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    flex: none;
+}
+
+.ejs_stream_badge_spinning .ejs_stream_badge_spin {
+    border-right-color: transparent;
+    will-change: transform;
+    animation: ejs_stream_badge_spin 0.9s linear infinite;
+}
+
+@keyframes ejs_stream_badge_spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ejs_stream_badge_spinning .ejs_stream_badge_spin {
+        animation-duration: 3s;
+    }
+}
+
+.ejs_stream_info {
+    text-align: left;
+    font-size: 0.9em;
+    margin: 8px 0;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.ejs_stream_info_row {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 2px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ejs_stream_info_row span:last-child {
+    text-align: right;
+    word-break: break-word;
+}
+
 .ejs_virtualGamepad_open {
     display: inline-block;
     width: 24px;
