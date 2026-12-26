@@ -3,7 +3,7 @@
 How to put EmulatorStream.js on any web page, which settings exist, and what the game server has to do. Topic guides go
 deeper: [streaming protocol](streaming-protocol.md), [streaming settings](streaming-settings.md),
 [cross-origin isolation](cross-origin-isolation.md), [saves](saves.md), [storage API](storage-api.md), [BIOS](bios.md),
-[DOS launch hints](dos-launch.md), [seek index](seek-index.md), [RetroAchievements](retroachievements.md), [RomM](romm.md).
+[DOS launch hints](dos-launch.md), [seek index](seek-index.md), [RetroAchievements](retroachievements.md), [RomM](romm.md), [Gaseous and Retrom](frontends.md).
 
 ## 1. Minimal page
 
