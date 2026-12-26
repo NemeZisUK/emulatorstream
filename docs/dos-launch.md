@@ -62,6 +62,30 @@ null, and the `dosLaunch` event fires when one is applied. The console logs `[EJ
 
 Test page: `tools/emulatorstream/test.html?core=dos&game=…&doslaunch=<JSON>` (`&doslaunch=0` = off).
 
+## Making hints from eXoDOS (`exo-hints.mjs`)
+eXoDOS game zips can't start by themselves under DOSBox Pure: eXo keeps the launch setup outside the zip
+(`!dos/<game>/dosbox.conf`, shipped in `Content/!DOSmetadata.zip`) and its batch files use eXo's folder layout.
+`tools/emulatorstream/exo-hints.mjs` turns that metadata into one hint per game. It runs on the host, and the metadata
+and the hints it writes stay there (eXo's work, never shipped with EmulatorStream.js).
+
+```
+node tools/emulatorstream/exo-hints.mjs --meta "<eXoDOS>/Content/!DOSmetadata.zip" --games <folder of game zips> \
+     --out <hints folder> [--only "<zip name>"]... [--compare <hand-written hints>] [--dry-run]
+```
+- Finds each game's `!dos` folder by `<zip name>.bat`, reads `dosbox.conf`, then follows the autoexec and the game's own
+  batch files inside the zip (`RUN.BAT`, `GO.BAT`, …) down every `choice` menu entry: `mount`/`imgmount` (first image of
+  a list), `cd`, drive changes, `call`, `goto`, `set`, `if errorlevel`/`if exist`/`if %x%==y`, `CONFIG -set`. The last
+  program a menu entry starts becomes `run`, the CD image it mounted becomes `mount`.
+- Several playable entries → `variants` named after eXo's "Press N for …" lines (shared run/mount/settings moved to the
+  top). Left out: quit/setup/network/cheat entries, entries that loop back to the menu, MT-32 and Sound Canvas entries
+  (no ROMs/soundfont by default), duplicates, and games whose sound is ScummVM-only (`.SOF` without `.SOU`).
+- Settings from `dosbox.conf`: `memsize` → `mem_size` (KB), fixed `cycles` up to 50000 → `cpu_cycles` (higher ones and
+  auto/max are left to DOSBox Pure), `machine` → `video_card`, `sbtype`, `irq`, `gus`, `tandy`, `xms/ems/umb=false`.
+- When eXo's chain can't be followed inside the zip, two guarded guesses: the only non-setup program in the game
+  folder, and the first CD image under a `cd` folder. Both are listed in `exo-hints-report.json` in the output folder,
+  along with what was dropped and the side effects a hint can't do (copied sound config files and so on).
+- Under RomM, push the folder with `romm/romm-esindex.ps1 hints -Ssh docker -HintsDir <folder>`.
+
 ## Tested (headless Edge, dev server, 2026-12-26)
 | Game | Hint | Result |
 |---|---|---|
@@ -70,3 +94,10 @@ Test page: `tools/emulatorstream/test.html?core=dos&game=…&doslaunch=<JSON>` (
 | Red Alert | none / `doslaunch=0` | normal start menu |
 | Commander Keen 4 (0.6 MB, in memory) | `run: CKeen4/keen4.exe`, cpu_year | title screen, no clicks |
 | Commander Keen 4 | wrong exe name | DOSBox Pure: "Illegal command", any key → start menu |
+
+### `exo-hints.mjs` on the 12 eXoDOS test games (RomM's live player, 2026-12-26)
+11 hints (Day of the Tentacle left out: ScummVM-only sound). Each generated hint covers every start of the earlier
+hand-written one. All boot with 0 clicks, or 1 click on the variant list:
+Keen 4 title, DOOM demo, Full Throttle menu, Ultima VIII intro, Discworld title, Phantasmagoria menu, WC3 speed test,
+Flashback floppy + CD version (new) intros, Prince of Persia v1.1 Game Blaster (new) + v1.3, Tomb Raider Gold 6 entries
+(3DFX + PlayStation-style audio checked), Red Alert Soviet → "Please Stand By". `test-exo-hints.mjs` 56/56.
