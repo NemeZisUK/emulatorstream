@@ -19,6 +19,7 @@ import { EJS_StateSlots, slotId } from "./statestore.js";
 import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount, forgetAccount } from "./cheevos.js";
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
+import { hleSwitch, forceBuiltin, gameRegions, regionCheck, biosSummary } from "./biospanel.js";
 import * as CONSTS from "./consts.js";
 import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
@@ -2127,7 +2128,11 @@ class EmulatorJS {
         } catch (e) {
             console.warn("[EJS BIOS] Could not rename BIOS files", e);
         }
+        const sw = hleSwitch(core);
+        if (sw && this.preGetSetting(sw.key) === sw.hle) plan = forceBuiltin(plan);
         this.biosStatus = { core, ...plan, files: files.map((f) => ({ path: f.path, md5: f.md5, name: f.name || null, desc: f.desc || null, known: f.known })) };
+        this.biosStatus.region = regionCheck(core, plan, this.biosRegions(), this.biosContext());
+        this.biosStatus.summary = biosSummary(this.biosStatus).text;
         for (const f of files) console.log("[EJS BIOS] " + f.path + " md5 " + f.md5 + (f.known ? " = " + f.desc : f.kind ? " = " + f.desc : " (not in the list)"));
         for (const u of plan.used) console.log("[EJS BIOS] /" + u.slot + " ← " + u.from + " (" + u.how + ")");
         if (plan.status === "missing") {
@@ -2136,7 +2141,12 @@ class EmulatorJS {
                 "or a manifest file with role \"bios\". See docs/bios.md." + (freeError ? " The free " + free.name + " could not be used: " + freeError + "." : ""));
             this.callEvent("bios", this.biosStatus);
             this.startGameError(["BIOS missing", BIOS.missingText(core, plan)]);
+            this.frontend.showBiosMissing();
             return false;
+        }
+        if (this.biosStatus.region) {
+            console.warn("[EJS BIOS] " + this.biosStatus.region.text);
+            this.frontend.displayMessage(this.biosStatus.region.text, 7000);
         }
         if (plan.status === "unverified") {
             const u = plan.used.find((x) => x.how === "unverified");
@@ -2228,6 +2238,41 @@ class EmulatorJS {
     }
     biosInfo() {
         return this.biosStatus || null;
+    }
+    // Opens the BIOS panel (false when this core has no BIOS list or the menu isn't built yet)
+    biosPanel() {
+        if (!this.frontend || !this.frontend.showBiosPanel) return false;
+        return this.frontend.showBiosPanel();
+    }
+    // Game regions for the BIOS region check: EJS_gameRegion ("E", "U", "J", "EU"…) or the file name's tags
+    biosRegions() {
+        const r = this.config.gameRegion;
+        if (typeof r === "string" && r.trim()) return new Set(r.toUpperCase().replace(/[^EUJW]/g, "").replace("W", "EUJ").split(""));
+        const names = [this.fileName, this.stream && this.stream.boot, this.stream && this.stream.manifest && this.stream.manifest.title, this.config.gameName];
+        for (const n of names) {
+            const got = gameRegions(n);
+            if (got.size) return got;
+        }
+        return new Set();
+    }
+    // The core's "built-in BIOS" option, null when the core has none: { option, value }
+    biosChoice() {
+        const sw = hleSwitch(this.getCore());
+        if (!sw) return null;
+        return { option: sw, value: this.preGetSetting(sw.key) || sw.real };
+    }
+    // Takes effect at the next start, like the core option it sets
+    setBiosChoice(builtin) {
+        const sw = hleSwitch(this.getCore());
+        if (!sw) return false;
+        const v = builtin ? sw.hle : sw.real;
+        if (this.frontend.changeSettingOption) this.frontend.changeSettingOption(sw.key, v);
+        this.menuOptionChanged(sw.key, v);
+        if (this.biosStatus) {
+            this.biosStatus.choiceAfterRestart = builtin ? "builtin" : "real";
+            this.callEvent("bios", this.biosStatus);
+        }
+        return true;
     }
     // RetroAchievements (cheevos.js); null when the host gives no proxy or turns it off
     createCheevos() {

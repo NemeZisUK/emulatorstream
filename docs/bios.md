@@ -32,14 +32,41 @@ information files and libretro-database `System.dat`):
 5. **Free BIOS**: if a needed BIOS is still missing and a free one is shipped for the core, it is fetched from
    `data/bios/`, checked against its pinned md5 and used, with the notice *"No BIOS given, using the free …"*.
 6. **Missing**: if the game can't run without a BIOS that isn't there, it stops before starting with
-   **"BIOS missing"** and the file names it needs; the console lists the md5s. Cores that can run without one
+   **"BIOS missing"** and the file names it needs, plus a **Which BIOS files?** button that opens the BIOS panel with
+   each file's known md5s and a **Copy list** button (the console lists them too). Cores that can run without one
    (HLE/built-in) start with that instead.
 
 The result is available as `EJS_emulator.biosInfo()` (status `real` / `unverified` / `free` / `builtin` / `none` / `missing`,
-plus each file, where it went and why) and as the `bios` event. `EJS_biosCheck = false` turns all of this off
-(files are written exactly as named, like upstream EmulatorJS).
+a one-line `summary`, the `region` check, plus each file, where it went and why) and as the `bios` event.
+`EJS_biosCheck = false` turns all of this off (files are written exactly as named, like upstream EmulatorJS).
 
 Region note: Mega CD BIOS files are region-locked, so no stand-ins there: a US disc needs `bios_CD_U.bin`.
+
+## BIOS panel
+
+Settings → **BIOS** gives the one-line summary, **BIOS details…** and, where the core has the option, **BIOS to use**.
+The panel (also `EJS_emulator.biosPanel()`) lists:
+
+| Row | Shows |
+|---|---|
+| System / Emulator | The system and core the BIOS rules come from |
+| BIOS in use | The summary, green (real/free), amber (unrecognised), red (missing) |
+| One row per file in use | Name the core reads, the dump (*PS1 BIOS v3.0 (USA)*), *verified* / *recognised dump, renamed* / *stand-in from another region* / *not in the BIOS list, trying it* / *free replacement*, the file it came from and its md5 |
+| Region | When the game's region has no BIOS of its own (below) |
+| Needed (missing only) | Each file the game needs with every known md5, and whether it needs all of them or one |
+| Not used | Files given that no slot took |
+| BIOS choice | *Real BIOS when given* / *Built-in (HLE)* for cores with that option |
+
+**Region check.** The game's region comes from the tags in its file name (`(Europe)`, `(USA, Europe)`, `(Japan)`,
+GoodTools `(E)` / `(JUE)`, `(World)` = all) or `EJS_gameRegion`. If the region slot for it is empty, or only filled by
+another region's BIOS standing in, the player warns at start (*"This looks like a European game but no European BIOS
+was given (scph5502.bin). Using PS1 BIOS v3.0 (USA) instead…"*). Checked for PlayStation, Mega CD discs and Master
+System `.sms` files; nothing is checked when the core runs on its built-in BIOS.
+
+**Built-in instead of real.** `pcsx_rearmed` (`pcsx_rearmed_bios` = `HLE`), `yabause` (`yabause_force_hle_bios` =
+`enabled`) and `mgba` (`mgba_use_bios` = `OFF`) can ignore a real BIOS. The panel button / menu row sets that option
+for the next start, and `biosInfo()` then reports `builtin` with `forced: true` and the given files as `ignored`.
+`EJS_defaultOptions` can set the same option for a whole site.
 
 ## Free BIOS files
 

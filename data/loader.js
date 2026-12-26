@@ -184,6 +184,8 @@ function readConfig() { return {
     defaultControllers: window.EJS_defaultControls,
     controlLayouts: window.EJS_controlLayouts,
     padType: window.EJS_padType,
+    biosHelpUrl: window.EJS_biosHelpUrl,
+    gameRegion: window.EJS_gameRegion,
     startOnLoad: window.EJS_startOnLoaded,
     fullscreenOnLoad: window.EJS_fullscreenOnLoaded,
     filePaths: window.EJS_paths,

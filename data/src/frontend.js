@@ -2,6 +2,7 @@ import { EJS_license } from "./license.js";
 import { SETTING_IDS, CACHE_CHOICES } from "./streampolicy.js";
 import { EJS_DiscMenu, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT } from "./discmenu.js";
 import { padButtonName, padBindings, padPictureSvg, keyCapName, labelToIndex } from "./padinfo.js";
+import { biosPanelRows, biosSummary, missingCopyText } from "./biospanel.js";
 
 import "./vendor/nipplejs.js";
 
@@ -3408,6 +3409,138 @@ class EJS_Frontend {
         this.streamInfoPopup = close;
         p.addButton("Close", close);
     }
+    // "BIOS" settings: what's in use, the details panel and, for cores that have one, the built-in BIOS switch
+    addBiosMenu(createSettingParent, addToMenu, home) {
+        const status = this.ejs.biosInfo();
+        if (!status) return;
+        const menu = createSettingParent(true, "BIOS", home);
+        const row = (text, onClick) => {
+            const bar = this.ejs.createElement("div");
+            bar.classList.add("ejs_settings_main_bar");
+            const span = this.ejs.createElement("span");
+            span.innerText = text;
+            bar.appendChild(span);
+            if (onClick) this.ejs.addEventListener(bar, "click", onClick);
+            else bar.style.cursor = "default";
+            menu.appendChild(bar);
+            return span;
+        };
+        const summary = row(biosSummary(status).text);
+        this.ejs.on("bios", (s) => {
+            summary.innerText = biosSummary(s).text;
+        });
+        row(this.localization("BIOS details") + "…", () => this.showBiosPanel());
+        const choice = this.ejs.biosChoice();
+        if (choice) {
+            addToMenu(this.localization("BIOS to use") + " (" + this.localization("Requires restart") + ")", choice.option.key, {
+                [choice.option.real]: this.localization("Real BIOS when given"),
+                [choice.option.hle]: this.localization("Built-in (HLE)")
+            }, choice.value, menu, true);
+        }
+    }
+    // Which BIOS is in use, each file with its md5, region warning, missing files (copy list) and the built-in switch
+    showBiosPanel() {
+        const status = this.ejs.biosInfo();
+        if (!status) return false;
+        if (this.biosPanelClose) this.biosPanelClose();
+        const p = this.cheevosPopup("BIOS");
+        const table = this.ejs.createElement("div");
+        table.classList.add("ejs_stream_info", "ejs_bios_panel");
+        p.popup.appendChild(table);
+        const note = p.text("", { small: true });
+        const fill = () => {
+            table.innerHTML = "";
+            for (const r of biosPanelRows(status, { region: status.region, hle: this.ejs.biosChoice() })) {
+                const rowEl = this.ejs.createElement("div");
+                rowEl.classList.add("ejs_stream_info_row");
+                if (r.tone) rowEl.classList.add("ejs_bios_" + r.tone);
+                // Labels are fixed words or file names; values hold names and md5s, so they aren't translated
+                const l = this.ejs.createElement("span");
+                l.innerText = /^[A-Z][a-z ]+$/.test(r.label) ? this.localization(r.label) : r.label;
+                const v = this.ejs.createElement("span");
+                v.innerText = r.value;
+                if (r.sub) {
+                    const sub = this.ejs.createElement("small");
+                    sub.classList.add("ejs_bios_sub");
+                    sub.innerText = r.sub;
+                    v.appendChild(sub);
+                }
+                rowEl.appendChild(l);
+                rowEl.appendChild(v);
+                table.appendChild(rowEl);
+            }
+            if (status.choiceAfterRestart) {
+                note.innerText = this.localization("Changed. The new BIOS choice is used the next time the game starts.");
+            }
+        };
+        fill();
+        const close = () => {
+            this.biosPanelClose = null;
+            p.close();
+        };
+        this.biosPanelClose = close;
+        if (status.status === "missing") {
+            p.text(this.localization("Site owner: give the BIOS through EJS_biosUrl (a file, zip or list) or a manifest file with role \"bios\"."), { small: true });
+            const copy = p.addButton("Copy list", async () => {
+                const ok = await this.copyText(missingCopyText(status.core, status));
+                copy.innerText = this.localization(ok ? "Copied" : "Copy failed");
+            });
+        }
+        const help = this.ejs.config.biosHelpUrl;
+        if (typeof help === "string" && help) {
+            p.addButton("Help", () => window.open(help, "_blank", "noopener"));
+        }
+        const choice = this.ejs.biosChoice();
+        if (choice) {
+            const builtin = choice.value === choice.option.hle;
+            p.addButton(builtin ? "Use real BIOS when given" : "Use built-in BIOS", () => {
+                this.ejs.setBiosChoice(!builtin);
+                close();
+                this.showCheevosReload(this.localization("The new BIOS choice is used the next time the game starts."), "BIOS");
+            });
+        }
+        p.addButton("Close", close);
+        return true;
+    }
+    async copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (e) {
+            const ta = this.ejs.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            let ok = false;
+            try {
+                ok = document.execCommand("copy");
+            } catch (e2) {}
+            ta.remove();
+            return ok;
+        }
+    }
+    // Under the "BIOS missing" error: a button that opens the panel with the file names and md5s
+    showBiosMissing() {
+        if (!this.textElem || !this.ejs.biosInfo()) return;
+        const b = this.ejs.createElement("button");
+        b.type = "button";
+        b.classList.add("ejs_button_button", "ejs_bios_missing_button");
+        b.innerText = this.localization("Which BIOS files?");
+        // On pointerdown: the error box can move before the pointer comes up (menu bar showing), losing the click
+        this.ejs.addEventListener(b, "pointerdown", (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            this.showBiosPanel();
+        });
+        this.ejs.addEventListener(b, "click", (e) => {
+            e.stopPropagation();
+            if (e.detail === 0) this.showBiosPanel();
+        });
+        this.textElem.appendChild(this.ejs.createElement("br"));
+        this.textElem.appendChild(b);
+    }
     // "RetroAchievements" settings: account status + sign in/out (rows run actions, nothing is stored as a setting)
     addCheevosMenu(createSettingParent, home) {
         const c = this.ejs.cheevos;
@@ -3476,8 +3609,8 @@ class EJS_Frontend {
         return { popup, close, addButton, text };
     }
     // Offered after sign in/out because the core reads the account only when the game starts
-    showCheevosReload(message) {
-        const p = this.cheevosPopup("RetroAchievements");
+    showCheevosReload(message, title = "RetroAchievements") {
+        const p = this.cheevosPopup(title);
         p.text(message);
         p.addButton("Reload now", () => {
             p.close();
@@ -3799,6 +3932,7 @@ class EJS_Frontend {
 
         this.addStreamingMenu(createSettingParent, addToMenu, home);
         this.addCheevosMenu(createSettingParent, home);
+        this.addBiosMenu(createSettingParent, addToMenu, home);
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);
 

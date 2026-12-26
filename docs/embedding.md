@@ -98,6 +98,8 @@ them while the loader is loading). Unset = default.
 | `EJS_biosCheck` | `true` | `false` = skip the md5 check and the "BIOS missing" error. |
 | `EJS_freeBios` | `true` | `false` = never fall back to the shipped free BIOS files (EmuTOS, C-BIOS). |
 | `EJS_dontExtractBIOS` | `false` | `true` = pass a BIOS zip to the core unopened. |
+| `EJS_biosHelpUrl` | none | Page about BIOS files on your site; the BIOS panel gets a **Help** button that opens it (§3.15). |
+| `EJS_gameRegion` | from the file name | `"E"`, `"U"`, `"J"` (or several, `"EU"`; `"W"` = all) for the BIOS region check when the file name has no region tag (§3.15). |
 
 ### 3.4 Saves and states
 
@@ -274,6 +276,26 @@ gamepad gets a warning that its buttons may not sit where the picture shows.
 From the page: `EJS_emulator.gamepadInfo()` lists connected pads (`index`, `id`, `family`, `name`, `vendor`,
 `product`, `standard`, `player`), and the `gamepadtype` event fires when a pad connects. `EJS_padType` forces the
 drawing and names (§3.6).
+
+### 3.15 BIOS panel
+
+Settings → **BIOS** shows what the game runs on in one line (*Real BIOS: PS1 BIOS v3.0 (USA)*, *Free BIOS: EmuTOS
+1.4*, *Built-in: HLE BIOS (no BIOS given)*, *BIOS not recognised: …, trying it*, *No BIOS needed*). **BIOS details…**
+opens a panel with every file: the name the core reads, the dump it was recognised as, whether it was verified,
+renamed, stood in for another region or tried unrecognised, the file it came from and its md5, plus files given but
+not used. See [bios.md](bios.md#bios-panel).
+
+- **Region check**: a European disc with only a US BIOS (PS1, Mega CD discs, Master System) gets a notice at start and
+  a *Region* row in the panel. The region comes from the file name's tags (`(Europe)`, `(USA, Europe)`, `(E)`,
+  `(World)`) or `EJS_gameRegion`.
+- **BIOS missing**: the error gets a **Which BIOS files?** button that opens the panel with every file the game needs
+  and each known md5, a **Copy list** button and a note for site owners. `EJS_biosHelpUrl` adds a **Help** button.
+- **BIOS to use** (PlayStation `pcsx_rearmed`, Saturn `yabause`, GBA `mgba`): *Real BIOS when given* or *Built-in
+  (HLE)*. It sets the core's own option (`pcsx_rearmed_bios`, `yabause_force_hle_bios`, `mgba_use_bios`) and takes effect
+  at the next start. With built-in chosen the given files show as *given, not used*.
+
+From the page: `EJS_emulator.biosInfo()` (status, `summary`, `region`, files), `biosPanel()` opens the panel,
+`biosChoice()` / `setBiosChoice(builtin)`, and the `bios` event (also fired when the choice changes).
 
 ## 4. Server checklist
 

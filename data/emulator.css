@@ -1970,6 +1970,40 @@ rect.ejs_pad_part {
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.ejs_bios_panel .ejs_stream_info_row span:first-child {
+    flex-shrink: 0;
+    max-width: 40%;
+    word-break: break-all;
+}
+
+.ejs_bios_sub {
+    display: block;
+    opacity: 0.7;
+    font-size: 0.85em;
+    white-space: pre-line;
+    word-break: break-all;
+}
+
+.ejs_bios_ok span:last-child {
+    color: #8fdc8f;
+}
+
+.ejs_bios_warn span:last-child {
+    color: #ffc04d;
+}
+
+.ejs_bios_error span:last-child {
+    color: #ff6b6b;
+}
+
+.ejs_bios_missing_button {
+    margin-top: 6px;
+    font-size: 12px;
+    padding: 3px 10px;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
 .ejs_stream_info_row span:last-child {
     text-align: right;
     word-break: break-word;

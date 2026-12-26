@@ -411,13 +411,22 @@ export function planBios(core, files, ctx) {
     return { system: table.system, builtin: table.builtin || null, freeBios: FREE[core] ? FREE[core].name : null, moves, copies, used, unused, missing, rule, status };
 }
 
-// What a missing slot needs, for messages: "scph5501.bin (md5 490f…)"
-export function describeSlot(core, as) {
+// Known dumps that fit a slot, the one named like the slot first: [{ md5, name, desc, region }]
+export function slotDumps(core, as) {
     const table = CORES[core];
     const s = table && table.slots.find((x) => x.as === as);
-    const dumps = DUMPS.filter((d) => s && s.kinds.includes(d[3] || d[1]) && (!s.region || (d[4] || "").includes(s.region)));
-    const exact = dumps.find((d) => d[1] === base(as)) || dumps[0];
-    return exact ? base(as) + " (md5 " + exact[0] + ")" : base(as);
+    if (!s) return [];
+    const dumps = DUMPS.filter((d) => s.kinds.includes(d[3] || d[1]) && (!s.region || (d[4] || "").includes(s.region)))
+        .map((d) => ({ md5: d[0], name: d[1], desc: d[2], region: d[4] || "" }));
+    const i = dumps.findIndex((d) => d.name === base(as));
+    if (i > 0) dumps.unshift(dumps.splice(i, 1)[0]);
+    return dumps;
+}
+
+// What a missing slot needs, for messages: "scph5501.bin (md5 490f…)"
+export function describeSlot(core, as) {
+    const exact = slotDumps(core, as)[0];
+    return exact ? base(as) + " (md5 " + exact.md5 + ")" : base(as);
 }
 
 export function missingText(core, plan) {
