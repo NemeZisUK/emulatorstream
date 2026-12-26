@@ -145,7 +145,9 @@ class EJS_Frontend {
     }
     requestFullscreen() {
         if (this.elements.parent.requestFullscreen) {
-            this.elements.parent.requestFullscreen();
+            // Refused without a recent click (fullscreen on load after a slow start)
+            const p = this.elements.parent.requestFullscreen();
+            if (p && p.catch) p.catch(() => this.updateFullscreenButtons(false));
         } else if (this.elements.parent.mozRequestFullScreen) {
             this.elements.parent.mozRequestFullScreen();
         } else if (this.elements.parent.webkitRequestFullscreen) {
