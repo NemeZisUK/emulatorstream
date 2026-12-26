@@ -82,7 +82,10 @@ them while the loader is loading). Unset = default.
 | `EJS_seekIndexBase` | none | Folder URL holding seek indexes (`.esidx`) for big DOS/CD32 zips, asked as `<base><library path>.esidx` instead of `<zip URL>.esidx`; `false` = never ask for one ([§3.12](#312-sidecars-indexes-and-hints-in-their-own-folder), [romm.md](romm.md)). |
 | `EJS_libraryBase` | none | URL prefix of the game library; the rest of the game URL is its library path for `EJS_seekIndexBase` / `EJS_dosLaunchBase`. Unset = the game URL's whole path ([§3.12](#312-sidecars-indexes-and-hints-in-their-own-folder)). |
 | `EJS_gameParentUrl` | none | Parent ROM set (MAME/FBNeo clones). |
-| `EJS_gamePatchUrl` | none | IPS/BPS/UPS patch applied at load. |
+| `EJS_gamePatchUrl` | none | IPS/BPS/UPS patch applied at load, unless the player picks *Original* in Settings → Patches ([§3.19](#319-patches)). |
+| `EJS_patches` | none | Patches the player can pick from (URLs or objects, [§3.19](#319-patches)). |
+| `EJS_patchLock` | `false` | `true` = the site's first usable patch is always used and the player can't change it. |
+| `EJS_gameHash` | none | `{ crc32, md5, sha1 }` of the game file, for the patch version check ([§3.19](#319-patches)). |
 | `EJS_gameName` | file name | Name shown in the UI and used for exported saves/screenshots. |
 | `EJS_gameID` | none | Host's game id (part of the save key, §3.4). |
 | `EJS_dontExtractRom` | `false` | `true` = hand archives to the core as they are. |
@@ -409,6 +412,43 @@ highContrast, forcedColors, playerTheme, locked, presets, prefs, warnings }`), `
 motion, contrast })` (`"auto"` clears one), `openMenu()`, `closeMenu()`, `menuInfo()` (`{ open, source, menuKey, padMenu }`),
 and the events `theme` (same object as `themeInfo()`) and `menu` (`{ open, source }`, source = `"keyboard"`, `"gamepad"` or
 `"api"`).
+
+### 3.19 Patches
+
+Translation and fix patches the player can switch on per game. The game image is never changed and no patched copy is
+kept: the patch is fetched at start and put next to the game file in the emulator's memory, where the core applies it.
+Patches come from the site, never from this player.
+
+```js
+EJS_patches = [
+    "/patches/hero.ips",                                   // name taken from the file
+    { url: "/patches/hero-en.bps", name: "English", lang: "en", version: "1.1", author: "Team X",
+      for: { crc32: "1a2b3c4d" } }                       // hashes of the game file the patch was made for
+];
+EJS_gameHash = { crc32: "1a2b3c4d" };                     // optional, see below
+```
+
+A manifest can list patches as files with `role: "patch"` and the same `name` / `lang` / `version` / `author` / `for`
+fields ([streaming-manifest.schema.json](streaming-manifest.schema.json)); they are fetched only when picked.
+`EJS_gamePatchUrl` joins the list and is the default choice. Zipped patches are unpacked.
+
+Settings → **Patches** (only when the game has any) shows the patch in use, a *Patch* choice (*Original (no patch)* + each
+usable patch, "✓ this version" / "✗ other version"), and patches that can't be used yet with the reason. The choice is
+saved per game and used at the next start (RESTART tag). Stream info has a *Patch* line.
+
+**What works now.** IPS, BPS and UPS on cores that load the ROM into memory (NES, SNES, Game Boy / Color / Advance,
+N64, DS, Lynx, Virtual Boy, Neo Geo Pocket, WonderSwan, Atari 2600/7800/5200, Jaguar, Master System via smsplus).
+xdelta and PPF (CD patches) and cores that open the file themselves (Mega Drive, CD systems, arcade, computers) are
+listed but greyed out until the in-browser patcher arrives.
+
+**Version check.** A patch is "this version" when any hash in its `for` matches the game: `EJS_gameHash`, the manifest
+entry of the boot file, or a CRC32 worked out in the browser for a game already fully in memory (≤ 64 MB, never for a
+streamed file). BPS and UPS patches also carry the CRC32 of the game they were made for; when that differs the player
+gets "Patch doesn't match this game version". A mismatch still starts with the patch.
+
+From the page: `EJS_emulator.patchesInfo()` (`{ offered, locked, selected, defaultId, next, applied, mismatch, error,
+path, summary, rows: [{ id, label, detail, usable, reason, match }] }`), `setPatch(id)` (`"none"` = original; false when
+locked or not usable; used at the next start) and the `patch` event (same object).
 
 ## 4. Server checklist
 

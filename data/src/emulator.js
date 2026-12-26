@@ -21,6 +21,7 @@ import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import { hleSwitch, forceBuiltin, gameRegions, regionCheck, biosSummary } from "./biospanel.js";
+import { buildPatchList, pickPatch, patchSupport, matchState, patchPath, patchSourceCrc, crc32, formatOf, pickerRows, patchSummary, NONE_ID as PATCH_NONE, REASON_TEXT as PATCH_REASON } from "./patches.js";
 import * as CONSTS from "./consts.js";
 import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
@@ -1395,7 +1396,10 @@ class EmulatorJS {
     }
     // Stream info panel lines: [[label, value], …]
     streamInfo() {
-        return streamInfoLines(this.streamStats(), this.streamDecisions(), this.streamStatus ? this.streamStatus.live() : {});
+        const lines = streamInfoLines(this.streamStats(), this.streamDecisions(), this.streamStatus ? this.streamStatus.live() : {});
+        const patch = this.patchState && patchSummary(this.patchState);
+        if (patch) lines.push(["Patch", patch]);
+        return lines;
     }
     /**
      * Totals for every streamed file: bytes fetched (sync + read-ahead), requests, time blocked on misses, cache counters
@@ -1679,7 +1683,7 @@ class EmulatorJS {
         const renameLines = (text) => (renamed.size ? text.split(/(\r?\n)/).map((l) => renamed.get(l.trim()) || renamedBase.get(l.trim()) || l).join("") : text);
         const startBytes = (f) => {
             const d = plan.get(f.path);
-            if (d.mode === "skip") return 0;
+            if (d.mode === "skip" || f.role === "patch") return 0;
             if (d.mode === "ondemand") return d.firstDisc || d.beforeStart ? f.size : 0;
             if (d.mode === "stream" || d.mode === "members") return Math.min(f.size, s.blockSize);
             return f.size;
@@ -1702,7 +1706,8 @@ class EmulatorJS {
         try {
             for (const f of s.files) {
                 const mode = modeOf(f);
-                if (mode === "skip") continue;
+                // Patches are fetched only when picked (applyPatch)
+                if (mode === "skip" || f.role === "patch") continue;
                 const subdir = f.role === "bios" ? CONSTS.biosSubdir[this.getCore()] : null;
                 let fsPath = subdir ? subdir + "/" + f.path : f.path;
                 if (f.role === "bios") this.noteBiosPath("/" + fsPath);
@@ -1892,7 +1897,6 @@ class EmulatorJS {
                 await this.downloadBios();
                 await this.downloadStartState();
                 await this.download(this.config.gameParentUrl, this.downloadType.parent);
-                await this.download(this.config.gamePatchUrl, this.downloadType.patch);
                 this.determineCueSettings();
                 if (result.extracted) {
                     this.selectRomFile(result.extracted, this.getCore());
@@ -1907,7 +1911,6 @@ class EmulatorJS {
             await this.downloadBios();
             await this.downloadStartState();
             await this.download(this.config.gameParentUrl, this.downloadType.parent);
-            await this.download(this.config.gamePatchUrl, this.downloadType.patch);
 
             this.determineCueSettings();
             this.startGameFromDownload(romData);
@@ -2904,6 +2907,10 @@ class EmulatorJS {
         this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e))
             .then(() => this.applyDosLaunch().catch((e) => console.warn("[EJS DOS] Launch hint not used:", e)))
             .then(() => this.restoreHostPureSave().catch((e) => console.warn("[EJS SAVES] DOSBox Pure save not restored before start:", e)))
+            .then(() => this.applyPatch().catch((e) => {
+                console.warn("[EJS PATCH] Patch not applied:", e);
+                if (this.patchState) this.patchState.error = String(e && e.message || e);
+            }))
             .then(() => this.runGame());
     }
     // The host's DOSBox Pure save, written where the core looks for it when it mounts C: (hostprofile.js pureSave)
@@ -2986,6 +2993,127 @@ class EmulatorJS {
     // The launch hint in use ({ source, hint, text }) or null
     dosLaunch() {
         return this.dosLaunchInfo ? JSON.parse(JSON.stringify(this.dosLaunchInfo)) : null;
+    }
+    // Patches offered for this game: EJS_patches, manifest files with role "patch", EJS_gamePatchUrl
+    patchList() {
+        const s = this.stream;
+        let manifest = [];
+        if (s && s.manifest && Array.isArray(s.manifest.files)) {
+            manifest = s.manifest.files.filter((f) => f && f.role === "patch").map((f) => {
+                const resolved = (s.files || []).find((x) => x.path === f.path);
+                return Object.assign({}, f, { url: resolved ? resolved.url : f.url || f.path });
+            });
+        }
+        return buildPatchList({ patches: this.config.patches, patchUrl: this.config.gamePatchUrl, manifest });
+    }
+    // Hashes known for the game file: manifest entry, EJS_gameHash, CRC32 worked out for a game already in memory
+    patchGameHashes() {
+        const out = {};
+        const c = this.config.gameHash;
+        if (c && typeof c === "object") Object.assign(out, c);
+        const s = this.stream;
+        if (s && s.manifest && Array.isArray(s.manifest.files)) {
+            const f = s.manifest.files.find((x) => x && x.path === s.boot);
+            if (f) for (const h of ["crc32", "md5", "sha1"]) if (f[h] && !out[h]) out[h] = f[h];
+        }
+        if (this.patchCrc && !out.crc32) out.crc32 = this.patchCrc;
+        return out;
+    }
+    // CRC32 of the game file when it's fully in memory and small; a streamed file would be fetched whole by reading it
+    computePatchCrc() {
+        if (this.patchCrc !== undefined) return this.patchCrc;
+        this.patchCrc = null;
+        const path = "/" + String(this.fileName || "").replace(/^\/+/, "");
+        const FS = this.gameManager && this.gameManager.FS;
+        if (!FS || !FS.analyzePath(path).exists) return null;
+        const d = this.streamDecisions().find((x) => "/" + x.path === path || x.as === path.slice(1));
+        if (d && d.mode !== "whole") return null;
+        try {
+            if (FS.stat(path).size > 64 * 1024 * 1024) return null;
+            this.patchCrc = crc32(FS.readFile(path));
+        } catch (e) {
+            this.patchCrc = null;
+        }
+        return this.patchCrc;
+    }
+    patchSettingValue() {
+        return this.preGetSetting("ejs_patch") || null;
+    }
+    /**
+     * Fetches the picked patch and puts it next to the game file under the game's name, where the emulator's soft
+     * patching finds it at start. Formats or cores that can't do that yet are listed but never applied.
+     */
+    async applyPatch() {
+        const list = this.patchList();
+        const core = this.getCore();
+        const lock = this.config.patchLock === true;
+        const selected = list.length ? pickPatch(list, this.patchSettingValue(), core, lock) : PATCH_NONE;
+        this.patchState = { offered: list.length > 0, list, selected, locked: lock, patch: null, applied: false, error: null, mismatch: false, path: null };
+        if (!list.length) return;
+        if (list.some((p) => p.target && Object.keys(p.target).length) || selected !== PATCH_NONE) this.computePatchCrc();
+        if (selected === PATCH_NONE) {
+            this.callEvent("patch", this.patchesInfo());
+            return;
+        }
+        const p = list.find((x) => x.id === selected);
+        this.patchState.patch = p;
+        const data = await this.downloadFile(p.url, "Patch", (progress) => this.frontend.setLoadingText("Download Patch", progress),
+            true, { responseType: "arraybuffer", method: "GET" }, false, true, false);
+        if (data === -1 || !data || !data.data) throw new Error("download failed");
+        const files = (data.data.files || []).filter((f) => f && f.bytes);
+        const file = files.find((f) => formatOf(f.filename, f.bytes)) || null;
+        if (!file) throw new Error("no patch file found");
+        const format = formatOf(file.filename, file.bytes);
+        if (format !== p.format) p.format = format;
+        if (!patchSupport(p, core).usable) throw new Error(PATCH_REASON[patchSupport(p, core).reason]);
+        const game = this.patchGameHashes();
+        const fromFooter = patchSourceCrc(file.bytes, format);
+        const listed = matchState(p, game);
+        this.patchState.mismatch = listed === "mismatch" || (!!fromFooter && !!game.crc32 && fromFooter !== String(game.crc32).toLowerCase().padStart(8, "0"));
+        const dest = patchPath(this.fileName, format);
+        this.gameManager.FS.writeFile(dest, file.bytes);
+        this.patchState.path = dest;
+        this.patchState.applied = true;
+        console.log("[EJS PATCH] " + p.name + " (" + format + ") written to " + dest + (this.patchState.mismatch ? ", made for a different game version" : ""));
+        if (this.patchState.mismatch) {
+            this.frontend.displayMessage(this.frontend.localization("Patch doesn't match this game version") + ": " + p.name, 7000);
+        }
+        this.callEvent("patch", this.patchesInfo());
+    }
+    // Patch picker state: { offered, locked, selected, applied, mismatch, error, summary, rows[] }
+    patchesInfo() {
+        const st = this.patchState;
+        if (!st) {
+            const list = this.patchList();
+            return { offered: list.length > 0, locked: this.config.patchLock === true, selected: null, applied: false, mismatch: false, error: null, summary: null, rows: pickerRows(list, { core: this.getCore(), game: this.patchGameHashes() }) };
+        }
+        return {
+            offered: st.offered,
+            locked: st.locked,
+            selected: st.selected,
+            defaultId: pickPatch(st.list, undefined, this.getCore(), st.locked),
+            next: st.next || null,
+            applied: st.applied,
+            mismatch: st.mismatch,
+            error: st.error,
+            path: st.path,
+            summary: patchSummary(st),
+            rows: pickerRows(st.list, { core: this.getCore(), game: this.patchGameHashes() })
+        };
+    }
+    // Saves the patch choice for this game; used the next time the game starts
+    setPatch(id) {
+        const st = this.patchState;
+        if (!st || !st.offered || st.locked) return false;
+        const want = id === null || id === undefined ? PATCH_NONE : String(id);
+        if (want !== PATCH_NONE) {
+            const p = st.list.find((x) => x.id === want);
+            if (!p || !patchSupport(p, this.getCore()).usable) return false;
+        }
+        if (this.frontend.changeSettingOption) this.frontend.changeSettingOption("ejs_patch", want);
+        else this.frontend.settings["ejs_patch"] = want;
+        this.menuOptionChanged("ejs_patch", want);
+        return true;
     }
     runGame() {
         try {
@@ -4075,6 +4203,10 @@ class EmulatorJS {
         this.saveSettings();
         this.allSettings[option] = value;
         if (this.debug) console.log(option, value);
+        if (option === "ejs_patch" && this.patchState) {
+            this.patchState.next = value === this.patchState.selected ? null : value;
+            this.callEvent("patch", this.patchesInfo());
+        }
         if (!this.gameManager) return;
         this.handleSpecialOptions(option, value);
         this.gameManager.setVariable(option, value);

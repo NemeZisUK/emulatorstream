@@ -99,6 +99,22 @@
         "crc32": { "allOf": [{ "$ref": "#/$defs/hex" }, { "minLength": 8, "maxLength": 8 }] },
         "etag": { "type": "string" },
         "stream": { "type": "boolean" },
+        "id": { "type": "string", "description": "Patch files: id kept in the player's saved choice" },
+        "name": { "type": "string", "description": "Patch files: name shown in the patch picker" },
+        "lang": { "type": "string" },
+        "version": { "type": "string" },
+        "author": { "type": "string" },
+        "notes": { "type": "string" },
+        "format": { "enum": ["ips", "bps", "ups", "xdelta", "ppf"] },
+        "for": {
+          "type": "object",
+          "description": "Patch files: hashes of the game file the patch was made for",
+          "properties": {
+            "sha1": { "$ref": "#/$defs/hex" },
+            "md5": { "$ref": "#/$defs/hex" },
+            "crc32": { "$ref": "#/$defs/hex" }
+          }
+        },
         "zip": {
           "type": "object",
           "required": ["entries"],

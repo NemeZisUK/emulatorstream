@@ -108,6 +108,11 @@
   // Settings search off: &search=0; host restart handler (records the call instead of reloading): &onrestart=1
   if (q.get("search") === "0") window.EJS_settingsSearch = false;
   if (q.get("onrestart") === "1") window.EJS_onRestart = (d) => { window.__restartCalls = (window.__restartCalls || []).concat([d]); };
+  // Patches: &patches=url,url or &patches=[json]; &patchurl=url (EJS_gamePatchUrl); &patchlock=1; &gamehash={json}
+  if (q.get("patches")) window.EJS_patches = q.get("patches").startsWith("[") ? JSON.parse(q.get("patches")) : q.get("patches").split(",");
+  if (q.get("patchurl")) window.EJS_gamePatchUrl = q.get("patchurl");
+  if (q.get("patchlock") === "1") window.EJS_patchLock = true;
+  if (q.get("gamehash")) window.EJS_gameHash = JSON.parse(q.get("gamehash"));
   // Theme: &theme=romm or &theme={json}; &themelock=1, &uiscale=1.5, &motion=1|0, &contrast=1|0, &menukey=Ctrl+M|0, &padmenu=0
   if (q.get("theme")) window.EJS_theme = q.get("theme").startsWith("{") ? JSON.parse(q.get("theme")) : q.get("theme");
   if (q.get("themelock") === "1") window.EJS_themeLock = true;

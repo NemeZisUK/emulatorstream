@@ -3,6 +3,7 @@ import { SETTING_IDS, CACHE_CHOICES } from "./streampolicy.js";
 import { EJS_DiscMenu, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT } from "./discmenu.js";
 import { padButtonName, padBindings, padPictureSvg, keyCapName, labelToIndex } from "./padinfo.js";
 import { biosPanelRows, biosSummary, missingCopyText } from "./biospanel.js";
+import { REASON_TEXT as PATCH_REASON } from "./patches.js";
 import { browserCards, newestCard, relativeTime, fullDate, formatSize, gridMove, navInput, activateAction } from "./statebrowser.js";
 import { needsRestart, stripRestart, factoryDefault, isChanged, shortInfo, searchSettings, changedCount, publicEntry, groupCoreOptions } from "./settingsui.js";
 import { normalizeTheme, themeVars, contrastWarnings, resolveUi, toTriplet, THEME_PRESETS, UI_PREF_IDS, UI_SCALES, DEFAULT_PRIMARY } from "./theme.js";
@@ -3754,6 +3755,49 @@ class EJS_Frontend {
         p.addButton("Close", close);
         return true;
     }
+    // "Patches" settings: the patch in use, the choice for the next start and patches that can't be used yet
+    addPatchMenu(createSettingParent, addToMenu, home) {
+        const info = this.ejs.patchesInfo();
+        if (!info || !info.offered) return;
+        const loc = (t) => this.localization(t);
+        const menu = createSettingParent(true, "Patches", home);
+        const row = (text, cls) => {
+            const bar = this.ejs.createElement("div");
+            bar.classList.add("ejs_settings_main_bar", "ejs_patch_row");
+            if (cls) bar.classList.add(cls);
+            bar.style.cursor = "default";
+            const span = this.ejs.createElement("span");
+            span.innerText = text;
+            bar.appendChild(span);
+            menu.appendChild(bar);
+            return span;
+        };
+        const inUse = (i) => loc("In use") + ": " + (i.summary || loc("Original (no patch)"));
+        const summary = row(inUse(info));
+        const next = row("", "ejs_patch_next");
+        const showNext = (i) => {
+            summary.innerText = inUse(i);
+            const r = i.next && i.rows.find((x) => x.id === i.next);
+            next.innerText = r ? loc("Next start") + ": " + (r.id === "none" ? loc(r.label) : r.label) : "";
+            next.parentElement.style.display = r ? "" : "none";
+        };
+        showNext(info);
+        this.ejs.on("patch", showNext);
+        const mark = { match: "  ✓ " + loc("this version"), mismatch: "  ✗ " + loc("other version"), unknown: "" };
+        const usable = info.rows.filter((r) => r.usable);
+        if (info.locked) {
+            row(loc("The site picked this patch"), "ejs_patch_locked");
+        } else if (usable.length > 1) {
+            const opts = {};
+            for (const r of usable) opts[r.id] = r.id === "none" ? loc(r.label) : r.label + (r.detail ? " · " + r.detail : "") + (mark[r.match] || "");
+            addToMenu(loc("Patch") + " (" + loc("Requires restart") + ")", "ejs_patch", opts, info.next || info.selected, menu, true, null, { factory: info.defaultId });
+        }
+        for (const r of info.rows) {
+            if (r.usable) continue;
+            row(r.label + (r.detail ? " · " + r.detail : "") + " — " + loc(PATCH_REASON[r.reason] || "Can't be used"), "ejs_patch_unusable");
+        }
+        if (usable.some((r) => r.match === "mismatch")) row("✗ " + loc("A patch made for another version of the game may not work or may crash it."), "ejs_patch_warn");
+    }
     async copyText(text) {
         try {
             await navigator.clipboard.writeText(text);
@@ -4723,6 +4767,7 @@ class EJS_Frontend {
         this.addStreamingMenu(createSettingParent, addToMenu, home);
         this.addCheevosMenu(createSettingParent, home);
         this.addBiosMenu(createSettingParent, addToMenu, home);
+        this.addPatchMenu(createSettingParent, addToMenu, home);
         this.addAccessibilityMenu(createSettingParent, addToMenu, home);
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);
