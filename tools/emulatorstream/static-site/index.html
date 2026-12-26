@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game library</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header>
+  <h1 id="title">Game library</h1>
+  <input id="search" type="search" placeholder="Search" aria-label="Search games" autocomplete="off">
+  <span class="count" id="count"></span>
+</header>
+<main>
+  <nav id="systems" aria-label="Systems"></nav>
+  <ul id="list"><li class="msg">Loading…</li></ul>
+</main>
+<script type="module">
+import { loadLibrary, formatSize, splitTitle, el } from "./site.js";
+
+const list = document.getElementById("list"), nav = document.getElementById("systems");
+const search = document.getElementById("search"), count = document.getElementById("count");
+const params = new URLSearchParams(location.search);
+let lib, current = params.get("s") || "", shown = 200;
+
+function render() {
+    const q = search.value.trim().toLowerCase();
+    const words = q.split(/\s+/).filter(Boolean);
+    const names = Object.fromEntries(lib.systems.map((s) => [s.folder, s.name]));
+    const games = lib.games.filter((g) => (!current || g.folder === current) && words.every((w) => g.title.toLowerCase().includes(w)));
+    count.textContent = `${games.length} game${games.length === 1 ? "" : "s"}`;
+    list.replaceChildren();
+    if (!games.length) { list.append(el("li", { class: "msg" }, lib.games.length ? "No games match." : "This library is empty.")); return; }
+    for (const g of games.slice(0, shown)) {
+        const { name, tags } = splitTitle(g.title);
+        const meta = [g.discs ? `${g.discs} discs` : "", formatSize(g.size)].filter(Boolean).join(" · ");
+        list.append(el("li", {}, el("a", { href: "play.html?g=" + encodeURIComponent(g.id) },
+            el("span", { class: "name" }, name), el("span", { class: "tags" }, tags),
+            current ? null : el("span", { class: "sys" }, names[g.folder] || g.folder),
+            el("span", { class: "meta" }, meta))));
+    }
+    if (games.length > shown) {
+        const more = el("button", { class: "msg" }, `Show ${Math.min(500, games.length - shown)} more`);
+        more.style.cssText = "border:0;background:none;cursor:pointer;font:inherit";
+        more.onclick = () => { shown += 500; render(); };
+        list.append(el("li", {}, more));
+    }
+}
+
+function renderNav() {
+    nav.replaceChildren();
+    const add = (folder, label, n) => {
+        const b = el("button", { class: folder === current ? "on" : "", "aria-pressed": String(folder === current) }, label, el("span", {}, String(n)));
+        b.onclick = () => {
+            current = folder; shown = 200;
+            const u = new URL(location.href);
+            if (folder) u.searchParams.set("s", folder); else u.searchParams.delete("s");
+            history.replaceState(null, "", u);
+            renderNav(); render();
+        };
+        nav.append(b);
+    };
+    add("", "All", lib.games.length);
+    for (const s of lib.systems) add(s.folder, s.name, s.count);
+}
+
+try {
+    lib = await loadLibrary();
+    document.title = lib.title;
+    document.getElementById("title").textContent = lib.title;
+    if (current && !lib.systems.some((s) => s.folder === current)) current = "";
+    search.value = params.get("q") || "";
+    search.oninput = () => { shown = 200; render(); };
+    renderNav(); render();
+} catch (e) {
+    list.replaceChildren(el("li", { class: "msg err" }, "Couldn't load the library: " + e.message));
+}
+</script>
+</body>
+</html>

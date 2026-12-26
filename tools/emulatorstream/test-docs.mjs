@@ -23,8 +23,8 @@ for (const g of globals) check("documented " + g, documented.has(g));
 // names in the guide that the loader doesn't read (typos, removed options); EJS_pathToData is mentioned as upstream's spelling
 for (const g of documented) if (g !== "EJS_pathToData") check("guide name exists " + g, globals.includes(g));
 
-// relative links in the guide and the README point at files that exist
-for (const [file, text] of [["docs/embedding.md", guide], ["README.md", read("README.md")]]) {
+// relative links in the guides and the README point at files that exist
+for (const [file, text] of [["docs/embedding.md", guide], ["README.md", read("README.md")], ["docs/static-site.md", read("docs/static-site.md")]]) {
     for (const m of text.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
         const target = m[1];
         if (/^[a-z]+:/i.test(target)) continue;

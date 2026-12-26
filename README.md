@@ -10,7 +10,8 @@ server that supports `Range`; server helpers are optional.
   Topic guides: [streaming protocol](docs/streaming-protocol.md), [streaming settings](docs/streaming-settings.md),
   [cross-origin isolation](docs/cross-origin-isolation.md), [saves](docs/saves.md), [storage API](docs/storage-api.md),
   [BIOS](docs/bios.md), [DOS launch hints](docs/dos-launch.md), [seek index](docs/seek-index.md),
-  [RetroAchievements](docs/retroachievements.md), [RomM](docs/romm.md).
+  [RetroAchievements](docs/retroachievements.md), [RomM](docs/romm.md),
+  [static folder site](docs/static-site.md) (a game folder → list + play pages, no server code).
 - Self-hosted example (serve the `data/` folder yourself):
   ```html
   <div id="game"></div>

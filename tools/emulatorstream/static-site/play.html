@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="play">
+<header>
+  <a href="index.html" id="back">&larr; Library</a>
+  <h1 id="title"></h1>
+</header>
+<div id="game"></div>
+<script type="module">
+import { loadLibrary, el } from "./site.js";
+
+const box = document.getElementById("game");
+const fail = (msg) => box.replaceChildren(el("p", { class: "msg err" }, msg));
+try {
+    const lib = await loadLibrary();
+    const id = new URLSearchParams(location.search).get("g");
+    const game = lib.games.find((g) => g.id === id);
+    if (!game) throw new Error("This game isn't in the library.");
+    document.title = game.title + " · " + lib.title;
+    document.getElementById("title").textContent = game.title;
+    document.getElementById("back").href = "index.html?s=" + encodeURIComponent(game.folder);
+
+    window.EJS_player = "#game";
+    window.EJS_gameManifest = game.manifest;
+    window.EJS_gameName = game.title;
+    window.EJS_pathtodata = lib.dataUrl;
+    window.EJS_startOnLoaded = true;
+    if (game.core) window.EJS_core = game.core;
+    if (game.options) window.EJS_defaultOptions = game.options;
+    const bios = lib.bios?.[game.folder] ?? lib.bios?.[game.system];
+    if (bios) window.EJS_biosUrl = bios;
+    if (lib.coiServiceWorker) window.EJS_coiServiceWorker = lib.coiServiceWorker;
+
+    const s = document.createElement("script");
+    s.src = lib.dataUrl + "loader.js";
+    s.onerror = () => fail("Couldn't load EmulatorStream.js from " + lib.dataUrl);
+    document.body.append(s);
+} catch (e) {
+    fail(e.message);
+}
+</script>
+</body>
+</html>
