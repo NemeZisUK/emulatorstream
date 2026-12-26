@@ -1,5 +1,6 @@
 import { SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { syncPureSave } from "./hostprofile.js";
+import { NEXT_DISC_CONTROL, PREV_DISC_CONTROL } from "./discmenu.js";
 
 class EJS_GameManager {
     constructor(Module, EJS) {
@@ -377,6 +378,10 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         })();
     }
     simulateInput(player, index, value) {
+        if (index === NEXT_DISC_CONTROL || index === PREV_DISC_CONTROL) {
+            if (value) this.EJS.stepDisc(index === NEXT_DISC_CONTROL ? 1 : -1);
+            return;
+        }
         if (this.EJS.isNetplay) {
             this.EJS.netplay.simulateInput(player, index, value);
             return;

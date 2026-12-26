@@ -61,6 +61,9 @@ const FLOPPY_EXT = new Set([".adf", ".adz", ".dms", ".ipf", ".fdi", ".d64", ".g6
 const discName = (p, i) => {
     const base = path.basename(p, path.extname(p));
     const word = /\(Disk\s*\d/i.test(base) || FLOPPY_EXT.has(path.extname(p).toLowerCase()) ? "Disk" : "Disc";
+    // "(Disk 1 of 4)(Disk A)" → "Disk A", the letter the game asks for
+    const letter = /\((?:Disc|Disk)\s*([A-Z])\)/i.exec(base);
+    if (letter) return `${word} ${letter[1].toUpperCase()}`;
     const m = /\((?:Disc|Disk|CD)\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)(.*)$/i.exec(base);
     const extra = m ? m[2].replace(/\[[^\]]*\]/g, "").trim() : "";
     return m ? `${word} ${Number(m[1])}${extra ? " " + extra : ""}` : `${word} ${i + 1}`;

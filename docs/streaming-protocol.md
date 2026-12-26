@@ -227,8 +227,12 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
   `EJS_lazyDiscs = false` (every file of the set loads at start, as before). Note: some cores open every disk of an
   m3u at boot anyway, e.g. puae with its default `puae_floppy_multidrive=enabled` (disks 2-4 go into DF1-DF3).
 - `discs[]` must be in the same order as the m3u: disc index `0` = first line.
-- Every disc change (menu or auto) shows "`<name>` inserted" and fires the `discchange` event
-  (`{ disc, name, auto, rule }`). Hosts can call `EJS_emulator.insertDisc(index)` themselves.
+- `discs[].name` is what the Disks menu and the notices show; without one the player uses the m3u `file|label`,
+  then a short form of the file name ("Disc 2 (NOD)", "Disk C"), then "Disc N".
+- Every disc change (menu, auto, Next/Previous disc control) shows "`<name>` inserted" and fires the `discchange`
+  event (`{ disc, name, auto, rule, drive }`; `disc: null` = drive emptied, `drive` = `"FDD0"`/`"FDD1"` on X68000,
+  else `null`). Hosts can call `EJS_emulator.insertDisc(index)` / `removeDisc()` / `stepDisc(1 | -1)` themselves;
+  see [embedding.md §3.13](embedding.md#313-disc-swapping).
 
 #### 2.4.1 Auto disc switching
 A rule says "when the game reads this part of this file, put disc `to` in the drive". Pick a range the game only reads

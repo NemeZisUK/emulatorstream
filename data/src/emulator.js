@@ -10,6 +10,7 @@ import { EJS_Frontend } from "./frontend.js";
 import { EJS_Stream, EJS_StreamError } from "./stream.js";
 import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
+import { DRIVE_CORES, EJS_DriveTracker, discLabels, discFileState, parseM3u, stepIndex, discWord, CONTROL_COUNT } from "./discmenu.js";
 import * as POLICY from "./streampolicy.js";
 import { EJS_StreamStatus, loadingSuffix, streamInfoLines } from "./streamstatus.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
@@ -1422,10 +1423,97 @@ class EmulatorJS {
             settings: this.streamSettings()
         };
     }
-    // Disc name from the manifest discs[], else "Disc N"
+    // Disc names for the menu and notices (manifest name > m3u label > short file name > "Disc N"), worked out once
+    discNames() {
+        const gm = this.gameManager;
+        const count = gm ? Math.max(0, gm.getDiskCount()) : 0;
+        if (this.discNameCache && this.discNameCache.count === count) return this.discNameCache;
+        let m3u = [];
+        if (String(this.fileName || "").toLowerCase().endsWith(".m3u")) {
+            try {
+                m3u = parseM3u(gm.FS.readFile(this.fileName, { encoding: "utf8" }));
+            } catch (e) {
+                m3u = [];
+            }
+        }
+        const discs = (this.stream && this.stream.discs) || [];
+        const paths = [];
+        for (let i = 0; i < count; i++) paths.push((discs[i] && discs[i].path) || (m3u[i] && m3u[i].path) || "");
+        const word = discWord(paths.filter(Boolean));
+        const labels = discLabels({ count, discs, m3u, word: word }).map((l) => (/^(Disc|Disk) \d+$/.test(l) ? l.replace(/^(Disc|Disk)/, (w) => this.frontend.localization(w)) : l));
+        this.discNameCache = { count, word, labels };
+        return this.discNameCache;
+    }
     discName(index) {
-        const d = this.stream && this.stream.discs[index];
-        return d && typeof d.name === "string" && d.name ? d.name : this.frontend.localization("Disc") + " " + (index + 1);
+        return this.discNames().labels[index] || this.frontend.localization("Disc") + " " + (index + 1);
+    }
+    // Two-drive cores (DRIVE_CORES): tracker of what is in each drive, else null
+    driveTracker() {
+        const spec = DRIVE_CORES[this.getCore()];
+        if (!spec || !this.gameManager) return null;
+        if (!this.drives) this.drives = new EJS_DriveTracker(spec, this.gameManager.getDiskCount());
+        return this.drives;
+    }
+    selectedDrive() {
+        const tr = this.driveTracker();
+        if (!tr) return 0;
+        // The Disks menu is built before the settings menu, so allSettings may not exist yet
+        const value = (this.allSettings || {})[tr.spec.option] || (this.frontend.settings || {})[tr.spec.option];
+        return tr.driveIndex(value || tr.spec.fallback);
+    }
+    // Choose which drive the next insert goes into
+    selectDrive(drive) {
+        const tr = this.driveTracker();
+        if (!tr || !tr.spec.drives[drive]) return false;
+        this.frontend.changeSettingOption(tr.spec.option, tr.spec.drives[drive]);
+        // Also straight to the core, in case the host hides that option from the settings menu
+        this.gameManager.setVariable(tr.spec.option, tr.spec.drives[drive]);
+        if (this.debug) console.log("[EJS DISC] Inserting into " + tr.spec.labels[drive]);
+        this.frontend.refreshDiscMenu();
+        return true;
+    }
+    // Disc in the (selected) drive, null when it is empty
+    currentDisc() {
+        const gm = this.gameManager;
+        if (!gm) return null;
+        const tr = this.driveTracker();
+        if (tr) return tr.inDrive(this.selectedDrive());
+        const count = gm.getDiskCount();
+        if (this.discRemoved) return null;
+        const cur = gm.getCurrentDisk();
+        return cur >= 0 && cur < count ? cur : null;
+    }
+    // File behind a disc of a stream set (EJS_LazyFile / EJS_StreamFile), null when loaded whole or not streamed
+    discFile(index) {
+        const path = this.stream && this.stream.discs[index]?.path;
+        if (!path) return null;
+        return (this.streamFiles || []).find((sf) => sf.file && sf.file.path === path && (sf instanceof EJS_LazyFile || sf instanceof EJS_StreamFile)) || null;
+    }
+    // Everything the Disks menu shows
+    discInfo() {
+        const gm = this.gameManager;
+        const count = gm ? Math.max(0, gm.getDiskCount()) : 0;
+        const { word, labels } = this.discNames();
+        const tr = this.driveTracker();
+        const current = this.currentDisc();
+        const remote = !!this.stream;
+        const discs = [];
+        for (let i = 0; i < count; i++) {
+            discs.push({
+                label: labels[i],
+                current: current === i,
+                drives: tr ? tr.drivesOf(i) : [],
+                state: discFileState(this.discFile(i), remote)
+            });
+        }
+        return {
+            count,
+            word,
+            current,
+            discs,
+            canRemove: count > 0,
+            drives: tr ? { labels: tr.spec.labels, selected: this.selectedDrive() } : null
+        };
     }
     /**
      * Put another disc in the drive (lid open, swap, close) and show "<name> inserted".
@@ -1434,25 +1522,60 @@ class EmulatorJS {
     insertDisc(index, rule = null) {
         const gm = this.gameManager;
         index = Number(index);
-        if (!gm || !Number.isInteger(index) || index < 0 || index >= gm.getDiskCount() || index === gm.getCurrentDisk()) return false;
+        if (!gm || !Number.isInteger(index) || index < 0 || index >= gm.getDiskCount() || index === this.currentDisc()) return false;
+        const tr = this.driveTracker();
+        const drive = tr ? this.selectedDrive() : 0;
         // An on-demand disk goes into the drive once its background fetch is done, so the core never blocks on it
-        const path = this.stream && this.stream.discs[index]?.path;
-        const lf = path && (this.streamFiles || []).find((sf) => sf instanceof EJS_LazyFile && sf.file.path === path);
-        const pending = lf && lf.fetch();
+        const lf = this.discFile(index);
+        const pending = lf instanceof EJS_LazyFile ? lf.fetch() : null;
+        const swap = () => {
+            gm.setCurrentDisk(index);
+            this.frontend.refreshDiscMenu();
+        };
+        this.discRemoved = false;
+        if (tr) tr.insert(drive, index);
         if (pending) {
             const token = (this.discInsertToken = (this.discInsertToken || 0) + 1);
             pending.then(() => {
-                if (token === this.discInsertToken) gm.setCurrentDisk(index);
+                if (token === this.discInsertToken) swap();
             });
         } else {
             this.discInsertToken = (this.discInsertToken || 0) + 1;
-            gm.setCurrentDisk(index);
+            swap();
         }
         const name = this.discName(index);
-        this.frontend.displayMessage(name + " " + this.frontend.localization("inserted"), 3000);
-        if (this.debug) console.log("[EJS DISC] " + name + " inserted" + (rule ? (rule.index === "detector" ? " (disk prompt detector)" : " (autoSwap rule " + rule.index + ")") : ""));
-        this.callEvent("discchange", { disc: index, name, auto: !!rule, rule: rule ? rule.index : null });
+        const where = tr ? " (" + this.frontend.localization(tr.spec.labels[drive]) + ")" : "";
+        this.frontend.displayMessage(name + " " + this.frontend.localization("inserted") + where, 3000);
+        if (this.debug) console.log("[EJS DISC] " + name + " inserted" + where + (rule ? (rule.index === "detector" ? " (disk prompt detector)" : " (autoSwap rule " + rule.index + ")") : ""));
+        this.callEvent("discchange", { disc: index, name, auto: !!rule, rule: rule ? rule.index : null, drive: tr ? tr.spec.drives[drive] : null });
+        this.frontend.refreshDiscMenu();
         return true;
+    }
+    // Take the disc out and leave the drive empty (libretro: image index = disc count)
+    removeDisc() {
+        const gm = this.gameManager;
+        if (!gm || this.currentDisc() === null) return false;
+        const count = gm.getDiskCount();
+        const tr = this.driveTracker();
+        const drive = tr ? this.selectedDrive() : 0;
+        this.discInsertToken = (this.discInsertToken || 0) + 1;
+        gm.setCurrentDisk(count);
+        if (tr) tr.eject(drive);
+        else this.discRemoved = true;
+        const word = this.frontend.localization(this.discNames().word);
+        const where = tr ? " (" + this.frontend.localization(tr.spec.labels[drive]) + ")" : "";
+        this.frontend.displayMessage(word + " " + this.frontend.localization("removed") + where, 3000);
+        if (this.debug) console.log("[EJS DISC] Drive emptied" + where);
+        this.callEvent("discchange", { disc: null, name: null, auto: false, rule: null, drive: tr ? tr.spec.drives[drive] : null });
+        this.frontend.refreshDiscMenu();
+        return true;
+    }
+    // Next (dir 1) or previous (dir -1) disc, wrapping round; the Next/Previous disc controls
+    stepDisc(dir) {
+        const gm = this.gameManager;
+        if (!gm || !(gm.getDiskCount() > 1) || this.isNetplay) return false;
+        const cur = this.currentDisc();
+        return this.insertDisc(stepIndex(cur === null ? -1 : cur, gm.getDiskCount(), dir));
     }
     /**
      * Read trace for writing autoSwap rules: streamReadTrace(true) starts (clears) it, streamReadTrace() returns
@@ -3185,6 +3308,8 @@ class EmulatorJS {
                 27: {},
                 28: {},
                 29: {},
+                30: {},
+                31: {},
             },
             1: {},
             2: {},
@@ -3297,7 +3422,7 @@ class EmulatorJS {
     }
     setupKeys() {
         for (let i = 0; i < 4; i++) {
-            for (let j = 0; j < 30; j++) {
+            for (let j = 0; j < CONTROL_COUNT; j++) {
                 if (this.controls[i][j]) {
                     this.controls[i][j].value = parseInt(this.keyLookup(this.controls[i][j].value));
                     if (this.controls[i][j].value === -1 && this.debug) {
@@ -3379,7 +3504,7 @@ class EmulatorJS {
         if (this.frontend.isSettingsMenuOpen() || this.frontend.isPopupOpen() || this.getSettingValue("keyboardInput") === "enabled") return;
         e.preventDefault();
         for (let i = 0; i < 4; i++) {
-            for (let j = 0; j < 30; j++) {
+            for (let j = 0; j < CONTROL_COUNT; j++) {
                 if (this.controls[i][j] && this.controls[i][j].value === e.keyCode) {
                     const isAnalog = this.analogAxes.includes(j);
                     const inputValue = isAnalog ? 0x7fff : 1;
@@ -3436,7 +3561,7 @@ class EmulatorJS {
         if (this.frontend.isSettingsMenuOpen() || this.frontend.isPopupOpen()) return;
         for (let i = 0; i < 4; i++) {
             if (gamepadIndex !== i) continue;
-            for (let j = 0; j < 30; j++) {
+            for (let j = 0; j < CONTROL_COUNT; j++) {
                 if (!this.controls[i][j] || this.controls[i][j].value2 === undefined) {
                     continue;
                 }
@@ -3626,7 +3751,8 @@ class EmulatorJS {
         if (option === "shader") {
             this.enableShader(value);
         } else if (option === "disk") {
-            this.insertDisc(value);
+            if (value === "remove") this.removeDisc();
+            else this.insertDisc(value);
         } else if (option === POLICY.SETTING_IDS.preload) {
             if (value === "enabled") this.startPreload();
             else this.stopPreload();

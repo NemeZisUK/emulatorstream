@@ -1,5 +1,6 @@
 import { EJS_license } from "./license.js";
 import { SETTING_IDS, CACHE_CHOICES } from "./streampolicy.js";
+import { EJS_DiscMenu, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT } from "./discmenu.js";
 
 import "./vendor/nipplejs.js";
 
@@ -95,6 +96,16 @@ class EJS_Frontend {
     }
     hideDisksButton() {
         this.diskParent.style.display = "none";
+    }
+    // Disks menu rows + the Disks button label follow the disc in the drive
+    refreshDiscMenu() {
+        if (this.discMenu) this.discMenu.refresh();
+        const parts = this.diskButtonParts;
+        if (!parts || !this.ejs.gameManager || !(this.ejs.gameManager.getDiskCount() > 1)) return;
+        const cur = this.ejs.currentDisc();
+        const label = this.localization(this.ejs.config.buttonOpts.diskButton.displayName) + ": " + (cur === null ? this.localization("empty") : this.ejs.discName(cur));
+        parts[2].innerText = label;
+        parts[0].setAttribute("aria-label", label);
     }
     setMenuBarButtonVisible(visible) {
         this.elements.menuToggle.style.display = "";
@@ -1158,7 +1169,9 @@ class EJS_Frontend {
             diskButton[1].classList.toggle("ejs_svg_rotate", this.disksMenuOpen);
             this.disksMenu.style.display = this.disksMenuOpen ? "" : "none";
             diskButton[2].classList.toggle("ejs_disks_text", this.disksMenuOpen);
+            if (this.disksMenuOpen) this.refreshDiscMenu();
         }, this.diskParent, true);
+        this.diskButtonParts = diskButton;
         this.elements.menu.appendChild(this.diskParent);
         this.closeDisksMenu = () => {
             if (!this.disksMenu) return;
@@ -1955,13 +1968,15 @@ class EJS_Frontend {
             { id: 26, label: this.localization("CHANGE STATE SLOT") },
             { id: 27, label: this.localization("FAST FORWARD") },
             { id: 29, label: this.localization("SLOW MOTION") },
-            { id: 28, label: this.localization("REWIND") }
+            { id: 28, label: this.localization("REWIND") },
+            { id: NEXT_DISC_CONTROL, label: this.localization("NEXT DISC") },
+            { id: PREV_DISC_CONTROL, label: this.localization("PREVIOUS DISC") }
         );
         let nums = [];
         for (let i = 0; i < buttons.length; i++) {
             nums.push(buttons[i].id);
         }
-        for (let i = 0; i < 30; i++) {
+        for (let i = 0; i < CONTROL_COUNT; i++) {
             if (!nums.includes(i)) {
                 delete this.ejs.defaultControllers[0][i];
                 delete this.ejs.defaultControllers[1][i];
@@ -3156,33 +3171,9 @@ class EJS_Frontend {
         }
 
         if (this.ejs.gameManager.getDiskCount() > 1) {
-            const diskLabels = {};
-            let isM3U = false;
-            let disks = {};
-            if (this.ejs.fileName.split(".").pop() === "m3u") {
-                disks = this.ejs.gameManager.Module.FS.readFile(this.ejs.fileName, { encoding: "utf8" }).split("\n");
-                isM3U = true;
-            }
-            for (let i = 0; i < this.ejs.gameManager.getDiskCount(); i++) {
-                // default if not an m3u loaded rom is "Disk x"
-                // if m3u, then use the file name without the extension
-                // if m3u, and contains a |, then use the string after the | as the disk label
-                if (!isM3U) {
-                    diskLabels[i.toString()] = "Disk " + (i + 1);
-                } else {
-                    // get disk name from m3u
-                    const diskLabelValues = disks[i].split("|");
-                    // remove the file extension from the disk file name
-                    let diskLabel = diskLabelValues[0].replace("." + diskLabelValues[0].split(".").pop(), "");
-                    if (diskLabelValues.length >= 2) {
-                        // has a label - use that instead
-                        diskLabel = diskLabelValues[1];
-                    }
-                    diskLabels[i.toString()] = diskLabel;
-                }
-            }
-            addToMenu(this.localization("Disk"), "disk", diskLabels, this.ejs.gameManager.getCurrentDisk().toString());
+            this.discMenu = new EJS_DiscMenu(this.ejs, home);
         }
+        this.refreshDiscMenu();
 
         this.disksMenu.appendChild(nested);
 

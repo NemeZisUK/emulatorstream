@@ -686,13 +686,18 @@ class EJS_LazyFile {
         if (this.bytes || this.pending || this.error || this.size === 0) return this.pending;
         if (this.fromSource()) return null;
         const t0 = now();
+        // pendingBytes = bytes of the background fetch received so far (progress in the Disks menu)
+        this.pendingBytes = 0;
         this.pending = (async () => {
             try {
                 const res = await this.stream.request(this.file, this.range(), ifRangeValue(this.file.etag, null));
                 if (res.status === 200 || res.status === 206) {
                     const n = res.status === 206 ? this.length : this.file.size;
                     const buf = new Uint8Array(n);
-                    await this.stream.readInto(res, buf, 0, n, onBytes);
+                    await this.stream.readInto(res, buf, 0, n, (k) => {
+                        this.pendingBytes += k;
+                        if (onBytes) onBytes(k);
+                    });
                     this.stats.aheadRequests++;
                     this.stats.aheadBytes += n;
                     if (!this.bytes) this.accept(res.status, res.headers.get("Content-Range"), buf);

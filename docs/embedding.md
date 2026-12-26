@@ -238,6 +238,25 @@ EJS_dosLaunchBase = "/extras/hints/";     // asks /extras/hints/dos/Red%20Alert%
 - Making the folders: `seekindex.mjs build-all <library> --out-dir <idx>` and `exo-hints.mjs --out <hints>` write this layout;
   `index-server.mjs` serves both and builds missing indexes on request.
 
+### 3.13 Disc swapping
+
+Games with more than one disc or disk (m3u, manifest `discs[]`) get a **Disks** button. Its menu lists every disc by
+name (see [streaming-protocol.md §2.4](streaming-protocol.md#24-multi-disc-sets)), marks the one in the drive, and
+shows where each one's data is: *Streams when used* / *Streaming, N MB read* for streamed discs, *Not fetched yet* /
+*Fetching N%* / *Ready* for floppies fetched on demand, *In memory* for files loaded whole. **Remove disc** leaves the
+drive empty (libretro "no disc"; the lid closes at once, there is no "hold the lid open"). The button's label names
+the disc in the drive, and the menu follows every change, including automatic ones.
+
+Two-drive systems get a drive choice at the top of the menu: X68000 (px68k) *Drive 0 / Drive 1* sets the
+`px68k_disk_drive` core option, and each disc shows which drive holds it (disk 1 starts in drive 0, disk 2 in
+drive 1).
+
+**Next disc / Previous disc** are bindable controls (Control Settings, unbound by default), handy for a pad button.
+They do nothing during netplay.
+
+From the page: `EJS_emulator.insertDisc(i)`, `removeDisc()`, `stepDisc(1 | -1)`, `selectDrive(0 | 1)`,
+`discInfo()` (what the menu shows) and the `discchange` event.
+
 ## 4. Server checklist
 
 ### 4.1 Game files
