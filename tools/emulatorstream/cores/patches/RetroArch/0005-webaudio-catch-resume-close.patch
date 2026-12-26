@@ -1,0 +1,22 @@
+diff --git a/emscripten/library_rwebaudio.js b/emscripten/library_rwebaudio.js
+index d97bfea..b22a95f 100644
+--- a/emscripten/library_rwebaudio.js
++++ b/emscripten/library_rwebaudio.js
+@@ -28,7 +28,7 @@ var LibraryRWebAudio = {
+    },
+ 
+    RWebAudioResumeCtx: function() {
+-      if (!RWA.contextRunning) RWA.context.resume();
++      if (!RWA.contextRunning) RWA.context.resume().catch(function() {});
+       return RWA.contextRunning;
+    },
+ 
+@@ -90,7 +90,7 @@ var LibraryRWebAudio = {
+    RWebAudioFree__deps: ["$RWebAudioStateChangeCB"],
+    RWebAudioFree: function() {
+       RWA.context.removeEventListener("statechange", RWebAudioStateChangeCB);
+-      RWA.context.close();
++      RWA.context.close().catch(function() {});
+       RWA.contextRunning = false;
+    },
+ 

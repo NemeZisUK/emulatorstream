@@ -25,13 +25,43 @@ or report. ROM, BIOS, Parent and Patch downloads are never stored (`NO_STORE_TYP
 
 ### A + E: every core
 
-| System | Core | Edge | Chrome | Firefox |
-|---|---|---|---|---|
-| NES | fceumm | | | ✅ 1.6 s |
-| PC Engine CD | mednafen_pce | | | ✅ 3.4 s |
-| DOS | dosbox_pure | | | ✅ 1.8 s |
+Run 2026-12-26: Edge 159, Chrome 159, Firefox 162 (Playwright build), headless, RetroAchievements logged in.
 
-Times are page load to "started". A full run of all 24 cases per browser is still to do.
+| System | Core | Edge | Chrome | Firefox | RA game id |
+|---|---|---|---|---|---|
+| PlayStation | pcsx_rearmed | ✅ 2.1 s | ✅ 1.8 s | ✅ 4.6 s | 15616 |
+| PlayStation | mednafen_psx_hw | ✅ 1.3 s | ✅ 1.2 s | ✅ 2.0 s | 15616 |
+| PC Engine CD | mednafen_pce | ✅ 1.9 s | ✅ 1.7 s | ✅ 2.7 s | 29309 |
+| PC-FX | mednafen_pcfx | ✅ 1.5 s | ✅ 2.0 s | ✅ 2.7 s | 16417 |
+| 3DO | opera | ✅ 2.9 s | ✅ 1.5 s | ✅ 2.3 s | 8368 |
+| Neo Geo CD | neocd | ✅ 2.2 s | ✅ 1.4 s | ✅ 2.0 s | 23897 |
+| PSP | ppsspp | ✅ 2.7 s | ✅ 2.4 s | ✅ 5.4 s | 30752 |
+| Saturn | yabause | ✅ 1.4 s | ✅ 1.3 s | ✅ 2.7 s | 14511 |
+| Saturn (no BIOS) | yabasanshiro | ✅ "BIOS missing" | ✅ "BIOS missing" | ✅ "BIOS missing" | – |
+| Saturn | yabasanshiro | ✅ 3.5 s | ✅ 2.8 s | ✅ 3.1 s | 14511 |
+| NES | fceumm | ✅ 1.0 s | ✅ 1.0 s | ✅ 1.5 s | 1460 |
+| Mega Drive | genesis_plus_gx | ✅ 1.3 s | ✅ 1.3 s | ✅ 2.1 s | 10 |
+| Mega Drive | picodrive | ✅ 1.2 s | ✅ 1.1 s | ✅ 1.7 s | 10 |
+| Game Boy Advance | mgba | ✅ 1.5 s | ✅ 1.6 s | ✅ 2.2 s | 36483 |
+| Jaguar | virtualjaguar | ✅ 1.7 s | ✅ 2.2 s | ✅ 2.3 s | 12684 |
+| Nintendo 64 | mupen64plus_next | ✅ 15.1 s | ✅ 18.5 s | ✅ 17.8 s | 10077 |
+| MSX | bluemsx | ✅ 1.4 s | ✅ 1.2 s | ✅ 4.2 s | 33969 |
+| X68000 | px68k | ✅ 1.3 s | ✅ 1.4 s | ✅ 2.8 s | – (no hash) |
+| Atari ST | hatari | ✅ 1.5 s | ✅ 1.4 s | ✅ 2.1 s | – (unknown game) |
+| Amiga (ADF) | puae | ✅ 1.6 s | ✅ 1.8 s | ✅ 2.4 s | – (unknown game) |
+| Amiga CD32 | puae | ✅ 2.7 s | ✅ 3.0 s | ✅ 3.8 s | – (no hash) |
+| DOS | dosbox_pure | ✅ 1.3 s | ✅ 1.2 s | ✅ 1.8 s | – (unknown game) |
+| CD-i | same_cdi | ✅ 1.9 s | ✅ 1.9 s | ✅ 2.7 s | – (no hash) |
+| Mega CD | genesis_plus_gx | ✅ 1.3 s | ✅ 1.2 s | ✅ 3.2 s | – (no hash) |
+
+Times are page load to "started". Matrix E passed for every case: no ROM, BIOS or patch bytes stored. Battery and
+backup-RAM files in the `EmulatorStream-saves` database are allowed (YabaSanshiro keeps an 8 MiB backup cartridge
+per game there).
+
+Fixed during the run: Firefox showed repeated "Closed before resume completed" errors on px68k and hatari. Their audio
+restarts at boot, and RetroArch's web audio driver closed the AudioContext while `resume()` calls were still
+pending. RetroArch patch `0005-webaudio-catch-resume-close.patch` handles both promises; px68k and hatari are
+rebuilt with it, and the other cores pick it up at their next rebuild.
 
 ### B: streaming under load
 
@@ -53,3 +83,8 @@ Not written yet.
 
 - Safari and iOS are untested.
 - Firefox in the rig is Playwright's Firefox build (162), not the stock release.
+- Firefox starts games about 1.5× slower than Edge and Chrome; Nintendo 64 is the slowest core in every browser (15-19 s).
+- YabaSanshiro: RetroAchievements finds the game, but none of its memory addresses are valid, so its achievements
+  can't unlock (yabause works).
+- No RetroAchievements hash for X68000, CD32, CD-i and Mega CD in this run; the Atari ST, Amiga and DOS test games
+  aren't in the RetroAchievements database.
