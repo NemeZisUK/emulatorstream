@@ -46,6 +46,13 @@ The player detects RomM from the game URL (`/api/roms/<id>/content/…` with `EJ
   slots, snapshots, autosave). Our save store is set to `none` (save files live in memory for the visit and RomM moves
   them), our state slots and "auto save state" are hidden, and the browser state RomM's "Load latest state" button
   reads is left alone. RomM's handlers for Save State, Load State and Sync Save run exactly as with upstream.
+- **DOS saves:** DOSBox Pure keeps game saves and the player's Auto Start choice (`AUTOBOOT.DBP`) in
+  `DOSBox-pure/<name>.pure.zip`, not in the `.srm` RomM syncs, and RomM refuses a plain zip as a save. In RomM mode the
+  `.srm` carries the zip behind an 8-byte `ESPURE1\n` header: refreshed from the zip whenever RomM asks for the save,
+  unpacked back when RomM writes one. DOSBox Pure reads its save only when it mounts C:, before RomM restores saves
+  (game start), so the player fetches the newest `dosbox_pure` save from the rom record and writes both files before
+  the core starts. A different save picked in RomM while playing resets the core once so C: is mounted again (game
+  files come back; DOSBox Pure reads `AUTOBOOT.DBP` only on the first boot).
 - **Threads:** RomM passes `EJS_threads = false` for every core except dosbox_pure/ppsspp/azahar. Games that cannot
   run without threads (Amiga CD32/CDTV, YabaSanshiro) still get them when the page is cross-origin isolated, which
   RomM's player page is.

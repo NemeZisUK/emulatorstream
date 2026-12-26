@@ -18,7 +18,7 @@ import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
-import { applyHostProfile, romHints } from "./hostprofile.js";
+import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 
 import "./vendor/socket.io.min.js";
@@ -2612,7 +2612,23 @@ class EmulatorJS {
         }
         this.prepareSaves().catch((e) => console.warn("[EJS SAVES] Save setup failed", e))
             .then(() => this.applyDosLaunch().catch((e) => console.warn("[EJS DOS] Launch hint not used:", e)))
+            .then(() => this.restoreHostPureSave().catch((e) => console.warn("[EJS SAVES] DOSBox Pure save not restored before start:", e)))
             .then(() => this.runGame());
+    }
+    // The host's DOSBox Pure save, written where the core looks for it when it mounts C: (hostprofile.js pureSave)
+    async restoreHostPureSave() {
+        const p = this.hostProfile;
+        const id = this.saveIdentityInfo;
+        if (!p || !p.pureSave || this.getCore() !== "dosbox_pure" || !id || !this.hostRom) return;
+        const zip = await p.pureSave(this.config, this.hostRom);
+        if (!zip) return;
+        const base = String(this.fileName || "").replace(/^.*\//, "").replace(/\.[^.]*$/, "");
+        if (!base) return;
+        const dir = id.dir + "/DOSBox-pure/";
+        this.gameManager.writeFile(dir + base + ".pure.zip", zip);
+        // The host compares its save with the .srm and resets the core when they differ
+        this.gameManager.writeFile(dir + base + ".srm", wrapPureSave(zip));
+        console.log("[EJS SAVES] DOSBox Pure save from " + p.name + " restored before start (" + zip.length + " bytes)");
     }
     // Launch hint for a DOSBox Pure zip: EJS_dosLaunch (object, function or false) > manifest dosLaunch > host profile
     async resolveDosLaunch() {

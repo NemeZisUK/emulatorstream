@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -129,6 +129,61 @@ check("EJS_host unknown -> none", detectHost({ host: "other", gameUrl: ROMM_URL,
     check("index url no record", u(cfg, null) === null);
     check("index url no path", u(cfg, { ...rom, fullPath: null }) === null);
     check("index url drops dot segments", u(cfg, { ...rom, fullPath: "roms/../dos/./a#b.zip" }) === "https://retro.example/emulatorstream/idx/roms/dos/a%23b.zip.esidx");
+}
+
+{
+    check("romm syncs one save file", HOST_PROFILES.romm.singleSaveFile === true);
+    check("pure path in core folder", pureZipPath("/data/saves/g/DOSBox-pure/DOOM (1993).srm") === "/data/saves/g/DOSBox-pure/DOOM (1993).pure.zip");
+    check("pure path flat folder", pureZipPath("/data/saves/g/DOOM (1993).srm") === "/data/saves/g/DOSBox-pure/DOOM (1993).pure.zip");
+    check("pure path empty", pureZipPath("") === null && pureZipPath(undefined) === null);
+    const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    const w = wrapPureSave(zip);
+    check("wrap starts with magic", w.length === zip.length + PURE_SAVE_MAGIC.length && new TextDecoder().decode(w.subarray(0, 8)) === "ESPURE1\n");
+    check("unwrap round trip", Buffer.from(unwrapPureSave(w)).equals(Buffer.from(zip)));
+    check("unwrap plain srm", unwrapPureSave(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])) === null && unwrapPureSave(null) === null);
+    // Small in-memory FS with the calls syncPureSave uses
+    const files = new Map();
+    const FS = { analyzePath: (p) => ({ exists: files.has(p) }), readFile: (p) => files.get(p) };
+    let writes = 0;
+    const write = (p, d) => { writes++; files.set(p, new Uint8Array(d)); };
+    const srm = "/data/saves/g/DOSBox-pure/DOOM (1993).srm", pz = "/data/saves/g/DOSBox-pure/DOOM (1993).pure.zip";
+    check("out with no zip does nothing", syncPureSave(FS, srm, "out", write) === false && writes === 0);
+    files.set(pz, zip);
+    check("out writes wrapped srm", syncPureSave(FS, srm, "out", write) === true && Buffer.from(files.get(srm)).equals(Buffer.from(w)));
+    check("out unchanged skips write", syncPureSave(FS, srm, "out", write) === false && writes === 1);
+    files.delete(pz);
+    check("in restores zip", syncPureSave(FS, srm, "in", write) === true && Buffer.from(files.get(pz)).equals(Buffer.from(zip)));
+    check("in unchanged skips write", syncPureSave(FS, srm, "in", write) === false && writes === 2);
+    files.set(srm, new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9, 9]));
+    check("in ignores a plain srm", syncPureSave(FS, srm, "in", write) === false && Buffer.from(files.get(pz)).equals(Buffer.from(zip)));
+}
+
+{
+    const cfg = { gameUrl: "https://retro.example/api/roms/10063/content/DOOM.zip", gameId: 10063 };
+    const record = { platform_slug: "dos", full_path: "roms/dos/DOOM.zip", user_saves: [
+        { id: 3, emulator: "dosbox_pure", updated_at: "2026-12-26T10:00:00+00:00", download_path: "/api/saves/3/content?name=a" },
+        { id: 7, emulator: "dosbox_pure", updated_at: "2026-12-26T12:00:00+00:00", download_path: "/api/saves/7/content?name=b" },
+        { id: 9, emulator: "genesis_plus_gx", updated_at: "2026-12-27T00:00:00+00:00", download_path: "/api/saves/9/content" },
+        { id: 11, emulator: "dosbox_pure", updated_at: "2026-12-28T00:00:00+00:00" }
+    ] };
+    const json = (body) => async () => ({ ok: true, status: 200, json: async () => body });
+    const rom = await rommRomInfo(cfg, json(record));
+    check("record saves kept", rom.saves.length === 3 && rom.saves[1].id === 7, rom.saves);
+    check("newest core save", newestCoreSave(rom, "dosbox_pure").id === 7);
+    check("newest core save none", newestCoreSave(rom, "puae") === null && newestCoreSave(null, "dosbox_pure") === null);
+    check("romm has pureSave", HOST_PROFILES.romm.pureSave === rommPureSave);
+    const zip = new Uint8Array([0x50, 0x4b, 5, 6]);
+    let asked = null;
+    const bytes = (body, status = 200) => async (url) => { asked = url; return { ok: status === 200, status, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) }; };
+    const got = await rommPureSave(cfg, rom, bytes(wrapPureSave(zip)));
+    check("pure save fetched + unwrapped", got && Buffer.from(got).equals(Buffer.from(zip)) && asked === "https://retro.example/api/saves/7/content?name=b", asked);
+    check("pure save plain bytes ignored", (await rommPureSave(cfg, rom, bytes(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])))) === null);
+    check("pure save no saves", (await rommPureSave(cfg, { saves: [] }, bytes(wrapPureSave(zip)))) === null);
+    let threw = false;
+    try { await rommPureSave(cfg, rom, bytes(zip, 500)); } catch (e) { threw = /500/.test(e.message); }
+    check("pure save http error throws", threw);
+    const other = { saves: [{ id: 1, emulator: "dosbox_pure", updatedAt: "x", downloadPath: "https://evil.example/a" }] };
+    check("pure save other origin refused", (await rommPureSave(cfg, other, bytes(wrapPureSave(zip)))) === null);
 }
 
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);

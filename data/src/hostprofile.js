@@ -4,8 +4,69 @@
  */
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
-    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch }
+    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave }
 };
+
+/**
+ * DOSBox Pure keeps game saves and AUTOBOOT.DBP in <content name>.pure.zip, not in the .srm a host syncs.
+ * For hosts that sync one raw save file, the .srm carries the zip behind a short header (RomM refuses plain zips there).
+ */
+export const PURE_SAVE_MAGIC = new Uint8Array([0x45, 0x53, 0x50, 0x55, 0x52, 0x45, 0x31, 0x0a]); // "ESPURE1\n"
+
+export function pureZipPath(srmPath) {
+    if (typeof srmPath !== "string" || !srmPath) return null;
+    const cut = srmPath.lastIndexOf("/");
+    let dir = cut >= 0 ? srmPath.slice(0, cut) : "";
+    const name = (cut >= 0 ? srmPath.slice(cut + 1) : srmPath).replace(/\.srm$/i, "");
+    // RetroArch's per-core save folder already has DOSBox Pure's folder name
+    if (!/\/DOSBox-pure$/.test(dir)) dir += "/DOSBox-pure";
+    return dir + "/" + name + ".pure.zip";
+}
+
+export function wrapPureSave(zip) {
+    const out = new Uint8Array(PURE_SAVE_MAGIC.length + zip.length);
+    out.set(PURE_SAVE_MAGIC);
+    out.set(zip, PURE_SAVE_MAGIC.length);
+    return out;
+}
+
+// The zip inside a wrapped save, or null when the bytes aren't one
+export function unwrapPureSave(bytes) {
+    if (!bytes || bytes.length < PURE_SAVE_MAGIC.length) return null;
+    for (let i = 0; i < PURE_SAVE_MAGIC.length; i++) if (bytes[i] !== PURE_SAVE_MAGIC[i]) return null;
+    return bytes.subarray(PURE_SAVE_MAGIC.length);
+}
+
+function sameBytes(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+}
+
+function readIfExists(FS, path) {
+    return FS.analyzePath(path).exists ? FS.readFile(path) : null;
+}
+
+/**
+ * Copies DOSBox Pure's .pure.zip into the wrapped .srm (direction "out") or back (direction "in").
+ * Returns true when a file was written.
+ */
+export function syncPureSave(FS, srmPath, direction, writeFile) {
+    const zipPath = pureZipPath(srmPath);
+    if (!zipPath) return false;
+    if (direction === "out") {
+        const zip = readIfExists(FS, zipPath);
+        if (!zip) return false;
+        const wrapped = wrapPureSave(zip);
+        if (sameBytes(readIfExists(FS, srmPath), wrapped)) return false;
+        writeFile(srmPath, wrapped);
+        return true;
+    }
+    const zip = unwrapPureSave(readIfExists(FS, srmPath));
+    if (!zip || sameBytes(readIfExists(FS, zipPath), zip)) return false;
+    writeFile(zipPath, zip.slice());
+    return true;
+}
 
 // Where a RomM install serves seek indexes (docs/romm.md); EJS_seekIndexBase changes it, false turns lookups off
 export const ROMM_SEEK_INDEX_BASE = "/emulatorstream/idx/";
@@ -71,10 +132,37 @@ export async function rommRomInfo(config, fetchFn = fetch) {
     const res = await fetchFn(origin + "/api/roms/" + encodeURIComponent(config.gameId), { credentials: "same-origin" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const rom = await res.json();
+    const saves = (Array.isArray(rom.user_saves) ? rom.user_saves : [])
+        .filter((s) => s && typeof s.download_path === "string")
+        .map((s) => ({ id: s.id, emulator: s.emulator || null, updatedAt: s.updated_at || "", downloadPath: s.download_path }));
     return {
         platform: rom.platform_slug || null, platformId: rom.platform_id ?? null, raHash: rom.ra_hash || null,
-        fullPath: typeof rom.full_path === "string" ? rom.full_path : null, multiFile: !!rom.has_multiple_files
+        fullPath: typeof rom.full_path === "string" ? rom.full_path : null, multiFile: !!rom.has_multiple_files, saves
     };
+}
+
+// The save RomM's player loads when none is picked: the newest one this core wrote
+export function newestCoreSave(rom, core) {
+    const list = (rom && Array.isArray(rom.saves) ? rom.saves : []).filter((s) => s.emulator === core);
+    list.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+    return list[0] || null;
+}
+
+/**
+ * DOSBox Pure reads its save when it mounts C:, before RomM's player restores saves (game start),
+ * so the newest DOSBox Pure save is fetched before the core starts. Returns the .pure.zip bytes or null.
+ */
+export async function rommPureSave(config, rom, fetchFn = fetch) {
+    const save = newestCoreSave(rom, "dosbox_pure");
+    if (!save) return null;
+    const base = typeof location !== "undefined" ? location.href : "http://localhost/";
+    const origin = new URL(String(config.gameUrl || "/"), base).origin;
+    const url = new URL(save.downloadPath, origin);
+    if (url.origin !== origin) return null;
+    const res = await fetchFn(url.href, { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const zip = unwrapPureSave(new Uint8Array(await res.arrayBuffer()));
+    return zip ? zip.slice() : null;
 }
 
 /**

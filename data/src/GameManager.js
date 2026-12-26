@@ -1,4 +1,5 @@
 import { SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
+import { syncPureSave } from "./hostprofile.js";
 
 class EJS_GameManager {
     constructor(Module, EJS) {
@@ -317,6 +318,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
     }
     restart() {
         this.clearEJSResetTimer();
+        this.pureRestartPending = false;
         this.functions.restart();
     }
     getState() {
@@ -545,8 +547,20 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
     getSaveFilePath() {
         return this.functions.getSaveFilePath();
     }
+    // Hosts that sync one save file get DOSBox Pure's .pure.zip through the .srm (hostprofile.js)
+    syncPureSave(direction) {
+        const host = this.EJS.hostProfile;
+        if (!host || !host.singleSaveFile || this.EJS.getCore() !== "dosbox_pure") return false;
+        try {
+            return syncPureSave(this.FS, this.getSaveFilePath(), direction, (path, data) => this.writeFile(path, data));
+        } catch (e) {
+            console.warn("[EJS SAVES] DOSBox Pure save copy failed", e);
+            return false;
+        }
+    }
     saveSaveFiles() {
         this.functions.saveSaveFiles();
+        this.syncPureSave("out");
         this.EJS.callEvent("saveSaveFiles", this.getSaveFile(false));
         this.EJS.storeSaves();
     }
@@ -568,6 +582,13 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
     }
     loadSaveFiles() {
         this.clearEJSResetTimer();
+        // DOSBox Pure reads its save only when it mounts C:, so a running game needs a reset (once, unless the host resets)
+        if (this.syncPureSave("in") && this.EJS.started) {
+            this.pureRestartPending = true;
+            setTimeout(() => {
+                if (this.pureRestartPending) this.restart();
+            }, 0);
+        }
         this.functions.loadSaveFiles();
     }
     setFastForwardRatio(ratio) {
