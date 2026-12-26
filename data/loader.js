@@ -143,7 +143,10 @@ async function loadLanguage(config) {
     return config;
 }
 
-const config = {
+let config;
+
+// Read the EJS_* globals only once the emulator script has loaded: some hosts set them while the loader is loading
+function readConfig() { return {
     debug: debug,
     gameUrl: window.EJS_gameUrl,
     gameManifest: window.EJS_gameManifest,
@@ -189,6 +192,7 @@ const config = {
     netplayUrl: window.EJS_netplayServer,
     netplayICEServers: window.EJS_netplayICEServers,
     gameId: window.EJS_gameID,
+    host: window.EJS_host,
     saveKey: window.EJS_saveKey,
     saveAccount: window.EJS_saveAccount,
     saveStorage: window.EJS_saveStorage,
@@ -235,7 +239,7 @@ const config = {
     askBeforeExit: window.EJS_askBeforeExit,
     retroarchOpts: window.EJS_retroarchOpts,
     coreOpts: window.EJS_coreOpts
-};
+}; }
 
 async function prepareLanguage() {
     try {
@@ -315,6 +319,15 @@ async function setupCoiServiceWorker() {
         return;
     }
 
+    // Hosts that set the globals from a component mounting alongside the loader may not be done yet
+    for (let waited = 0; typeof window.EJS_player === "undefined" && waited < 10000; waited += 50) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (typeof window.EJS_player === "undefined") {
+        console.error("EJS_player is not set: give the selector of the element the player goes in.");
+        return;
+    }
+    config = readConfig();
     await prepareLanguage();
 
     if (debug) {

@@ -3880,12 +3880,13 @@ class EJS_Frontend {
 
         {
             const saveStateOpts = createSettingParent(true, "Save States", home);
-            addToMenu(this.localization("Save State Slot"), "save-state-slot", ["1", "2", "3", "4", "5", "6", "7", "8", "9"], "1", saveStateOpts, true);
+            const hostStates = !!(this.ejs.hostProfile && this.ejs.hostProfile.ownSaves);
+            if (!hostStates) addToMenu(this.localization("Save State Slot"), "save-state-slot", ["1", "2", "3", "4", "5", "6", "7", "8", "9"], "1", saveStateOpts, true);
             addToMenu(this.localization("Save State Location"), "save-state-location", {
                 "download": this.localization("Download"),
                 "browser": this.localization("Keep in save storage")
             }, "browser", saveStateOpts, true);
-            addToMenu(this.localization("Auto Save State on Exit"), "save-state-auto", {
+            if (!hostStates) addToMenu(this.localization("Auto Save State on Exit"), "save-state-auto", {
                 "enabled": this.localization("Enabled"),
                 "disabled": this.localization("Disabled")
             }, this.ejs.config.autoSaveState === true ? "enabled" : "disabled", saveStateOpts, true);

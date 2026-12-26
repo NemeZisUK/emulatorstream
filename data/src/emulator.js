@@ -18,6 +18,7 @@ import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
+import { applyHostProfile, romHints } from "./hostprofile.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -54,7 +55,7 @@ class EmulatorJS {
     needsThreads(core) {
         if (this.requiresThreads(core)) return true;
         if (core === "puae") {
-            const model = String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "");
+            const model = String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "") + " " + String((this.hostRom && this.hostRom.model) || "");
             if (/CD32|CDTV/i.test(model)) return true;
             const cdImage = /\.(chd|cue|ccd|iso|nrg|mds)$/i;
             const name = String((this.stream && this.stream.boot) || this.config.gameUrl || "").split(/[?#]/)[0];
@@ -70,7 +71,11 @@ class EmulatorJS {
     // EJS_threads: true/false from the host, anything else = auto (threads only when the game needs them)
     chooseThreads(core) {
         const host = this.config.threads;
-        if (this.needsThreads(core)) return host !== false;
+        if (this.needsThreads(core)) {
+            // Hosts with a blanket EJS_threads=false still get threads for games that can't run without them
+            if (host === false && this.hostProfile && this.hostProfile.threadsWhenNeeded && this.isCrossOriginIsolated()) return true;
+            return host !== false;
+        }
         if (!this.isCrossOriginIsolated()) return false;
         const opt = this.preGetSetting("ejs_threads");
         if (opt) return opt === "enabled";
@@ -298,6 +303,8 @@ class EmulatorJS {
         }
         this.netplayEnabled = true;
         this.config = config;
+        this.hostProfile = applyHostProfile(this.config);
+        if (this.debug && this.hostProfile) console.log("[EmulatorStream] host profile:", this.hostProfile.name);
         // Placeholder until the manifest names the boot file
         if (this.config.gameManifest && !this.config.gameUrl) this.config.gameUrl = "game";
 
@@ -676,7 +683,28 @@ class EmulatorJS {
     formatSeconds(s) {
         return s < 90 ? Math.ceil(s) + " s" : Math.ceil(s / 60) + " min";
     }
+    // Host rom record (host profile romInfo): machine hint, core option defaults, RetroAchievements hash
+    loadHostRom() {
+        this.hostRom = null;
+        return this.hostProfile.romInfo(this.config).then((rom) => {
+            const h = romHints(rom, this.config);
+            this.hostRom = { ...(rom || {}), model: h.model };
+            if (Object.keys(h.options).length) {
+                const opts = this.config.defaultOptions || {};
+                for (const [k, v] of Object.entries(h.options)) if (opts[k] === undefined) opts[k] = v;
+                this.config.defaultOptions = opts;
+            }
+            if (h.raHash) this.config.raHash = h.raHash;
+            if (this.debug) console.log("[EmulatorStream] host rom:", JSON.stringify(this.hostRom));
+        }).catch((e) => {
+            console.warn("[EmulatorStream] Could not read the host's rom record:", e.message);
+        });
+    }
     downloadGameCore() {
+        if (this.hostProfile && this.hostProfile.romInfo && this.hostRom === undefined) {
+            this.loadHostRom().then(() => this.downloadGameCore());
+            return;
+        }
         if (this.config.gameManifest && !this.stream) {
             this.openStreamManifest().then((ok) => { if (ok) this.addSeekIndex().then(() => this.downloadGameCore()); });
             return;
@@ -1853,7 +1881,7 @@ class EmulatorJS {
         const name = String(this.fileName || (this.stream && this.stream.boot) || this.config.gameUrl || "");
         const core = this.getCore();
         const disc = (/\.m3u$/i.test(name.split(/[?#]/)[0]) ? this.playlistHasDisc(name) : BIOS.isDiscName(name)) || (core === "puae" && this.needsThreads("puae"));
-        const where = name + " " + String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "");
+        const where = name + " " + String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "") + " " + String((this.hostRom && this.hostRom.model) || "");
         const boot = this.stream && this.stream.files.find((f) => f.path === this.stream.boot);
         const cdtv = /cdtv/i.test(where) || !!(boot && /cdtv/i.test(decodeURIComponent(boot.url)));
         const ext = name.split(/[?#]/)[0].split(".").pop().toLowerCase();
@@ -1883,11 +1911,13 @@ class EmulatorJS {
         const core = this.getCore();
         if (this.config.biosCheck === false || !BIOS.CORES[core]) return true;
         const FS = this.gameManager.FS;
+        const root = this.biosRoot();
+        if (root !== "/") this.moveBiosToRoot(root);
         const files = [];
         for (const p of this.biosFsPaths || []) {
             try {
-                if (!FS.isFile(FS.lookupPath(p).node.mode)) continue;
-                files.push({ path: p.replace(/^\/+/, ""), ...BIOS.identify(FS.readFile(p)) });
+                if (!p.startsWith(root) || !FS.isFile(FS.lookupPath(p).node.mode)) continue;
+                files.push({ path: p.slice(root.length), ...BIOS.identify(FS.readFile(p)) });
             } catch (e) {
                 if (this.debug) console.warn("[EJS BIOS] Can't read " + p, e);
             }
@@ -1898,8 +1928,8 @@ class EmulatorJS {
         if (plan.status === "missing" && free && this.config.freeBios !== false && plan.missing.includes(free.as)) {
             try {
                 const bytes = await this.loadFreeBios(free);
-                const p = "/" + free.as;
-                this.makeStreamDirs(free.as);
+                const p = root + free.as;
+                this.makeStreamDirs(p.slice(1));
                 FS.writeFile(p, bytes);
                 this.noteBiosPath(p);
                 files.push({ path: free.as, ...BIOS.identify(bytes) });
@@ -1910,7 +1940,7 @@ class EmulatorJS {
             }
         }
         try {
-            this.applyBiosPlan(plan);
+            this.applyBiosPlan(plan, root);
         } catch (e) {
             console.warn("[EJS BIOS] Could not rename BIOS files", e);
         }
@@ -1947,25 +1977,68 @@ class EmulatorJS {
         if (hash !== free.md5) throw new Error(name + " has md5 " + hash + ", expected " + free.md5);
         return bytes;
     }
-    applyBiosPlan(plan) {
+    // Folder the core reads BIOS files from: "/" unless the host sends files into RetroArch's system folder
+    // (EJS_externalFiles) and points system_directory there, as RomM does
+    biosRoot() {
+        const sys = "/home/web_user/retroarch/userdata/system/";
+        const ext = this.config.externalFiles;
+        if (ext && typeof ext === "object" && Object.keys(ext).some((k) => k.startsWith(sys))) return sys;
+        return "/";
+    }
+    // BIOS files we wrote to "/" go next to the host's, and the host's become known BIOS paths
+    moveBiosToRoot(root) {
         const FS = this.gameManager.FS;
-        const abs = (p) => "/" + p;
+        if (!this.biosFsPaths) this.biosFsPaths = new Set();
+        for (const p of [...this.biosFsPaths]) {
+            if (p.startsWith(root)) continue;
+            try {
+                const to = root + p.replace(/^\/+/, "");
+                if (!FS.analyzePath(to).exists) {
+                    this.makeStreamDirs(to.slice(1));
+                    FS.writeFile(to, FS.readFile(p));
+                }
+                this.biosFsPaths.delete(p);
+                this.biosFsPaths.add(to);
+            } catch (e) {
+                if (this.debug) console.warn("[EJS BIOS] Can't copy " + p + " to " + root, e);
+            }
+        }
+        const walk = (dir) => {
+            let names = [];
+            try {
+                names = FS.readdir(dir);
+            } catch (e) {
+                return;
+            }
+            for (const n of names) {
+                if (n === "." || n === "..") continue;
+                const p = dir + n;
+                const mode = FS.lookupPath(p).node.mode;
+                if (FS.isDir(mode)) walk(p + "/");
+                else if (FS.isFile(mode)) this.biosFsPaths.add(p);
+            }
+        };
+        walk(root);
+    }
+    applyBiosPlan(plan, root = "/") {
+        const FS = this.gameManager.FS;
+        const abs = (p) => root + p;
         // Two passes so a file can move into a name another file is leaving
         const temp = plan.moves.map((m, i) => {
-            const t = "/.ejs-bios-" + i;
+            const t = root + ".ejs-bios-" + i;
             FS.rename(abs(m.from), t);
             this.biosFsPaths.delete(abs(m.from));
             return t;
         });
         plan.moves.forEach((m, i) => {
-            this.makeStreamDirs(m.to);
+            this.makeStreamDirs(abs(m.to).slice(1));
             if (FS.analyzePath(abs(m.to)).exists) FS.unlink(abs(m.to));
             FS.rename(temp[i], abs(m.to));
             this.noteBiosPath(abs(m.to));
         });
         for (const c of plan.copies) {
             if (FS.analyzePath(abs(c.to)).exists) continue;
-            this.makeStreamDirs(c.to);
+            this.makeStreamDirs(abs(c.to).slice(1));
             FS.writeFile(abs(c.to), FS.readFile(abs(c.from)));
             this.noteBiosPath(abs(c.to));
         }
@@ -2311,6 +2384,8 @@ class EmulatorJS {
     adoptBrowserState() {
         if (this.browserStateAdopted) return this.browserStateAdopted;
         this.browserStateAdopted = (async () => {
+            // Hosts that sync states themselves still read the browser state (e.g. RomM's "load latest state")
+            if (this.hostProfile && this.hostProfile.ownSaves) return false;
             if (!this.stateSlots || !this.storage || !this.storage.states || !this.saveInBrowserSupported()) return false;
             const keys = [this.stateStorageKey(), this.getBaseFileName() + ".state"];
             for (const key of keys) {
@@ -2415,6 +2490,7 @@ class EmulatorJS {
         return this.stateSlots.remove(slot);
     }
     autoStateEnabled() {
+        if (this.hostProfile && this.hostProfile.ownSaves) return false;
         const v = this.getSettingValue("save-state-auto");
         if (v === "enabled" || v === "disabled") return v === "enabled";
         return this.config.autoSaveState === true;

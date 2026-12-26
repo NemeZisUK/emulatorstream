@@ -1,0 +1,10 @@
+{
+    "neo-geo-cd": ["neocd"],
+    "atari-st": ["hatari"],
+    "sharp-x68000": ["px68k"],
+    "commodore-cdtv": ["puae"],
+    "saturn": ["yabause", "yabasanshiro"],
+    "msx": ["bluemsx"],
+    "msx2": ["bluemsx"],
+    "msx2plus": ["bluemsx"]
+}
