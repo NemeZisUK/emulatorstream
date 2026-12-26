@@ -99,7 +99,27 @@ Each cell: start time / time blocked in the 30 s window / frame gaps ≥ 1 s.
 
 ### C: network routes
 
-Not run yet.
+Run 2026-12-26: Edge 159, headless, on a laptop on home Wi-Fi. The game data came from the reference server
+(`server.mjs` in a `node:22-alpine` container, library mounted read only, existing seek indexes, COOP/COEP, CORS `*`)
+on a separate machine on the same LAN. The same server was reached at its LAN address and its Tailscale address; the page and cores came from
+the laptop. Same four titles and 30 s window as B.
+
+All 8 cases passed: the game started, no read errors, nothing stored (matrix E).
+
+Each cell: start time / time blocked in the 30 s window / frame gaps ≥ 1 s.
+
+| Route | CD | DOS | Floppy | Archive |
+|---|---|---|---|---|
+| localhost (B "full") | 1.7 s / 0.6 s / 0 | 2.1 s / 0 s / 0 | 1.6 s / 0 s / 0 | 9.7 s / 0.9 s / 0 |
+| LAN | 2.2 s / 0.7 s / 0 | 1.3 s / 0 s / 0 | 1.5 s / 0 s / 0 | 6.8 s / 0.8 s / 0 |
+| Tailscale | 1.0 s / 0.5 s / 0 | 1.6 s / 0 s / 0 | 1.5 s / 0 s / 0 | 4.5 s / 0.7 s / 0 |
+
+- Tailscale took a direct path (`tailscale ping`: 1 ms, via the LAN address), so it behaves like the LAN plus
+  WireGuard; the two routes are within run-to-run noise of each other. Measured rate 16-43 Mbit on the Wi-Fi link,
+  round trip 16-53 ms for block reads.
+- The longest single read in the window was 0.39 s (CD) and 0.67 s (archive); no frame gap reached 1 s.
+- A relayed (DERP) or long-distance Tailscale path wasn't tested; B's latency rows (50 and 150 ms) are the stand-in
+  for those. Tailscale Funnel (public internet) was not run.
 
 ### D: hosts
 
