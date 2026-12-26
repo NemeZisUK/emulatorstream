@@ -3,6 +3,7 @@ import { SETTING_IDS, CACHE_CHOICES } from "./streampolicy.js";
 import { EJS_DiscMenu, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT } from "./discmenu.js";
 import { padButtonName, padBindings, padPictureSvg, keyCapName, labelToIndex } from "./padinfo.js";
 import { biosPanelRows, biosSummary, missingCopyText } from "./biospanel.js";
+import { browserCards, newestCard, relativeTime, fullDate, formatSize, gridMove, navInput, activateAction } from "./statebrowser.js";
 
 import "./vendor/nipplejs.js";
 
@@ -283,6 +284,12 @@ class EJS_Frontend {
         })
         this.ejs.addEventListener(window, "resize", this.handleResize.bind(this));
         this.ejs.addEventListener(window, "blur", () => this.ejs.stopAllAutofire());
+        this.ejs.addEventListener(this.elements.parent, "keydown", (e) => {
+            if (this.popupKeyHandler && this.popupKeyHandler(e.key)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        });
 
         let counter = 0;
         this.elements.statePopupPanel = this.createPopup("", {}, true);
@@ -344,6 +351,8 @@ class EJS_Frontend {
             }
             if (!file) return;
             const fileHandle = file.getAsFile();
+            if (this.ejs.openStateBrowser({ importFile: fileHandle })) return;
+            if (this.ejs.hardcoreBlocks("loadState")) return;
             fileHandle.arrayBuffer().then(data => {
                 this.ejs.gameManager.loadState(new Uint8Array(data));
             })
@@ -1088,8 +1097,9 @@ class EJS_Frontend {
             const called = this.ejs.callEvent("loadState");
             if (called > 0) return;
             if (this.stateLocation() === "browser") {
-                this.ejs.loadStateFromSlot();
+                if (!this.ejs.openStateBrowser()) this.ejs.loadStateFromSlot();
             } else {
+                if (this.ejs.hardcoreBlocks("loadState")) return;
                 const file = await this.selectFile();
                 const state = new Uint8Array(await file.arrayBuffer());
                 this.ejs.gameManager.loadState(state);
@@ -3573,6 +3583,289 @@ class EJS_Frontend {
             row(loc("Mode") + ": " + (c.hardcoreActive ? loc("Hardcore") : loc("Softcore")));
         }
     }
+    // Gamepad buttons go to the open panel first (state browser); true = used
+    popupGamepadButton(label) {
+        return !!(this.popupPadHandler && this.popupPadHandler(label));
+    }
+    /**
+     * Save state browser: slots 1-9 + Auto with thumbnails, load / save here / delete / download / import / current slot.
+     * The game pauses while it's open. opts.importFile = a dropped state file waiting for a slot.
+     */
+    async showStateBrowser(opts = {}) {
+        if (this.stateBrowserClose) this.stateBrowserClose(true);
+        const ejs = this.ejs;
+        const loc = (t) => this.localization(t);
+        const p = this.cheevosPopup("Save states");
+        p.popup.classList.add("ejs_state_browser");
+        const status = p.text(loc("Loading") + "…", { small: true });
+        const grid = ejs.createElement("div");
+        grid.classList.add("ejs_state_grid");
+        grid.setAttribute("role", "listbox");
+        p.popup.appendChild(grid);
+        const detail = p.text("", { small: true });
+        detail.classList.add("ejs_state_detail");
+        const bar = ejs.createElement("div");
+        bar.classList.add("ejs_state_actions");
+        p.popup.appendChild(bar);
+
+        const wasPaused = ejs.paused;
+        let thumb = null;
+        let cards = [];
+        let selected = 0;
+        let urls = [];
+        let pending = opts.importFile || null;
+        let armed = null;
+        let armTimer = null;
+        let closed = false;
+        let busy = false;
+
+        const cleanup = (keepPaused) => {
+            if (closed) return;
+            closed = true;
+            clearTimeout(armTimer);
+            urls.forEach((u) => URL.revokeObjectURL(u));
+            urls = [];
+            if (this.stateBrowserClose === close) this.stateBrowserClose = null;
+            if (this.popupKeyHandler === onKey) this.popupKeyHandler = null;
+            if (this.popupPadHandler === onPad) this.popupPadHandler = null;
+            if (!wasPaused && !keepPaused && ejs.started) ejs.play();
+        };
+        const close = (keepPaused) => {
+            cleanup(keepPaused === true);
+            p.close();
+        };
+        const alive = () => {
+            if (closed) return false;
+            if (!p.popup.isConnected) {
+                cleanup(false);
+                return false;
+            }
+            return true;
+        };
+        const button = (text, fn) => {
+            const b = ejs.createElement("button");
+            b.type = "button";
+            b.classList.add("ejs_button_button", "ejs_popup_submit");
+            b.style.margin = "4px";
+            b.innerText = loc(text);
+            ejs.addEventListener(b, "click", () => {
+                if (!b.disabled && !busy) fn(b);
+            });
+            bar.appendChild(b);
+            return b;
+        };
+        const disarm = () => {
+            armed = null;
+            clearTimeout(armTimer);
+            renderActions();
+        };
+        // Overwrite / delete need a second press within 4 s
+        const confirmed = (what) => {
+            const key = what + ":" + cards[selected].slot;
+            if (armed === key) {
+                disarm();
+                return true;
+            }
+            armed = key;
+            clearTimeout(armTimer);
+            armTimer = setTimeout(disarm, 4000);
+            renderActions();
+            return false;
+        };
+        const run = async (fn) => {
+            busy = true;
+            try {
+                await fn();
+            } catch (e) {
+                status.innerText = e.message;
+                status.style.color = "#ff6b6b";
+            }
+            busy = false;
+            if (alive()) await refresh();
+        };
+        const card = () => cards[selected];
+
+        const doLoad = async () => {
+            const c = card();
+            if (!c || !c.canLoad) return;
+            busy = true;
+            const ok = await ejs.loadStateFromSlot(c.slot);
+            busy = false;
+            if (ok) close();
+        };
+        const doSave = () => {
+            const c = card();
+            if (!c || !c.canSave) return;
+            if (!c.empty && !confirmed("save")) return;
+            run(async () => {
+                const meta = await ejs.saveStateToSlot(c.slot, { thumbnail: thumb || undefined });
+                if (!meta) throw new Error(loc("FAILED TO SAVE STATE"));
+            });
+        };
+        const doDelete = () => {
+            const c = card();
+            if (!c || !c.canDelete || !confirmed("delete")) return;
+            run(() => ejs.deleteState(c.slot));
+        };
+        const doImport = async () => {
+            const c = card();
+            if (!c || !c.canImport) return;
+            let file = pending;
+            if (!file) {
+                file = await this.selectFile();
+                if (!file || !alive()) return;
+            }
+            if (!c.empty && !confirmed("import")) {
+                pending = file;
+                return;
+            }
+            pending = null;
+            run(() => ejs.importState(c.slot, file));
+        };
+
+        const renderActions = () => {
+            bar.innerHTML = "";
+            const c = card();
+            if (!c) return;
+            const load = button("Load", doLoad);
+            load.disabled = !c.canLoad;
+            if (!c.empty && !c.canLoad) load.title = loc("Not allowed in hardcore mode");
+            const save = button(armed === "save:" + c.slot ? "Overwrite " + c.label + "?" : "Save here", doSave);
+            save.disabled = !c.canSave;
+            const imp = button(pending ? (armed === "import:" + c.slot ? "Replace " + c.label + "?" : "Put file here") : "Import file", doImport);
+            imp.disabled = !c.canImport;
+            const dl = button("Download", () => run(() => ejs.downloadState(c.slot)));
+            dl.disabled = !c.canDownload;
+            const del = button(armed === "delete:" + c.slot ? "Delete " + c.label + "?" : "Delete", doDelete);
+            del.disabled = !c.canDelete;
+            if (c.canMakeCurrent) {
+                button("Use as current slot", () => {
+                    ejs.setCurrentStateSlot(c.slot);
+                    refresh();
+                });
+            }
+            button("Close", () => close());
+        };
+        const select = (i, focus) => {
+            if (!cards.length) return;
+            if (i !== selected) armed = null;
+            selected = Math.min(Math.max(i, 0), cards.length - 1);
+            grid.querySelectorAll(".ejs_state_card").forEach((el, n) => {
+                el.classList.toggle("ejs_state_card_selected", n === selected);
+                el.setAttribute("aria-selected", n === selected ? "true" : "false");
+                if (n === selected && focus) el.focus({ preventScroll: false });
+            });
+            const c = card();
+            detail.innerText = c.empty ? c.label + ": " + loc("empty") : c.label + ": " + fullDate(c.time) + " · " + formatSize(c.size);
+            renderActions();
+        };
+        const columns = () => {
+            const els = grid.querySelectorAll(".ejs_state_card");
+            if (!els.length) return 1;
+            const top = els[0].offsetTop;
+            let n = 0;
+            els.forEach((el) => {
+                if (el.offsetTop === top) n++;
+            });
+            return Math.max(1, n);
+        };
+        const refresh = async () => {
+            const list = await ejs.listStates();
+            if (!alive()) return;
+            const hardcore = ejs.hardcoreActive();
+            cards = browserCards(list, { current: ejs.currentStateSlot(), hardcore });
+            urls.forEach((u) => URL.revokeObjectURL(u));
+            urls = [];
+            grid.innerHTML = "";
+            cards.forEach((c, i) => {
+                const el = ejs.createElement("button");
+                el.type = "button";
+                el.classList.add("ejs_state_card");
+                el.setAttribute("role", "option");
+                el.setAttribute("data-slot", c.slot);
+                if (c.empty) el.classList.add("ejs_state_card_empty");
+                if (c.current) el.classList.add("ejs_state_card_current");
+                const pic = ejs.createElement("div");
+                pic.classList.add("ejs_state_thumb");
+                pic.innerText = c.empty ? loc("Empty") : (c.thumb ? "" : loc("No picture"));
+                el.appendChild(pic);
+                const name = ejs.createElement("div");
+                name.classList.add("ejs_state_name");
+                name.innerText = loc(c.label) + (c.current ? " ★" : "");
+                el.appendChild(name);
+                const when = ejs.createElement("div");
+                when.classList.add("ejs_state_time");
+                when.innerText = c.empty ? "" : loc(relativeTime(c.time));
+                if (!c.empty) el.title = fullDate(c.time) + " · " + formatSize(c.size);
+                el.appendChild(when);
+                ejs.addEventListener(el, "click", () => select(i));
+                ejs.addEventListener(el, "dblclick", () => {
+                    select(i);
+                    const a = activateAction(card());
+                    if (a === "load") doLoad();
+                    else if (a === "save") doSave();
+                });
+                grid.appendChild(el);
+                if (c.thumb) {
+                    ejs.stateThumbnail(c.slot).then((blob) => {
+                        if (!blob || closed || !el.isConnected) return;
+                        const u = URL.createObjectURL(blob);
+                        urls.push(u);
+                        const img = ejs.createElement("img");
+                        img.src = u;
+                        img.alt = "";
+                        pic.innerText = "";
+                        pic.appendChild(img);
+                    }).catch(() => {});
+                }
+            });
+            status.style.color = "";
+            const notes = [];
+            if (pending) notes.push(loc("Pick a slot for") + " " + (pending.name || loc("the file")) + ", " + loc("then press Put file here."));
+            if (hardcore) notes.push(loc("Hardcore mode: states can be saved but not loaded."));
+            if (ejs.saveLoadError) notes.push(loc("Saves could not be loaded") + ": " + ejs.saveLoadError);
+            status.innerText = notes.join(" ");
+            select(selected, true);
+        };
+        const onNav = (input) => {
+            if (!alive()) return false;
+            const n = navInput(input);
+            if (!n) return false;
+            if (n.move) select(gridMove(selected, n.move, columns(), cards.length), true);
+            else if (n.action === "close") close();
+            else if (n.action === "delete") doDelete();
+            else if (n.action === "activate") {
+                const a = activateAction(card());
+                if (pending && card() && card().canImport) doImport();
+                else if (a === "load") doLoad();
+                else if (a === "save") doSave();
+            }
+            return true;
+        };
+        const onKey = (key) => onNav(key);
+        const onPad = (label) => onNav(label);
+        this.stateBrowserClose = close;
+        this.popupKeyHandler = onKey;
+        this.popupPadHandler = onPad;
+
+        // Thumbnail of the running game for "Save here", taken before pausing
+        if (!wasPaused && ejs.started) {
+            thumb = await ejs.captureStateThumbnail(800);
+            if (!alive()) return;
+            ejs.pause();
+        }
+        await refresh();
+        if (!alive()) return;
+        // Start on the slot a dropped file would go to (current), else the newest state
+        if (!pending) {
+            const newest = newestCard(cards);
+            const cur = cards.findIndex((c) => c.current);
+            select(newest ? cards.indexOf(newest) : Math.max(0, cur), true);
+        } else {
+            select(Math.max(0, cards.findIndex((c) => c.current)), true);
+        }
+        ejs.callEvent("stateBrowser", { open: true, slots: cards.filter((c) => !c.empty).map((c) => c.slot) });
+    }
     cheevosPopup(titleText) {
         const popups = this.createSubPopup();
         this.currentPopup = popups;
@@ -4186,6 +4479,15 @@ class EJS_Frontend {
             const saveStateOpts = createSettingParent(true, "Save States", home);
             const hostStates = !!(this.ejs.hostProfile && this.ejs.hostProfile.ownSaves);
             if (!hostStates) addToMenu(this.localization("Save State Slot"), "save-state-slot", ["1", "2", "3", "4", "5", "6", "7", "8", "9"], "1", saveStateOpts, true);
+            if (this.ejs.stateBrowserInfo().show) {
+                const browse = this.ejs.createElement("div");
+                browse.classList.add("ejs_settings_main_bar");
+                const span = this.ejs.createElement("span");
+                span.innerText = this.localization("Browse save states") + "…";
+                browse.appendChild(span);
+                this.ejs.addEventListener(browse, "click", () => this.ejs.openStateBrowser());
+                saveStateOpts.appendChild(browse);
+            }
             addToMenu(this.localization("Save State Location"), "save-state-location", {
                 "download": this.localization("Download"),
                 "browser": this.localization("Keep in save storage")

@@ -117,6 +117,7 @@ Saves and states are the player's data, the one thing that is kept. Details in [
 | `EJS_saveStorage` | `"local"` | `"none"` = keep saves in memory for the visit only. Ignored when `EJS_storage` / `EJS_storageUrl` is set. |
 | `EJS_saveNotice` | `true` | `false` = hide the "Not signed in" notice. |
 | `EJS_autoSaveState` | `false` | `true` = write the `auto` state slot on exit / tab hidden and resume from it. |
+| `EJS_stateBrowser` | `true` | `false` = no save state browser: Load State loads the current slot straight away (§3.16). |
 | `EJS_saveDisks` | `true` | `false` = floppy/disk writes stay in memory for the visit. |
 | `EJS_fixedSaveInterval` | none | Save RAM flush interval in ms, fixed (hides the player setting). |
 
@@ -296,6 +297,28 @@ not used. See [bios.md](bios.md#bios-panel).
 
 From the page: `EJS_emulator.biosInfo()` (status, `summary`, `region`, files), `biosPanel()` opens the panel,
 `biosChoice()` / `setBiosChoice(builtin)`, and the `bios` event (also fired when the choice changes).
+
+### 3.16 Save state browser
+
+**Load State** (and Settings → Save States → **Browse save states…**) opens a panel with every slot: 1-9 and *Auto*,
+each with a picture of the game, how long ago it was saved (full date and size on hover) and a ★ on the current slot.
+The game pauses while it's open. For the slot picked:
+
+- **Load**, **Save here** (asks again before overwriting), **Delete** (asks again), **Download** (`<game>-slot3.state`),
+  **Import file** (a `.state` file into the slot) and **Use as current slot** (the slot Save State, quick save/load
+  and the hotkeys use). *Auto* is written only by auto-save, so it can be loaded, downloaded or deleted but not saved to.
+- Keyboard: arrows move, Enter loads (or saves into an empty slot), Delete deletes, Esc closes. Pad: d-pad, A, B
+  closes, X deletes. Double-click a slot = Enter.
+- Dropping a state file on the game opens the panel to pick its slot.
+- Hardcore RetroAchievements mode: states can be saved but **Load** is greyed out. That also applies to dropped and
+  uploaded files.
+
+Not shown when the site syncs states itself (RomM: its own state menu), in netplay, when *Save State Location* is
+*Download*, or with `EJS_stateBrowser = false`; Save State always saves straight into the current slot.
+
+From the page: `EJS_emulator.openStateBrowser()`, `listStates()`, `stateThumbnail(slot)`, `stateData(slot)`,
+`importState(slot, file)`, `downloadState(slot)`, `deleteState(slot)`, `setCurrentStateSlot(slot)`,
+`stateBrowserInfo()` (`{ show, reason }`) and the `stateBrowser` event (when it opens).
 
 ## 4. Server checklist
 

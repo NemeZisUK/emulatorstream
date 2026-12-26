@@ -16,6 +16,7 @@ import { EJS_StreamStatus, loadingSuffix, streamInfoLines } from "./streamstatus
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { createSaveStore, EJS_SaveSync, EJS_MemorySaveStore, readLegacySaves } from "./savestore.js";
 import { EJS_StateSlots, slotId } from "./statestore.js";
+import { browserAvailable, importProblem, stateFileName } from "./statebrowser.js";
 import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount, forgetAccount } from "./cheevos.js";
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
@@ -2658,7 +2659,7 @@ class EmulatorJS {
             return false;
         }
         state = state.slice();
-        const thumb = opts.thumbnail === false ? null : await this.captureStateThumbnail(opts.thumbnailTimeout);
+        const thumb = opts.thumbnail === false ? null : (opts.thumbnail && opts.thumbnail.data ? opts.thumbnail : await this.captureStateThumbnail(opts.thumbnailTimeout));
         let meta;
         try {
             meta = await this.stateSlots.save(id, state, thumb);
@@ -2716,6 +2717,58 @@ class EmulatorJS {
     async deleteState(slot) {
         if (!this.stateSlots || !slotId(slot)) return false;
         return this.stateSlots.remove(slot);
+    }
+    // { show, reason } for the save state browser (statebrowser.js)
+    stateBrowserInfo() {
+        return browserAvailable({
+            slots: !!this.stateSlots,
+            ownSaves: !!(this.hostProfile && this.hostProfile.ownSaves),
+            netplay: !!this.isNetplay,
+            setting: this.config.stateBrowser
+        });
+    }
+    // Opens the save state browser → true when shown. opts: { importFile: File }
+    openStateBrowser(opts = {}) {
+        if (!this.started || !this.frontend || !this.frontend.showStateBrowser || !this.stateBrowserInfo().show) return false;
+        this.frontend.showStateBrowser(opts);
+        return true;
+    }
+    // Raw state bytes of a slot, or null
+    async stateData(slot) {
+        if (!this.stateSlots || !slotId(slot)) return null;
+        return this.stateSlots.load(slot);
+    }
+    // Stores an uploaded state (bytes, File or Blob) in a slot "1"-"9" → the slot's meta, or false
+    async importState(slot, file) {
+        const id = slotId(slot);
+        if (!id || id === "auto" || !this.stateSlots) return false;
+        const problem = file instanceof Uint8Array ? (file.length ? null : "The file is empty") : importProblem(file);
+        if (problem) throw new Error(problem);
+        const data = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
+        const meta = await this.stateSlots.save(id, data, null);
+        this.callEvent("stateSaved", Object.assign({ imported: true }, meta));
+        return meta;
+    }
+    // Starts a download of a slot's state file → true when there was one
+    async downloadState(slot) {
+        const data = await this.stateData(slot);
+        if (!data || !data.length) return false;
+        const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+        const a = this.createElement("a");
+        a.href = url;
+        a.download = stateFileName(this.getBaseFileName(), slotId(slot));
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        return true;
+    }
+    // The slot used by Save/Load State, quick save/load and the hotkeys
+    setCurrentStateSlot(slot) {
+        const id = slotId(slot);
+        if (!id || id === "auto") return false;
+        if (this.frontend.changeSettingOption) this.frontend.changeSettingOption("save-state-slot", id);
+        else this.allSettings["save-state-slot"] = id;
+        this.saveSettings();
+        return true;
     }
     autoStateEnabled() {
         if (this.hostProfile && this.hostProfile.ownSaves) return false;
@@ -3649,6 +3702,7 @@ class EmulatorJS {
             this.saveSettings();
             return;
         }
+        if (e.type === "buttondown" && this.frontend.popupGamepadButton && this.frontend.popupGamepadButton(e.label)) return;
         if (this.frontend.isSettingsMenuOpen() || this.frontend.isPopupOpen()) return;
         for (let i = 0; i < 4; i++) {
             if (gamepadIndex !== i) continue;

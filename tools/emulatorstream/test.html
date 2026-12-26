@@ -102,6 +102,8 @@
   if (q.get("layouts") === "0") window.EJS_controlLayouts = false;
   if (q.get("padtype")) window.EJS_padType = q.get("padtype");
   if (q.get("bioshelp")) window.EJS_biosHelpUrl = q.get("bioshelp");
+  // Save state browser off: &statebrowser=0
+  if (q.get("statebrowser") === "0") window.EJS_stateBrowser = false;
   if (q.get("region")) window.EJS_gameRegion = q.get("region");
   if (q.get("pause")) window.EJS_streamPauseNotice = Number(q.get("pause"));
   if (q.get("lock")) window.EJS_streamLock = q.get("lock") === "1" ? true : q.get("lock");
