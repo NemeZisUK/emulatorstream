@@ -1,20 +1,23 @@
 <#
 .SYNOPSIS
   Seek index server (esindex container) for a RomM install, so big zipped DOS games get seek indexes.
-  The reverse proxy part (route + login check) is done by hand, see docs/romm.md.
+  Also serves DOS launch hints from DEST/hints (docs/dos-launch.md).
+  The reverse proxy part (routes + login check) is done by hand, see docs/romm.md.
 .EXAMPLE
   .\tools\emulatorstream\romm\romm-esindex.ps1 install -Ssh docker -Library /mnt/retrobat/roms -Network home-site_default
   .\tools\emulatorstream\romm\romm-esindex.ps1 prebuild -Ssh docker -Folder dos
+  .\tools\emulatorstream\romm\romm-esindex.ps1 hints -Ssh docker -HintsDir ..\hints
   .\tools\emulatorstream\romm\romm-esindex.ps1 status -Ssh docker
   .\tools\emulatorstream\romm\romm-esindex.ps1 revert -Ssh docker
 #>
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "revert", "status", "prebuild")][string]$Action,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "revert", "status", "prebuild", "hints")][string]$Action,
     [Parameter(Mandatory = $true)][string]$Ssh,
     [string]$Dest = "/opt/emulatorstream",
     [string]$Library = "/mnt/retrobat/roms",
     [string]$Network = "home-site_default",
-    [string]$Folder = ""
+    [string]$Folder = "",
+    [string]$HintsDir = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
@@ -28,7 +31,9 @@ if ($Action -eq "install") {
     foreach ($f in "index-server.mjs", "indexer.mjs", "seekindex.mjs", "manifest.mjs") {
         Copy-Item (Join-Path $repo "tools\emulatorstream\$f") (Join-Path $stage "tools\emulatorstream")
     }
-    Copy-Item (Join-Path $repo "data\src\discswap.js") (Join-Path $stage "data\src")
+    foreach ($f in "discswap.js", "doslaunch.js", "inflate.js") {
+        Copy-Item (Join-Path $repo "data\src\$f") (Join-Path $stage "data\src")
+    }
     [IO.File]::WriteAllText((Join-Path $stage "package.json"), "{ `"type`": `"module`" }`n")
     $tgz = Join-Path $env:TEMP "esindex-app.tgz"
     & tar.exe -czf $tgz -C $stage .
@@ -36,6 +41,22 @@ if ($Action -eq "install") {
     Remove-Item -Recurse -Force $stage
     & scp -q $tgz "${Ssh}:$remoteTgz"
     if ($LASTEXITCODE -ne 0) { throw "scp of the app failed" }
+    Remove-Item $tgz
+    $arg5 = $remoteTgz
+}
+if ($Action -eq "hints") {
+    if (-not $HintsDir -or -not (Test-Path -PathType Container $HintsDir)) { throw "-HintsDir must be a local folder (library paths inside, e.g. roms\dos\Game.zip.json)" }
+    $bad = @()
+    foreach ($f in Get-ChildItem -Recurse -File -Filter *.zip.json $HintsDir) {
+        $out = & node -e "const fs=require('fs');try{JSON.parse(fs.readFileSync(process.argv[1],'utf8').replace(/^﻿/,''))}catch(e){console.log(e.message);process.exit(1)}" $f.FullName
+        if ($LASTEXITCODE -ne 0) { $bad += "$($f.Name): $out" }
+    }
+    if ($bad.Count) { throw ("not JSON:`n" + ($bad -join "`n")) }
+    $tgz = Join-Path $env:TEMP "esindex-hints.tgz"
+    & tar.exe -czf $tgz -C (Resolve-Path $HintsDir).Path .
+    if ($LASTEXITCODE -ne 0) { throw "tar failed" }
+    & scp -q $tgz "${Ssh}:$remoteTgz"
+    if ($LASTEXITCODE -ne 0) { throw "scp of the hints failed" }
     Remove-Item $tgz
     $arg5 = $remoteTgz
 }

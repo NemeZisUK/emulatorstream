@@ -107,7 +107,8 @@ any file name under `/content/` with the rom itself, so indexes can't sit next t
 - Route it in the reverse proxy, **behind RomM's login** (an index holds decompressed game data), Caddy:
 
 ```caddy
-handle /emulatorstream/idx/* {
+@esindex path /emulatorstream/idx/* /emulatorstream/hints/*
+handle @esindex {
 	forward_auth romm:8080 {
 		uri /api/users/me
 	}
@@ -119,6 +120,22 @@ handle {
 ```
 
 Not signed in → RomM's 401 is passed through and nothing reaches the index server.
+
+If the Caddyfile is bind-mounted as a single file, edit it in place (an editor that writes a new file, or `sed -i`,
+leaves the container on the old copy), or reload from a copy: `docker cp Caddyfile caddy:/tmp/C && docker exec caddy
+caddy reload --config /tmp/C --adapter caddyfile`.
+
+### DOS launch hints
+
+The same container serves launch hints ([dos-launch.md](dos-launch.md)) from `DEST/hints`, read only:
+`/emulatorstream/hints/<rom full_path>.json`, e.g. `DEST/hints/roms/dos/Full Throttle (1995).zip.json`. A hint is
+only served if it parses and has something usable left (problems go to `docker logs esindex`); anything else is a 404,
+and the game starts with DOSBox Pure's start menu. Keep the hints in a local folder laid out like the library and push
+them (replaces the whole folder, restarts the container):
+
+```powershell
+.\tools\emulatorstream\romm\romm-esindex.ps1 hints -Ssh <docker host> -HintsDir <local hints folder>
+```
 
 ## Limits
 

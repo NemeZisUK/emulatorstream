@@ -2,14 +2,17 @@
 // EmulatorStream.js seek index server: answers only "<prefix>/<zip path>.esidx" (HTTP Range, ETag/If-Range, 202 +
 // progress while the auto-indexer builds it). Meant to sit behind the host's reverse proxy and login check.
 // Usage: node tools/emulatorstream/index-server.mjs --games DIR --index-dir DIR [--prefix /emulatorstream/idx] [--port 3000] [--host 127.0.0.1] [--no-auto]
+//                  [--hints-dir DIR] [--hints-prefix /emulatorstream/hints]
 //   --games DIR      game library, read only (the zip path in the URL is relative to it)
 //   --index-dir DIR  where indexes are kept and built (outside the game folder)
 //   --prefix P       URL path the proxy forwards (kept in the URL)
 //   --no-auto        serve existing indexes only, never build
+//   --hints-dir DIR  DOS launch hints (docs/dos-launch.md): "<hints prefix>/<zip path>.json" from DIR, checked before serving
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { AutoIndexer } from "./indexer.mjs";
+import { parseDosLaunch } from "../../data/src/doslaunch.js";
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
@@ -18,6 +21,9 @@ const indexDir = opt("--index-dir", null) ? path.resolve(opt("--index-dir")) : n
 if (!games || !indexDir) { console.error("needs --games DIR and --index-dir DIR"); process.exit(2); }
 if (indexDir === games || indexDir.startsWith(games + path.sep)) { console.error("--index-dir must be outside the game folder"); process.exit(2); }
 const prefix = "/" + opt("--prefix", "/emulatorstream/idx").replace(/^\/+|\/+$/g, "") + "/";
+const hintsDir = opt("--hints-dir", null) ? path.resolve(opt("--hints-dir")) : null;
+if (hintsDir && (hintsDir === games || hintsDir.startsWith(games + path.sep))) { console.error("--hints-dir must be outside the game folder"); process.exit(2); }
+const hintsPrefix = "/" + opt("--hints-prefix", "/emulatorstream/hints").replace(/^\/+|\/+$/g, "") + "/";
 const port = Number(opt("--port", "3000"));
 const host = opt("--host", "127.0.0.1");
 const log = (line) => console.log(new Date().toISOString() + " " + line);
@@ -30,6 +36,22 @@ function resolveSafe(base, rel) {
     return p.startsWith(base + path.sep) ? p : null;
 }
 
+// A hint file is served only if it parses and leaves something usable; problems go to the log
+function serveHint(req, res, urlPath, headers, done) {
+    delete headers["Accept-Ranges"];
+    const file = /\.zip\.json$/i.test(urlPath) ? resolveSafe(hintsDir, urlPath.slice(hintsPrefix.length)) : null;
+    let text = null;
+    try { if (file) text = fs.readFileSync(file, "utf8").replace(/^﻿/, ""); } catch { text = null; }
+    if (text === null) { res.writeHead(404, headers).end(); done(404, 0); return; }
+    let parsed;
+    try { parsed = parseDosLaunch(JSON.parse(text)); } catch (e) { parsed = { hint: null, errors: ["not JSON: " + e.message] }; }
+    if (parsed.errors.length) log(`hint ${file}: ${parsed.errors.join("; ")}`);
+    if (!parsed.hint) { res.writeHead(404, headers).end(); done(404, 0); return; }
+    const body = Buffer.from(text);
+    res.writeHead(200, { ...headers, "Content-Type": "application/json; charset=utf-8", "Content-Length": body.length }).end(req.method === "HEAD" ? undefined : body);
+    done(200, body.length);
+}
+
 function handle(req, res) {
     const started = Date.now();
     const done = (status, bytes, range) => log(`${req.method} ${req.url} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
@@ -37,6 +59,7 @@ function handle(req, res) {
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); done(405, 0); return; }
     let urlPath;
     try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400, headers).end(); done(400, 0); return; }
+    if (hintsDir && urlPath.startsWith(hintsPrefix)) { serveHint(req, res, urlPath, headers, done); return; }
     const zip = urlPath.startsWith(prefix) && /\.zip\.esidx$/i.test(urlPath) ? resolveSafe(games, urlPath.slice(prefix.length, -".esidx".length)) : null;
     const s = zip ? indexer.status(zip) : null;
     if (s && s.job) {
@@ -71,5 +94,5 @@ function handle(req, res) {
 }
 
 http.createServer(handle).listen(port, host, () => {
-    log(`EmulatorStream.js index server: http://${host}:${port}${prefix}  games=${games} (read-only)  indexes=${indexDir}${indexer.auto ? " (auto-build)" : ""}`);
+    log(`EmulatorStream.js index server: http://${host}:${port}${prefix}  games=${games} (read-only)  indexes=${indexDir}${indexer.auto ? " (auto-build)" : ""}${hintsDir ? `  hints=${hintsDir} at ${hintsPrefix}` : ""}`);
 });

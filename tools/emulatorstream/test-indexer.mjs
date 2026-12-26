@@ -209,6 +209,53 @@ try {
     ok(bad.status === 2, "index server: index folder inside games refused");
 }
 
+// ---------- index-server.mjs --hints-dir (DOS launch hints) ----------
+{
+    const hport = port + 3, hints = path.join(tmp, "hints");
+    fs.mkdirSync(path.join(hints, "dos"), { recursive: true });
+    fs.writeFileSync(path.join(hints, "dos", "Good Game.zip.json"), "\uFEFF" + JSON.stringify({ run: "C:\\GAME\\GAME.EXE", settings: { cpu_year: 1993 } }));
+    fs.writeFileSync(path.join(hints, "dos", "partly.zip.json"), JSON.stringify({ run: "C:\\GAME\\GAME.EXE", settings: { bogus: 1 } }));
+    fs.writeFileSync(path.join(hints, "dos", "empty.zip.json"), JSON.stringify({ settings: { bogus: 1 } }));
+    fs.writeFileSync(path.join(hints, "dos", "broken.zip.json"), "{ run: ");
+    fs.writeFileSync(path.join(hints, "dos", "note.txt"), "x");
+    const hbase = `http://127.0.0.1:${hport}/emulatorstream/hints/`;
+    const out = [];
+    const hsrv = spawn(process.execPath, [path.join(here, "index-server.mjs"), "--port", String(hport), "--games", games, "--index-dir", path.join(tmp, "idx-h"), "--hints-dir", hints], { stdio: ["ignore", "pipe", "pipe"] });
+    hsrv.stdout.on("data", (d) => out.push(String(d)));
+    const hget = (rel, method = "GET") => fetch(hbase + rel.split("/").map(encodeURIComponent).join("/"), { method });
+    try {
+        for (let i = 0; i < 50; i++) { try { await fetch(hbase); break; } catch { await sleep(100); } }
+        let r = await hget("dos/Good Game.zip.json");
+        const j = r.status === 200 ? await r.json() : null;
+        ok(j && j.run === "C:\\GAME\\GAME.EXE" && r.headers.get("cache-control") === "no-store" && /json/.test(r.headers.get("content-type")), "hints: good hint served (BOM ok)", r.status);
+        r = await hget("dos/partly.zip.json");
+        ok(r.status === 200, "hints: hint with a bad setting still served", r.status);
+        await r.body?.cancel();
+        r = await hget("dos/empty.zip.json");
+        ok(r.status === 404, "hints: nothing usable → 404", r.status);
+        r = await hget("dos/broken.zip.json");
+        ok(r.status === 404, "hints: not JSON → 404", r.status);
+        r = await hget("dos/note.txt");
+        ok(r.status === 404, "hints: only .zip.json", r.status);
+        r = await hget("dos/missing.zip.json");
+        ok(r.status === 404, "hints: missing → 404", r.status);
+        r = await fetch(hbase + "..%2F..%2Fhints%2Fdos%2FGood%20Game.zip.json");
+        ok(r.status === 404, "hints: no path escape", r.status);
+        r = await hget("dos/Good Game.zip.json", "HEAD");
+        ok(r.status === 200 && (await r.arrayBuffer()).byteLength === 0, "hints: HEAD", r.status);
+        r = await hget("dos/Good Game.zip.json", "POST");
+        ok(r.status === 405, "hints: POST refused", r.status);
+        r = await fetch(`http://127.0.0.1:${hport}/emulatorstream/idx/small.zip.esidx`);
+        ok(r.status === 404, "hints: index route still answers", r.status);
+        const logText = out.join("");
+        ok(/partly\.zip\.json: .*bogus/.test(logText) && /broken\.zip\.json: not JSON/.test(logText), "hints: problems logged");
+    } finally {
+        hsrv.kill();
+    }
+    const bad = spawnSync(process.execPath, [path.join(here, "index-server.mjs"), "--games", games, "--index-dir", path.join(tmp, "i3"), "--hints-dir", path.join(games, "h")], { encoding: "utf8", timeout: 5000 });
+    ok(bad.status === 2, "hints: hints folder inside games refused");
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

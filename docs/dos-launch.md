@@ -53,7 +53,9 @@ Red Alert with a choice of campaign:
    (may be async), or `false` to turn hints off.
 2. **Manifest** `dosLaunch` (same object; `manifest.mjs validate` checks it).
 3. **Host profile.** Under RomM the player asks `<origin>/emulatorstream/hints/<rom library path>.json` (same login
-   as RomM, see [romm.md](romm.md)). `EJS_dosLaunchBase` changes the base; `false` turns it off. A 404 means no hint.
+   as RomM, see [romm.md](romm.md) "DOS launch hints"). `EJS_dosLaunchBase` changes the base; `false` turns it off. A
+   404 means no hint. `tools/emulatorstream/index-server.mjs --hints-dir DIR` serves these from a folder and checks each
+   one before sending it.
 
 Only used with the DOSBox Pure core and a `.zip` game. `emulator.dosLaunch()` returns `{ source, hint, text }` or
 null, and the `dosLaunch` event fires when one is applied. The console logs `[EJS DOS] Launch hint from …`.
