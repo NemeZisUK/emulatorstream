@@ -9,8 +9,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { pathToFileURL } from "node:url";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
+import { isMain } from "./ismain.mjs";
 
 // ---------- zip reading (central directory + single members, zip64) ----------
 
@@ -684,6 +684,6 @@ function main() {
     console.log(written + " hint(s) written, " + zips.length + " game(s) looked at");
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
     try { main(); } catch (e) { console.error(e.message); process.exitCode = 1; }
 }

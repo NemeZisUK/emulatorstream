@@ -29,6 +29,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAutoSwap } from "../../data/src/discswap.js";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
+import { isMain } from "./ismain.mjs";
 
 export const PROTOCOL_VERSION = 1;
 export const BLOCK_SIZES = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304];
@@ -578,6 +579,6 @@ async function main(argv) {
     return 2;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
     main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(`error: ${e.message}`); process.exit(1); });
 }

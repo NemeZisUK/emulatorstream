@@ -11,7 +11,8 @@ server that supports `Range`; server helpers are optional.
   [cross-origin isolation](docs/cross-origin-isolation.md), [saves](docs/saves.md), [storage API](docs/storage-api.md),
   [BIOS](docs/bios.md), [DOS launch hints](docs/dos-launch.md), [seek index](docs/seek-index.md),
   [RetroAchievements](docs/retroachievements.md), [RomM](docs/romm.md),
-  [static folder site](docs/static-site.md) (a game folder → list + play pages, no server code).
+  [static folder site](docs/static-site.md) (a game folder → list + play pages, no server code),
+  [reference server](docs/server.md) (library, indexes, hints, saves, RA proxy and site from one config file; Docker).
 - Self-hosted example (serve the `data/` folder yourself):
   ```html
   <div id="game"></div>

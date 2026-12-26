@@ -6,6 +6,14 @@
     "homepage": "https://emulatorjs.org",
     "license": "GPL-3.0",
     "sideEffects": true,
+    "bin": {
+        "emulatorstream-server": "tools/emulatorstream/server.mjs",
+        "emulatorstream-static-site": "tools/emulatorstream/static-site.mjs",
+        "emulatorstream-manifest": "tools/emulatorstream/manifest.mjs",
+        "emulatorstream-seekindex": "tools/emulatorstream/seekindex.mjs",
+        "emulatorstream-exo-hints": "tools/emulatorstream/exo-hints.mjs",
+        "emulatorstream-index-server": "tools/emulatorstream/index-server.mjs"
+    },
     "repository": {
         "type": "git",
         "url": "https://github.com/EmulatorJS/EmulatorJS.git"
@@ -15,6 +23,7 @@
     },
     "scripts": {
         "start": "http-server",
+        "server": "node tools/emulatorstream/server.mjs",
         "minify": "node minify/minify.js",
         "build": "node build.js",
         "update": "node update.js",

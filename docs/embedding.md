@@ -261,6 +261,8 @@ When games come from another origin than the page:
 
 ### 4.4 Optional helpers
 None are required. Tools in `tools/emulatorstream/`:
+- `server.mjs` (`emulatorstream-server`): reference server doing all of the below from one config file, with a Docker
+  image: [server.md](server.md).
 - `static-site.mjs`: a whole library folder → static site (list + play pages, manifests): [static-site.md](static-site.md).
 - `manifest.mjs`: makes manifests (disc sets, zip index, hashes, RA hash).
 - `seekindex.mjs` / `indexer.mjs`: seek indexes for big Deflate zips (DOS, CD32).

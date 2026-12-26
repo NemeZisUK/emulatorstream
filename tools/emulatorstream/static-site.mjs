@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { generate, validate } from "./manifest.mjs";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
 import { indexableMembers, indexState, buildOrMark } from "./seekindex.mjs";
+import { isMain } from "./ismain.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -451,6 +452,6 @@ async function main(argv) {
     return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
     main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(`error: ${e.message}`); process.exit(1); });
 }

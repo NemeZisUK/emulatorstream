@@ -1,0 +1,10 @@
+**
+!package.json
+!LICENSE
+!THIRD_PARTY.md
+!data/
+!tools/emulatorstream/*.mjs
+!tools/emulatorstream/static-site/
+!tools/emulatorstream/rahash/rahash.cjs
+!tools/emulatorstream/docker/server.json
+tools/emulatorstream/test-*.mjs

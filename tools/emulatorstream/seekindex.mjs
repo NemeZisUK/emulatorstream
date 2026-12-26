@@ -18,8 +18,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { fileURLToPath } from "node:url";
 import { zipIndex } from "./manifest.mjs";
+import { isMain } from "./ismain.mjs";
 
 export const MAGIC = Buffer.from("ESIDX\0\x01\0", "latin1");
 const WIN = 32768;
@@ -505,6 +505,6 @@ async function main(argv) {
     }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
     main(process.argv.slice(2)).catch((e) => { console.error("error:", e.message); process.exitCode = 1; });
 }

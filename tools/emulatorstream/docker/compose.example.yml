@@ -1,0 +1,17 @@
+# EmulatorStream.js reference server with docker compose (docs/server.md).
+# The container runs as uid 1000 ("node"): the library must be readable by it.
+services:
+  emulatorstream:
+    image: emulatorstream-server
+    container_name: emulatorstream
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - /srv/roms:/library:ro                       # your game library, read only
+      - emulatorstream-state:/var/lib/emulatorstream  # seek indexes + the generated site (+ saves if you turn them on)
+      # - /srv/bios:/bios:ro                         # BIOS files: add "bios": { "dir": "/bios" } to your config
+      # - /srv/hints:/hints:ro                       # DOS launch hints: add "hints": { "dir": "/hints" }
+      # - ./server.json:/etc/emulatorstream/server.json:ro   # your own config
+volumes:
+  emulatorstream-state:

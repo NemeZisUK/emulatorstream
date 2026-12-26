@@ -1,0 +1,8 @@
+{
+    "_comment": "Default config of the emulatorstream-server image (docs/server.md). Mount your own over /etc/emulatorstream/server.json for BIOS, hints, saves, tokens.",
+    "listen": { "host": "0.0.0.0", "port": 8080 },
+    "library": { "dir": "/library" },
+    "indexes": { "dir": "/var/lib/emulatorstream/idx" },
+    "site": { "dir": "/var/lib/emulatorstream/site", "build": true },
+    "log": "requests"
+}

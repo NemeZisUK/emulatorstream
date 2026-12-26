@@ -73,6 +73,8 @@ Two layouts work:
 - **Everything on one server:** serve `OUT` as the site root and the library at `/games/` (the default `--games-url`).
 - **Games on another host:** `--games-url https://files.example/roms/`; that host needs CORS + `Range`. The site can be
   any static host, even one that can't set headers (the service worker adds COOP/COEP).
+- **Reference server:** [server.md](server.md) builds and serves the site, the library, indexes and hints from one config
+  file (`"site": { "build": true }`), rebuilding on a timer.
 
 ## Tested (2026-12-26)
 
