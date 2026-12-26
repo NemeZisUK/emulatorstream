@@ -157,7 +157,65 @@ Start time / MB fetched before start (whole-loaded files such as cartridges and 
 
 ### F: phone checklist
 
-Not written yet.
+Manual, on an Android phone in Chrome (Firefox optional). Host = the live RomM install with the overlay, at its
+HTTPS address. Before starting: Tailscale on the phone (for the 4G rows), a Bluetooth pad paired, phone volume up,
+and Chrome → Settings → Site settings → All sites → the RomM site → **Clear & reset** so the run starts clean.
+
+Test games: PS1 CHD (Alien Trilogy), Mega Drive zip, DOS zip (Discworld), Mega CD CHD (Final Fight CD).
+
+**1. Wi-Fi, touch only** (run all four games)
+
+| # | Check | Pass when |
+|---|---|---|
+| 1.1 | Open the game, press Play | Loading steps show, then the game runs; start time noted |
+| 1.2 | Sound | Plays after the first tap, no crackle |
+| 1.3 | On-screen pad | Shows over the game, D-pad + buttons work, no page scroll or zoom while pressing |
+| 1.4 | Button names | On-screen buttons use the console's names (Mega Drive A/B/C, PS1 shapes) |
+| 1.5 | Rotate the phone | Picture and pad re-lay out in portrait and landscape |
+| 1.6 | Menu bar | Tap the game to show it; Settings, Disks and Fullscreen open and close |
+| 1.7 | Fullscreen | Goes fullscreen, back button leaves it without closing the game |
+| 1.8 | Streaming badge | Shows on CD/DOS games; Stream info shows MB read and link speed |
+| 1.9 | DOS keyboard | Discworld: on-screen keyboard or tap-to-click gets you into the game |
+
+**2. Bluetooth pad** (PS1 + Mega Drive)
+
+| # | Check | Pass when |
+|---|---|---|
+| 2.1 | Connect | Press a button: pad is picked up, on-screen pad hides |
+| 2.2 | Pad picture | Pause menu picture matches the pad type (Xbox / PlayStation / Nintendo) |
+| 2.3 | Layout | Mega Drive A/B/C = left/bottom/right face buttons; Start works |
+| 2.4 | Menu nav | Select+Start opens the menu; D-pad moves, A/✕ selects, B/○ backs out |
+| 2.5 | Turn the pad off | On-screen pad comes back, game keeps running |
+
+**3. Saves** (PS1 or Mega Drive)
+
+| # | Check | Pass when |
+|---|---|---|
+| 3.1 | Save state, then load it | Game returns to the saved point |
+| 3.2 | Close the tab, reopen the game | RomM offers the newest state, it loads |
+
+**4. 4G with Tailscale** (Wi-Fi off; PS1 + DOS)
+
+| # | Check | Pass when |
+|---|---|---|
+| 4.1 | Start time | Game starts; time noted next to the Wi-Fi time |
+| 4.2 | PS1 intro FMV | Plays; note how many pauses and how long |
+| 4.3 | Slow-link notice | If it appears, the text makes sense; game still runs |
+| 4.4 | Data used | Stream info MB is far below the game's full size |
+
+**5. Nothing kept** (after all of the above)
+
+| # | Check | Pass when |
+|---|---|---|
+| 5.1 | Chrome → Site settings → the RomM site → storage | Size is cores + saves only (tens of MB), not the size of the games played |
+| 5.2 | Phone stayed cool / no reload | Chrome didn't reload the tab for memory during any game |
+
+Results (fill in: ✅ / ❌ + note, start times in seconds):
+
+| Phone + Chrome version | Network | 1 | 2 | 3 | 4 | 5 | Notes |
+|---|---|---|---|---|---|---|---|
+| | Wi-Fi | | | | – | | |
+| | 4G + Tailscale | – | – | – | | | |
 
 ## Known limits
 
