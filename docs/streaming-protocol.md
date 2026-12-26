@@ -339,6 +339,8 @@ client asks for one at the zip's URL + `.esidx` with `Range: bytes=0-0`:
   carry a sidecar.
 - Host profiles can move the lookup: under RomM (whose content URLs answer any name with the rom) the client asks
   `<EJS_seekIndexBase or /emulatorstream/idx/><rom full_path>.esidx` instead, or nothing (romm.md).
+- Any host can do the same without a profile: `EJS_seekIndexBase` (+ `EJS_libraryBase`) → `<base><library path>.esidx`,
+  `false` = no lookup (embedding.md §3.12). A manifest keeps its own index entry.
 
 #### 2.5.3 Zip members as files (cores that don't open zips themselves)
 A streamed boot zip (`stream: true`, normally 8 MiB or more) with a zip index is not downloaded and unpacked as a whole.

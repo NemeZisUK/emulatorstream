@@ -163,6 +163,7 @@ function readConfig() { return {
     seekIndexBase: window.EJS_seekIndexBase,
     dosLaunch: window.EJS_dosLaunch,
     dosLaunchBase: window.EJS_dosLaunchBase,
+    libraryBase: window.EJS_libraryBase,
     dataPath: scriptPath,
     system: window.EJS_core,
     biosUrl: window.EJS_biosUrl,

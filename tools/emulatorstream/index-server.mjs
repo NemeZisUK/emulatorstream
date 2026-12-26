@@ -2,7 +2,8 @@
 // EmulatorStream.js seek index server: answers only "<prefix>/<zip path>.esidx" (HTTP Range, ETag/If-Range, 202 +
 // progress while the auto-indexer builds it). Meant to sit behind the host's reverse proxy and login check.
 // Usage: node tools/emulatorstream/index-server.mjs --games DIR --index-dir DIR [--prefix /emulatorstream/idx] [--port 3000] [--host 127.0.0.1] [--no-auto]
-//                  [--hints-dir DIR] [--hints-prefix /emulatorstream/hints]
+//                  [--hints-dir DIR] [--hints-prefix /emulatorstream/hints] [--cors ORIGIN[,ORIGIN…]|*]
+//   --cors           page origins that may read indexes/hints from another origin ("*" = any, no cookies)
 //   --games DIR      game library, read only (the zip path in the URL is relative to it)
 //   --index-dir DIR  where indexes are kept and built (outside the game folder)
 //   --prefix P       URL path the proxy forwards (kept in the URL)
@@ -26,6 +27,9 @@ if (hintsDir && (hintsDir === games || hintsDir.startsWith(games + path.sep))) {
 const hintsPrefix = "/" + opt("--hints-prefix", "/emulatorstream/hints").replace(/^\/+|\/+$/g, "") + "/";
 const port = Number(opt("--port", "3000"));
 const host = opt("--host", "127.0.0.1");
+// "*" or a comma list of page origins allowed to read indexes/hints cross-origin
+const corsOpt = opt("--cors", null);
+const cors = corsOpt === "*" ? "*" : corsOpt ? corsOpt.split(",").map((s) => s.trim()).filter(Boolean) : null;
 const log = (line) => console.log(new Date().toISOString() + " " + line);
 const indexer = new AutoIndexer({ gamesDir: games, indexDir, auto: !args.includes("--no-auto"), log });
 
@@ -52,10 +56,30 @@ function serveHint(req, res, urlPath, headers, done) {
     done(200, body.length);
 }
 
+// CORS for players on another origin (docs/embedding.md §4.2)
+function corsHeaders(req) {
+    if (!cors) return {};
+    const origin = req.headers.origin;
+    const allow = cors === "*" ? "*" : (cors.includes(origin) ? origin : null);
+    if (!allow) return {};
+    const h = {
+        "Access-Control-Allow-Origin": allow,
+        "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges, ETag",
+        "Vary": "Origin"
+    };
+    if (allow !== "*") h["Access-Control-Allow-Credentials"] = "true";
+    return h;
+}
+
 function handle(req, res) {
     const started = Date.now();
     const done = (status, bytes, range) => log(`${req.method} ${req.url} ${status} ${bytes}B${range ? " range=" + range : ""} ${Date.now() - started}ms`);
-    const headers = { "Cache-Control": "no-store", "Accept-Ranges": "bytes" };
+    const headers = { "Cache-Control": "no-store", "Accept-Ranges": "bytes", ...corsHeaders(req) };
+    if (req.method === "OPTIONS" && headers["Access-Control-Allow-Origin"]) {
+        res.writeHead(204, { ...headers, "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Allow-Headers": "Range, If-Range, Authorization", "Access-Control-Max-Age": "600" }).end();
+        done(204, 0);
+        return;
+    }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, headers).end(); done(405, 0); return; }
     let urlPath;
     try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400, headers).end(); done(400, 0); return; }

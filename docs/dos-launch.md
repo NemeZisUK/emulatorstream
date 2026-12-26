@@ -56,6 +56,8 @@ Red Alert with a choice of campaign:
    as RomM, see [romm.md](romm.md) "DOS launch hints"). `EJS_dosLaunchBase` changes the base; `false` turns it off. A
    404 means no hint. `tools/emulatorstream/index-server.mjs --hints-dir DIR` serves these from a folder and checks each
    one before sending it.
+4. **Hint folder on any host:** with no host profile, `EJS_dosLaunchBase` (+ `EJS_libraryBase`) makes the player ask
+   `<base><library path>.json` (source `hint folder`; 404 = none). See [embedding.md](embedding.md) §3.12.
 
 Only used with the DOSBox Pure core and a `.zip` game. `emulator.dosLaunch()` returns `{ source, hint, text }` or
 null, and the `dosLaunch` event fires when one is applied. The console logs `[EJS DOS] Launch hint from …`.

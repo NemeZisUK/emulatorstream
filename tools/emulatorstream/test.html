@@ -91,6 +91,10 @@
   if (q.get("zipmembers") === "0") window.EJS_zipMembers = false;
   // &doslaunch=<JSON hint> = EJS_dosLaunch, &doslaunch=0 turns hints off
   if (q.get("doslaunch")) window.EJS_dosLaunch = q.get("doslaunch") === "0" ? false : JSON.parse(q.get("doslaunch"));
+  // Sidecar folders: &libbase= EJS_libraryBase, &idxbase= EJS_seekIndexBase, &hintbase= EJS_dosLaunchBase ("0" = false)
+  if (q.get("libbase")) window.EJS_libraryBase = q.get("libbase");
+  if (q.get("idxbase")) window.EJS_seekIndexBase = q.get("idxbase") === "0" ? false : q.get("idxbase");
+  if (q.get("hintbase")) window.EJS_dosLaunchBase = q.get("hintbase") === "0" ? false : q.get("hintbase");
   // Host streaming settings: &mode=auto|stream|whole, &preload=1|0, &lock=1 (all) or &lock=mode,preload
   if (q.get("mode")) window.EJS_streamMode = q.get("mode");
   if (q.get("preload")) window.EJS_streamPreload = q.get("preload") === "1";

@@ -96,7 +96,7 @@ with all four locked the Streaming section disappears.
 | `EJS_streamGameUrl` | `false` = never stream a plain URL, `true` = probe any plain URL (any core) |
 | `EJS_zipMembers` | `false` = load game zips whole instead of mounting members |
 | `EJS_lazyDiscs` | `false` = load every disk of a set before start |
-| `EJS_seekIndexBase` | host profiles only (RomM): base URL of the seek index server, `false` = never ask for an index (romm.md) |
+| `EJS_seekIndexBase` | base URL of a seek index folder/server (`<base><library path>.esidx`, with `EJS_libraryBase`), `false` = never ask for an index (embedding.md §3.12, romm.md) |
 | `EJS_streamAuth` | bearer token / `getToken()` (see streaming-protocol.md 2.6) |
 
 ## 4. Player menu

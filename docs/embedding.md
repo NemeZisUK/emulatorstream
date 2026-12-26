@@ -77,7 +77,8 @@ them while the loader is loading). Unset = default.
 | `EJS_zipMembers` | `true` | `false` = load game zips whole instead of mounting their members. |
 | `EJS_lazyDiscs` | `true` | `false` = fetch every disc/disk of a set before start. |
 | `EJS_autoDiscSwap` | `true` | Manifest auto-swap rules + floppy "insert disk" detector. The player setting wins unless locked. |
-| `EJS_seekIndexBase` | none | Folder URL holding seek indexes (`.esidx`) for big DOS/CD32 zips; `false` = never ask for one. Used by host profiles ([romm.md](romm.md)). |
+| `EJS_seekIndexBase` | none | Folder URL holding seek indexes (`.esidx`) for big DOS/CD32 zips, asked as `<base><library path>.esidx` instead of `<zip URL>.esidx`; `false` = never ask for one ([§3.12](#312-sidecars-indexes-and-hints-in-their-own-folder), [romm.md](romm.md)). |
+| `EJS_libraryBase` | none | URL prefix of the game library; the rest of the game URL is its library path for `EJS_seekIndexBase` / `EJS_dosLaunchBase`. Unset = the game URL's whole path ([§3.12](#312-sidecars-indexes-and-hints-in-their-own-folder)). |
 | `EJS_gameParentUrl` | none | Parent ROM set (MAME/FBNeo clones). |
 | `EJS_gamePatchUrl` | none | IPS/BPS/UPS patch applied at load. |
 | `EJS_gameName` | file name | Name shown in the UI and used for exported saves/screenshots. |
@@ -127,7 +128,7 @@ Saves and states are the player's data, the one thing that is kept. Details in [
 | Global | Default | Value |
 |---|---|---|
 | `EJS_dosLaunch` | none | DOSBox Pure launch hint object (program, CD to insert, keys, settings, variants) ([dos-launch.md](dos-launch.md)). Wins over the manifest's `dosLaunch`. |
-| `EJS_dosLaunchBase` | none | Folder URL holding launch hints (`<library path>.json`); `false` = never ask. Used by host profiles. |
+| `EJS_dosLaunchBase` | none | Folder URL holding launch hints (`<base><library path>.json`, 404 = none); `false` = never ask ([§3.12](#312-sidecars-indexes-and-hints-in-their-own-folder)). |
 | `EJS_disableBatchBootup` | `false` | `true` = don't generate a boot batch file for DOS games the core doesn't mount itself. |
 
 ### 3.7 RetroAchievements
@@ -212,6 +213,28 @@ Set a function before the loader runs; it is attached with `EJS_emulator.on(…)
 | `EJS_onExit` | Player exited. |
 
 Set by the loader: `EJS_emulator` (the running instance) and `EJS_adBlocked(url, del)`.
+
+### 3.12 Sidecars: indexes and hints in their own folder
+
+By default a seek index is looked up at `<zip URL>.esidx` (next to the game) and a DOS launch hint comes only from
+`EJS_dosLaunch` or a manifest. When the library is read-only, or you'd rather keep the extras apart, put them in their own
+folder with the same layout as the library and point the player at it:
+
+```js
+EJS_gameUrl       = "/games/dos/Red Alert (1996).zip";
+EJS_libraryBase   = "/games/";            // cut off -> library path "dos/Red%20Alert%20(1996).zip"
+EJS_seekIndexBase = "/extras/idx/";       // asks /extras/idx/dos/Red%20Alert%20(1996).zip.esidx
+EJS_dosLaunchBase = "/extras/hints/";     // asks /extras/hints/dos/Red%20Alert%20(1996).zip.json
+```
+
+- **Library path** = the game URL's path with `EJS_libraryBase` cut off (same origin only). Without `EJS_libraryBase`, or when
+  the game isn't under it, the whole URL path is used (`games/dos/…`). Query strings don't count.
+- Only `.zip` games are looked up. A 404 means "none for this game" (the game plays as before). `false` turns a lookup off.
+- Bases may be relative to the page or another origin (then CORS as in §4.2). The game's `EJS_streamAuth` token goes with
+  the index requests (they are range-read like the game) but never with a hint request to another origin.
+- A host manifest (`EJS_gameManifest`) and host profiles (RomM) keep their own rules.
+- Making the folders: `seekindex.mjs build-all <library> --out-dir <idx>` and `exo-hints.mjs --out <hints>` write this layout;
+  `index-server.mjs` serves both and builds missing indexes on request.
 
 ## 4. Server checklist
 

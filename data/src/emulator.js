@@ -20,6 +20,7 @@ import * as BIOS from "./bios.js";
 import * as CONSTS from "./consts.js";
 import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
+import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -688,12 +689,13 @@ class EmulatorJS {
     }
     /**
      * Where to ask for the boot zip's seek index: undefined = <zip URL>.esidx (protocol §2.5.2), a URL from the host
-     * profile, or null = don't ask. A host manifest keeps the standard lookup.
+     * profile or EJS_seekIndexBase, or null = don't ask. A host manifest keeps the standard lookup.
      */
     seekIndexLocation() {
+        if (this.config.gameManifest) return undefined;
         const p = this.hostProfile;
-        if (!p || !p.seekIndexUrl || this.config.gameManifest) return undefined;
-        return p.seekIndexUrl(this.config, this.hostRom) || null;
+        if (p && p.seekIndexUrl) return p.seekIndexUrl(this.config, this.hostRom) || null;
+        return seekIndexSidecar(this.config);
     }
     formatSeconds(s) {
         return s < 90 ? Math.ceil(s) + " s" : Math.ceil(s / 60) + " min";
@@ -2646,6 +2648,16 @@ class EmulatorJS {
         if (p && p.dosLaunch && !this.config.gameManifest) {
             const raw = await p.dosLaunch(this.config, this.hostRom);
             if (raw) return { raw, source: p.name };
+            return null;
+        }
+        const url = this.config.gameManifest ? null : dosLaunchSidecar(this.config);
+        if (url) {
+            const s = this.stream;
+            // The game's auth goes only to the game's own server
+            const sameServer = new URL(url).origin === new URL(String(this.config.gameUrl), location.href).origin;
+            const opts = s && sameServer ? { headers: await s.requestHeaders({}), credentials: s.authType === "cookie" ? "include" : "same-origin" } : {};
+            const raw = await fetchSidecarJson(url, opts);
+            if (raw) return { raw, source: "hint folder" };
         }
         return null;
     }

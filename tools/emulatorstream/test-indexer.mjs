@@ -256,6 +256,48 @@ try {
     ok(bad.status === 2, "hints: hints folder inside games refused");
 }
 
+// ---------- index-server.mjs --cors ----------
+{
+    const { request } = await import("node:http");
+    const raw = (p, method, headers) => new Promise((resolve, reject) => {
+        const rq = request({ host: "127.0.0.1", port: port + 4, path: p, method, headers }, (r) => { r.resume(); r.on("end", () => resolve(r)); });
+        rq.on("error", reject);
+        rq.end();
+    });
+    const hints = path.join(tmp, "hints");
+    const run = async (corsArg, fn) => {
+        const srv = spawn(process.execPath, [path.join(here, "index-server.mjs"), "--port", String(port + 4), "--games", games, "--index-dir", path.join(tmp, "idx-c"), "--hints-dir", hints, ...(corsArg ? ["--cors", corsArg] : [])], { stdio: ["ignore", "pipe", "pipe"] });
+        try {
+            for (let i = 0; i < 50; i++) { try { await raw("/", "GET", {}); break; } catch { await sleep(100); } }
+            await fn();
+        } finally {
+            srv.kill();
+            await sleep(200);
+        }
+    };
+    const hint = "/emulatorstream/hints/dos/Good%20Game.zip.json";
+    await run(null, async () => {
+        const r = await raw(hint, "GET", { Origin: "https://page.example" });
+        ok(r.statusCode === 200 && !r.headers["access-control-allow-origin"], "cors: off by default");
+        const o = await raw(hint, "OPTIONS", { Origin: "https://page.example" });
+        ok(o.statusCode === 405, "cors: no preflight when off", o.statusCode);
+    });
+    await run("https://page.example, https://other.example", async () => {
+        let r = await raw(hint, "GET", { Origin: "https://page.example" });
+        ok(r.headers["access-control-allow-origin"] === "https://page.example" && r.headers["access-control-allow-credentials"] === "true" && /Content-Range/.test(r.headers["access-control-expose-headers"] || ""), "cors: listed origin allowed");
+        r = await raw(hint, "GET", { Origin: "https://evil.example" });
+        ok(r.statusCode === 200 && !r.headers["access-control-allow-origin"], "cors: other origin gets no CORS");
+        const o = await raw("/emulatorstream/idx/dos/x.zip.esidx", "OPTIONS", { Origin: "https://other.example", "Access-Control-Request-Headers": "range" });
+        ok(o.statusCode === 204 && /Range/.test(o.headers["access-control-allow-headers"] || ""), "cors: preflight", o.statusCode);
+        const e = await raw("/emulatorstream/idx/dos/x.zip.esidx", "OPTIONS", { Origin: "https://evil.example" });
+        ok(e.statusCode === 405, "cors: no preflight for other origin", e.statusCode);
+    });
+    await run("*", async () => {
+        const r = await raw(hint, "GET", { Origin: "https://any.example" });
+        ok(r.headers["access-control-allow-origin"] === "*" && !r.headers["access-control-allow-credentials"], "cors: * without credentials");
+    });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;
