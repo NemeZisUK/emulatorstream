@@ -5,7 +5,23 @@ the player's browser, but the game is **read from the server only as it's needed
 front and **no copy of the game is kept on the device** (no IndexedDB / Cache Storage copy). It works with any plain HTTP
 server that supports `Range`; server helpers are optional.
 
-- Status: early development (0.1.0-dev). Fork-specific docs are in [`docs/emulatorstream/`](docs/emulatorstream/).
+- Status: early development (0.1.0-dev).
+- **Start here: [`docs/embedding.md`](docs/embedding.md)**: minimal page, every `EJS_*` setting, server checklist.
+  Topic guides: [streaming protocol](docs/streaming-protocol.md), [streaming settings](docs/streaming-settings.md),
+  [cross-origin isolation](docs/cross-origin-isolation.md), [saves](docs/saves.md), [storage API](docs/storage-api.md),
+  [BIOS](docs/bios.md), [DOS launch hints](docs/dos-launch.md), [seek index](docs/seek-index.md),
+  [RetroAchievements](docs/retroachievements.md), [RomM](docs/romm.md).
+- Self-hosted example (serve the `data/` folder yourself):
+  ```html
+  <div id="game"></div>
+  <script>
+    EJS_player = "#game";
+    EJS_core = "psx";
+    EJS_gameUrl = "https://games.example/psx/game.chd";   // streamed by HTTP Range
+    EJS_pathtodata = "/emulatorstream/data/";
+  </script>
+  <script src="/emulatorstream/data/loader.js"></script>
+  ```
 - Ships no games, BIOS files or ROMs.
 - Differences from upstream so far: own name in the UI; **no requests to `cdn.emulatorjs.org`** unless the host sets
   `EJS_cdnFallback = true` (core fallback) or `EJS_upstreamUpdateCheck = true` (version check). Self-host the cores.
@@ -50,6 +66,9 @@ We use a specific versioning system to help you choose the right build for your 
 3.  **Nightly** - Contains the latest code and the latest cores. Cores are updated daily. **This version is not recommended for production use as it is the main development branch.**
 
 ### CDN Integration
+> **EmulatorStream.js:** the upstream CDN serves stock EmulatorJS, not this fork. Self-host `data/` instead (see
+> [`docs/embedding.md`](docs/embedding.md)).
+
 EmulatorJS provides a public CDN at `https://cdn.emulatorjs.org/`. You can access any version by setting the data path and loader.js accordingly.
 
 ```javascript

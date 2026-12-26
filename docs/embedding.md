@@ -1,0 +1,252 @@
+# Embedding EmulatorStream.js
+
+How to put EmulatorStream.js on any web page, which settings exist, and what the game server has to do. Topic guides go
+deeper: [streaming protocol](streaming-protocol.md), [streaming settings](streaming-settings.md),
+[cross-origin isolation](cross-origin-isolation.md), [saves](saves.md), [storage API](storage-api.md), [BIOS](bios.md),
+[DOS launch hints](dos-launch.md), [seek index](seek-index.md), [RetroAchievements](retroachievements.md), [RomM](romm.md).
+
+## 1. Minimal page
+
+Self-host the `data/` folder (loader, emulator, cores). EmulatorStream.js never loads anything from
+`cdn.emulatorjs.org` unless you turn that on.
+
+```html
+<div style="width:640px;height:480px;max-width:100%">
+  <div id="game"></div>
+</div>
+<script>
+  EJS_player = "#game";                         // element the player goes in
+  EJS_core = "psx";                             // system or core name
+  EJS_gameUrl = "https://games.example/psx/Alien Trilogy (USA).chd";
+  EJS_pathtodata = "/emulatorstream/data/";     // where data/ is served (default: the loader's folder)
+</script>
+<script src="/emulatorstream/data/loader.js"></script>
+```
+
+That's all a CHD, ISO, CSO, PBP, bin/cue set or big zip needs to stream: the player probes the server for `Range`
+support and reads only the blocks the core asks for. Servers without `Range` still work (the game loads whole into RAM,
+if it fits).
+
+**With a manifest** (multi-disc sets, cue/bin sets, zip index, hashes, launch hints) set `EJS_gameManifest` instead of
+`EJS_gameUrl`. The manifest picks the system and core when it names them. Make manifests with
+`node tools/emulatorstream/manifest.mjs generate` (see [streaming-protocol.md](streaming-protocol.md) §2).
+
+```js
+EJS_player = "#game";
+EJS_gameManifest = "https://games.example/manifests/Retaliation.json";
+EJS_pathtodata = "/emulatorstream/data/";
+```
+
+## 2. Already running EmulatorJS?
+
+EmulatorStream.js keeps the EmulatorJS page API. To switch an existing EmulatorJS site, replace its `data/` folder with
+ours (loader, `emulator.min.js`, `cores/`, `compression/`, `localization/`, `bios/`) and keep the page as it is. Things that behave
+differently:
+
+- Games are no longer stored in IndexedDB. `EJS_CacheLimit` / `EJS_cacheConfig` now only apply to cores.
+- No `cdn.emulatorjs.org` requests: ship every core your page uses, or set `EJS_cdnFallback = true`.
+- Saves go into a per-game folder and the storage you choose (§3.4); old EmulatorJS saves are moved in once.
+- Cores that need threads (PSP, DOSBox Pure, Amiga CD32/CDTV, YabaSanshiro, 3DS) need a cross-origin isolated page (§4.3).
+- Game zips are streamed or mounted member by member instead of being unpacked in JavaScript. RAR is not supported.
+
+## 3. Settings
+
+Set these as globals before `loader.js` runs (they are read once the emulator script has loaded, so a host may still set
+them while the loader is loading). Unset = default.
+
+### 3.1 Required
+
+| Global | Value |
+|---|---|
+| `EJS_player` | CSS selector of the element the player goes in. |
+| `EJS_gameUrl` | URL of the game file (or a `File`/`Blob`). Not needed with `EJS_gameManifest`. |
+| `EJS_core` | System name (`psx`, `segaCD`, `pce`, `amiga`, `dos`, …) or a core name (`mednafen_psx_hw`). Optional with a manifest that names the system. |
+
+### 3.2 Game source and streaming
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_gameManifest` | none | URL of a streaming manifest, or the manifest object itself ([streaming-protocol.md](streaming-protocol.md) §2). |
+| `EJS_streamAuth` | none | `{ type: "bearer", token }` or `{ type: "bearer", getToken: async () => token }` for game requests ([streaming-protocol.md](streaming-protocol.md) §2.6). Cookies just work on the same origin. |
+| `EJS_streamMode` | `"auto"` | `"auto"`, `"stream"` (stream wherever the server allows) or `"whole"` (load everything into RAM before start). |
+| `EJS_streamLock` | `false` | `true` = the player can't change any streaming setting; or a list of the ones to lock (`["mode", "cacheSize"]`). |
+| `EJS_streamCacheSize` | auto | RAM block cache in MB (auto = RAM budget / 16, 32-128 MB). |
+| `EJS_streamMemoryBudget` | deviceMemory / 4 | RAM budget in MB (256-2048) used for "too big for RAM" checks. |
+| `EJS_streamPreload` | `false` | After start, fetch the streamed files whole into RAM in the background (never stored). |
+| `EJS_streamGameUrl` | auto | `false` = never stream a plain `EJS_gameUrl`; `true` = probe any plain URL, whatever the core. |
+| `EJS_zipMembers` | `true` | `false` = load game zips whole instead of mounting their members. |
+| `EJS_lazyDiscs` | `true` | `false` = fetch every disc/disk of a set before start. |
+| `EJS_autoDiscSwap` | `true` | Manifest auto-swap rules + floppy "insert disk" detector. The player setting wins unless locked. |
+| `EJS_seekIndexBase` | none | Folder URL holding seek indexes (`.esidx`) for big DOS/CD32 zips; `false` = never ask for one. Used by host profiles ([romm.md](romm.md)). |
+| `EJS_gameParentUrl` | none | Parent ROM set (MAME/FBNeo clones). |
+| `EJS_gamePatchUrl` | none | IPS/BPS/UPS patch applied at load. |
+| `EJS_gameName` | file name | Name shown in the UI and used for exported saves/screenshots. |
+| `EJS_gameID` | none | Host's game id (part of the save key, §3.4). |
+| `EJS_dontExtractRom` | `false` | `true` = hand archives to the core as they are. |
+| `EJS_disableCue` | `false` | `true` = don't generate a cue sheet for loose disc images. |
+| `EJS_externalFiles` | none | `{ "/path/in/core/fs": "url" }`: extra files written into the core's filesystem before start. |
+| `EJS_loadStateURL` | none | State file loaded at start. |
+
+### 3.3 BIOS
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_biosUrl` | none | BIOS file URL, a zip of several, or a list of both. Known dumps are recognised by md5 and renamed to what the core reads ([bios.md](bios.md)). |
+| `EJS_biosCheck` | `true` | `false` = skip the md5 check and the "BIOS missing" error. |
+| `EJS_freeBios` | `true` | `false` = never fall back to the shipped free BIOS files (EmuTOS, C-BIOS). |
+| `EJS_dontExtractBIOS` | `false` | `true` = pass a BIOS zip to the core unopened. |
+
+### 3.4 Saves and states
+
+Saves and states are the player's data, the one thing that is kept. Details in [saves.md](saves.md) and
+[storage-api.md](storage-api.md).
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_saveKey` | derived | Explicit save key for this game (wins over manifest id, `EJS_gameID`, file hash, URL, name). |
+| `EJS_saveAccount` | none | Signed-in user's id; saves are kept per account. With no account on local storage the player shows "Not signed in: saves stay on this device". |
+| `EJS_storage` | none | Host object `{ list, get, put, remove }` that stores saves (e.g. the site's own account API). |
+| `EJS_storageUrl` | none | REST save store URL (reference server: `savestore-server.mjs`). |
+| `EJS_storageToken` / `EJS_storageGetToken` | none | Bearer token, or async function returning one, for the REST store. |
+| `EJS_storageCredentials` | `"same-origin"` | `fetch` credentials mode for the REST store (`"include"` for cookies cross-origin). |
+| `EJS_saveStorage` | `"local"` | `"none"` = keep saves in memory for the visit only. Ignored when `EJS_storage` / `EJS_storageUrl` is set. |
+| `EJS_saveNotice` | `true` | `false` = hide the "Not signed in" notice. |
+| `EJS_autoSaveState` | `false` | `true` = write the `auto` state slot on exit / tab hidden and resume from it. |
+| `EJS_saveDisks` | `true` | `false` = floppy/disk writes stay in memory for the visit. |
+| `EJS_fixedSaveInterval` | none | Save RAM flush interval in ms, fixed (hides the player setting). |
+
+### 3.5 Threads and cross-origin isolation
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_threads` | auto | Auto = threads only for games that need them on an isolated page. `true` / `false` forces it (`true` on a non-isolated page falls back to one thread with a warning). |
+| `EJS_coiServiceWorker` | none | URL of `coi-sw.js` (or `true` = next to the page) to isolate a page whose server can't send COOP/COEP; `false` unregisters it ([cross-origin-isolation.md](cross-origin-isolation.md)). |
+
+### 3.6 DOS
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_dosLaunch` | none | DOSBox Pure launch hint object (program, CD to insert, keys, settings, variants) ([dos-launch.md](dos-launch.md)). Wins over the manifest's `dosLaunch`. |
+| `EJS_dosLaunchBase` | none | Folder URL holding launch hints (`<library path>.json`); `false` = never ask. Used by host profiles. |
+| `EJS_disableBatchBootup` | `false` | `true` = don't generate a boot batch file for DOS games the core doesn't mount itself. |
+
+### 3.7 RetroAchievements
+
+See [retroachievements.md](retroachievements.md). Achievements are softcore only until RetroAchievements approves the
+client.
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_raProxy` | none | URL of the RA API proxy (`ra-proxy.mjs`). Without it achievements are off. |
+| `EJS_raUser` + `EJS_raToken` | none | Player's RA user name + login token from the host's account system (never a password). |
+| `EJS_raAccount` | none | Function returning `{ user, token }` (or a promise), called once before start. |
+| `EJS_raLogin` | `true` | `false` = hide the player's own RA sign-in. |
+| `EJS_raHash` | none | RA game hash, or a function `(discPath) => hash`. Wins over the manifest `raHash`. |
+| `EJS_raBadges` | `true` | `false` = don't download badge images. |
+| `EJS_raHardcore` | `false` | Ask for hardcore mode (no effect until the client is approved). |
+| `EJS_raHardcoreTest` | `false` | Test-only: apply the hardcore rules (blocked state loads, rewind, cheats) before approval. |
+| `EJS_achievements` | `true` | `false` = achievements off even with a proxy. |
+
+### 3.8 Host profile
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_host` | auto | Host profile name (`"romm"`). Auto-detected for RomM from its content URLs. A profile fills in defaults (save storage, threads, BIOS list, index/hint folders); anything the page sets itself wins. |
+
+### 3.9 Player look and controls (EmulatorJS)
+
+| Global | Value |
+|---|---|
+| `EJS_color` | Accent colour (`"#1AAFFF"`). |
+| `EJS_backgroundImage` / `EJS_backgroundBlur` / `EJS_backgroundColor` | Start screen background. |
+| `EJS_startButtonName` / `EJS_alignStartButton` | Start button text; `"top"`, `"center"` or `"bottom"`. |
+| `EJS_startOnLoaded` | `true` = start without the start button (browsers may block sound until a click). |
+| `EJS_fullscreenOnLoaded` | `true` = go fullscreen at start. |
+| `EJS_volume` | 0-1. |
+| `EJS_language` / `EJS_disableAutoLang` | UI language (`"de-DE"`, default = browser language); `EJS_disableAutoLang = false` loads no language file (English UI). |
+| `EJS_Buttons` | Show/hide toolbar buttons (`{ saveState: false, … }`). |
+| `EJS_hideSettings` | List of setting ids to hide from the menu. |
+| `EJS_defaultControls` | Default key/pad mapping per player. |
+| `EJS_controlScheme` | Button labels style (`"nes"`, `"snes"`, …). |
+| `EJS_VirtualGamepadSettings` | Touch gamepad layout. |
+| `EJS_videoRotation` | 0-3 (×90°). |
+| `EJS_shaders` | Extra shaders (`{ name: source }`). |
+| `EJS_defaultOptions` | Default values of player/core settings (`{ "beetle_psx_hw_renderer": "software" }`). |
+| `EJS_coreOpts` | Core option defaults merged into the core's own table. |
+| `EJS_retroarchOpts` | Extra RetroArch menu options. |
+| `EJS_cheats` / `EJS_cheatPath` | Cheat codes list; cheat file URL. |
+| `EJS_screenCapture` | Screenshot/recording settings. |
+| `EJS_noAutoFocus` | `true` = don't focus the player. |
+| `EJS_disableLocalStorage` | `true` = don't keep player settings in localStorage. |
+| `EJS_disableAutoUnload` | `true` = keep running when the page is hidden. |
+| `EJS_askBeforeExit` | `false` = no "are you sure" on exit. |
+| `EJS_softLoad` | Seconds after start at which the game is restarted once (for cores that need a reset after boot). |
+| `EJS_browserMode` | Force the mobile (`1`) or desktop (`2`) UI. |
+| `EJS_netplayServer` / `EJS_netplayICEServers` | Netplay server URL and ICE servers. |
+| `EJS_AdUrl` / `EJS_AdMode` / `EJS_AdTimer` / `EJS_AdSize` | Upstream ad frame (off unless set). |
+
+### 3.10 Loading and paths
+
+| Global | Default | Value |
+|---|---|---|
+| `EJS_pathtodata` | loader's folder | URL of the `data/` folder. (Upstream docs spell it `EJS_pathToData`; the loader reads `EJS_pathtodata`.) |
+| `EJS_paths` | none | `{ "file name": "url" }`: serve single data files (cores, languages, free BIOS) from elsewhere. |
+| `EJS_forceLegacyCores` | `false` | `true` = always use the non-WebGL2 core builds. |
+| `EJS_CacheLimit` / `EJS_cacheConfig` | 4 GB, on | Core cache in IndexedDB (`{ enabled, cacheMaxSizeMB, cacheMaxAgeMins }`). Games are never cached. |
+| `EJS_cdnFallback` | `false` | `true` = fetch a core from `cdn.emulatorjs.org` when the local one is missing. |
+| `EJS_upstreamUpdateCheck` | `false` | `true` = ask upstream for a newer EmulatorJS version (localhost/debug only). |
+| `EJS_DEBUG_XX` | `false` | `true` = load the unminified sources and log details. |
+
+### 3.11 Events
+
+Set a function before the loader runs; it is attached with `EJS_emulator.on(…)`. More events (`discchange`,
+`stateSaved`, `bios`, `achievement`, …) can be attached to `EJS_emulator` directly once it exists.
+
+| Global | Called when |
+|---|---|
+| `EJS_ready` | Player is ready (core loaded, before start). |
+| `EJS_onGameStart` | Game has started. |
+| `EJS_onSaveState` / `EJS_onLoadState` | State saved / loaded. |
+| `EJS_onSaveSave` / `EJS_onLoadSave` | Save file exported / imported. |
+| `EJS_onSaveUpdate` | Save RAM changed (enables the save-update event). |
+| `EJS_onExit` | Player exited. |
+
+Set by the loader: `EJS_emulator` (the running instance) and `EJS_adBlocked(url, del)`.
+
+## 4. Server checklist
+
+### 4.1 Game files
+- **`Range` requests** (`206 Partial Content`, `Accept-Ranges: bytes`). nginx, Caddy, Apache, `http-server`, S3/R2 all do this.
+  Without it games load whole.
+- **Strong `ETag`** (or none). Weak ETags are fine but not used for `If-Range`.
+- **`Cache-Control: no-store`** on game and BIOS files, so the browser HTTP cache keeps no copy (sync range reads can't
+  ask for no-store themselves).
+
+### 4.2 Cross-origin game server
+When games come from another origin than the page:
+- `Access-Control-Allow-Origin` (the page origin, or `*` without cookies) + `Access-Control-Allow-Credentials: true` for cookies.
+- `Access-Control-Allow-Headers: Range, If-Range, Authorization` and answer the `OPTIONS` preflight.
+- **`Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, ETag`**. Without it the player can't
+  see range replies and stops with a CORS message.
+
+### 4.3 Threads (PSP, DOSBox Pure, CD32/CDTV, YabaSanshiro, 3DS)
+- The page needs **HTTPS** (or localhost) plus `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`). Cross-origin game servers then also need
+  CORS (above) or `Cross-Origin-Resource-Policy: cross-origin`.
+- Can't set headers? Serve `data/coi-sw.js` and set `EJS_coiServiceWorker` (one reload on the first visit).
+- Server examples (nginx, Caddy, Apache): [cross-origin-isolation.md](cross-origin-isolation.md).
+
+### 4.4 Optional helpers
+None are required. Tools in `tools/emulatorstream/`:
+- `manifest.mjs`: makes manifests (disc sets, zip index, hashes, RA hash).
+- `seekindex.mjs` / `indexer.mjs`: seek indexes for big Deflate zips (DOS, CD32).
+- `index-server.mjs`: serves seek indexes and DOS launch hints from their own folders.
+- `exo-hints.mjs`: DOS launch hints from eXoDOS metadata.
+- `savestore-server.mjs`: reference REST save store.
+- `ra-proxy.mjs`: RetroAchievements API proxy.
+- `dev-server.mjs`: test server with all of the above (throttle/latency flags for testing).
+
+## 5. What the player never does
+- Store game, BIOS or disc data on the device (no IndexedDB/Cache Storage copy, no HTTP cache with `no-store`).
+- Write to the game server (disk writes and saves go to the storage you chose).
+- Contact `cdn.emulatorjs.org` or any other third party unless you set an option that does.
