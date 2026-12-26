@@ -31,6 +31,8 @@ check("restart explicit true", S.needsRestart({ id: "x", restart: true }));
 check("restart empty", !S.needsRestart());
 check("strip", S.stripRestart("Rewind Enabled (Requires restart)") === "Rewind Enabled");
 check("strip middle", S.stripRestart("A (Requires restart) B") === "A B");
+check("restart title bare", S.needsRestart({ id: "x", title: "Force HLE BIOS (restart)" }));
+check("strip bare", S.stripRestart("Force HLE BIOS (restart)") === "Force HLE BIOS");
 check("strip none", S.stripRestart("Shaders") === "Shaders");
 check("strip null", S.stripRestart(null) === "");
 

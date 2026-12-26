@@ -7,12 +7,12 @@ export const RESTART_IDS = new Set([
     "pcsx_rearmed_bios", "yabause_force_hle_bios", "mgba_use_bios"
 ]);
 
-const RESTART_TEXT = /\((?:requires|needs) restart\)/i;
+const RESTART_TEXT = /\((?:(?:requires|needs) )?restart\)/i;
 // Core option info text that says a change waits for a restart / reload
 const RESTART_INFO = /\b(?:requires?|needs?|after|on|until)\s+(?:a\s+|the\s+)?(?:core\s+|content\s+|game\s+)?(?:restart|reload|reboot)|\brestart(?:ing)?\s+(?:the\s+)?(?:core|content|game|emulator)\b|\btakes?\s+effect\s+(?:on|after|at)\s+(?:the\s+)?next\b/i;
 
 export function stripRestart(title) {
-    return String(title || "").replace(/\s*\((?:requires|needs) restart\)\s*/ig, " ").trim();
+    return String(title || "").replace(/\s*\((?:(?:requires|needs) )?restart\)\s*/ig, " ").trim();
 }
 
 /** Whether a setting needs a restart to apply: { id, title, info, restart (host/explicit flag) } */
