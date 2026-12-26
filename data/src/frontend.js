@@ -5,6 +5,11 @@ import { padButtonName, padBindings, padPictureSvg, keyCapName, labelToIndex } f
 import { biosPanelRows, biosSummary, missingCopyText } from "./biospanel.js";
 import { browserCards, newestCard, relativeTime, fullDate, formatSize, gridMove, navInput, activateAction } from "./statebrowser.js";
 import { needsRestart, stripRestart, factoryDefault, isChanged, shortInfo, searchSettings, changedCount, publicEntry, groupCoreOptions } from "./settingsui.js";
+import { normalizeTheme, themeVars, contrastWarnings, resolveUi, toTriplet, THEME_PRESETS, UI_PREF_IDS, UI_SCALES, DEFAULT_PRIMARY } from "./theme.js";
+import { EJS_MenuNav } from "./menunavui.js";
+
+const UI_PREFS_KEY = "EmulatorStream-ui";
+const PRESET_NAMES = { default: "Default", romm: "RomM", terminal: "Terminal", contrast: "High contrast" };
 
 import "./vendor/nipplejs.js";
 
@@ -83,9 +88,11 @@ class EJS_Frontend {
     showError(text, suffix) {
         this.textElem.innerText = this.localizeAll(text) + (suffix || "");
         this.textElem.classList.add("ejs_error_text");
+        this.textElem.setAttribute("role", "alert");
         this.setupSettingsMenu();
     }
     failedToStart() {
+        this.menuFailed = true;
         this.menu.failedToStart();
         this.handleResize();
     }
@@ -214,11 +221,163 @@ class EJS_Frontend {
             }
             return null;
         }
-        if (!color || getColor(color) === null) {
-            this.elements.parent.setAttribute("style", "--ejs-primary-color: 26,175,255;");
-            return;
+        this.elements.parent.style.setProperty("--ejs-primary-color", getColor(color) || "26, 175, 255");
+    }
+    /** Player UI choices kept for every game in this browser: { theme, scale, motion, contrast } */
+    loadUiPrefs() {
+        if (this.uiPrefsCache) return this.uiPrefsCache;
+        let p = {};
+        try {
+            if (window.localStorage && !this.ejs.config.disableLocalStorage) p = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || "{}") || {};
+        } catch (e) {}
+        this.uiPrefsCache = (p && typeof p === "object") ? p : {};
+        return this.uiPrefsCache;
+    }
+    saveUiPrefs(prefs) {
+        const clean = {};
+        for (const k of Object.keys(UI_PREF_IDS)) if (prefs[k] && prefs[k] !== "auto") clean[k] = String(prefs[k]);
+        this.uiPrefsCache = clean;
+        try {
+            if (window.localStorage && !this.ejs.config.disableLocalStorage) localStorage.setItem(UI_PREFS_KEY, JSON.stringify(clean));
+        } catch (e) {}
+    }
+    mediaPrefs() {
+        const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
+        return { reduceMotion: mq("(prefers-reduced-motion: reduce)"), forcedColors: mq("(forced-colors: active)"), moreContrast: mq("(prefers-contrast: more)") };
+    }
+    /** Host theme (EJS_theme / EJS_color) + player choices -> CSS variables, classes and logo */
+    applyTheme() {
+        const ejs = this.ejs;
+        const cfg = ejs.config;
+        const root = this.elements.parent;
+        const ui = resolveUi({ uiScale: cfg.uiScale, reducedMotion: cfg.reducedMotion, highContrast: cfg.highContrast, themeLock: cfg.themeLock === true },
+            this.loadUiPrefs(), this.mediaPrefs());
+        const fallback = (ejs.hostProfile && ejs.hostProfile.theme) || "default";
+        const hostLogo = cfg.theme && typeof cfg.theme === "object" ? cfg.theme.logo : undefined;
+        let norm = ui.theme ? normalizeTheme({ preset: ui.theme, logo: hostLogo }, null, fallback) : normalizeTheme(cfg.theme, cfg.color, fallback);
+        const values = { ...norm.values };
+        if (ui.highContrast) Object.assign(values, normalizeTheme("contrast").values);
+        const vars = themeVars({ values });
+        for (const name of Object.keys(vars)) {
+            if (vars[name] === null) root.style.removeProperty(name);
+            else root.style.setProperty(name, vars[name]);
         }
-        this.elements.parent.setAttribute("style", "--ejs-primary-color:" + getColor(color) + ";");
+        if (!values.primary) root.style.setProperty("--ejs-primary-color", toTriplet(DEFAULT_PRIMARY));
+        for (const p of Object.keys(THEME_PRESETS)) root.classList.toggle("ejs_theme_" + p, p === norm.preset);
+        root.classList.toggle("ejs_themed_radius", !!values.radius);
+        root.classList.toggle("ejs_high_contrast", ui.highContrast);
+        root.classList.toggle("ejs_reduce_motion", ui.reduceMotion);
+        root.classList.toggle("ejs_ui_scaled", ui.scale !== 1);
+        if (ui.scale !== 1) root.style.setProperty("--ejs-ui-scale", String(ui.scale));
+        else root.style.removeProperty("--ejs-ui-scale");
+        const warnings = [...norm.warnings, ...contrastWarnings({ values })];
+        const key = warnings.join("|");
+        if (warnings.length && key !== this.themeWarned) {
+            this.themeWarned = key;
+            warnings.forEach((w) => console.warn("[EmulatorStream] " + w));
+        }
+        this.themeState = { preset: norm.preset, values, logo: norm.logo, ui, warnings };
+        this.renderLogo();
+        if (!this.mediaWatch && window.matchMedia) {
+            this.mediaWatch = true;
+            for (const q of ["(prefers-reduced-motion: reduce)", "(forced-colors: active)", "(prefers-contrast: more)"]) {
+                const m = window.matchMedia(q);
+                const fn = () => this.applyTheme();
+                if (m.addEventListener) m.addEventListener("change", fn);
+                else if (m.addListener) m.addListener(fn);
+            }
+        }
+        const info = this.themeInfo();
+        ejs.callEvent("theme", info);
+        return info;
+    }
+    themeInfo() {
+        const s = this.themeState;
+        if (!s) return null;
+        return {
+            preset: s.preset, values: { ...s.values }, logo: s.logo ? { ...s.logo } : null,
+            scale: s.ui.scale, reducedMotion: s.ui.reduceMotion, highContrast: s.ui.highContrast, forcedColors: s.ui.forcedColors,
+            playerTheme: s.ui.theme, locked: this.ejs.config.themeLock === true, presets: Object.keys(THEME_PRESETS),
+            prefs: { ...this.loadUiPrefs() }, warnings: [...s.warnings]
+        };
+    }
+    /** Player UI choices; prefs = { theme, scale, motion, contrast } ("auto" clears one) */
+    setUiPrefs(prefs) {
+        const next = { ...this.loadUiPrefs() };
+        for (const k of Object.keys(UI_PREF_IDS)) if (prefs && k in prefs) next[k] = prefs[k];
+        this.saveUiPrefs(next);
+        return this.applyTheme();
+    }
+    renderLogo() {
+        const logo = this.themeState && this.themeState.logo;
+        const make = (cls, height) => {
+            const img = this.ejs.createElement("img");
+            img.classList.add("ejs_logo");
+            img.src = logo.url;
+            img.alt = logo.alt || "";
+            img.draggable = false;
+            if (height) img.style.height = height + "px";
+            let el = img;
+            if (logo.href) {
+                el = this.ejs.createElement("a");
+                el.href = logo.href;
+                el.target = "_blank";
+                el.rel = "noopener";
+                if (logo.alt) el.setAttribute("aria-label", logo.alt);
+                el.appendChild(img);
+            }
+            const box = this.ejs.createElement("div");
+            box.classList.add(cls);
+            box.appendChild(el);
+            return box;
+        };
+        if (this.logoStart) this.logoStart.remove();
+        if (this.logoMenu) this.logoMenu.remove();
+        this.logoStart = this.logoMenu = null;
+        if (!logo) return;
+        if ((logo.place === "both" || logo.place === "start") && !this.ejs.started && !this.ejs.failedToStart) {
+            this.logoStart = make("ejs_logo_start", logo.height);
+            this.elements.parent.appendChild(this.logoStart);
+            if (!this.logoStartHook) {
+                this.logoStartHook = true;
+                this.ejs.on("start", () => {
+                    if (this.logoStart) this.logoStart.remove();
+                    this.logoStart = null;
+                });
+            }
+        }
+        if ((logo.place === "both" || logo.place === "menu") && this.elements.menu) {
+            this.logoMenu = make("ejs_logo_menu");
+            this.elements.menu.insertBefore(this.logoMenu, this.elements.menu.firstChild);
+        }
+    }
+    /** Settings -> Accessibility: theme, menu size, reduce motion, high contrast */
+    addAccessibilityMenu(createSettingParent, addToMenu, home) {
+        const loc = (t) => this.localization(t);
+        const prefs = this.loadUiPrefs();
+        const menu = createSettingParent(true, "Accessibility", home);
+        const auto = (label) => ({ "auto": loc(label) });
+        if (this.ejs.config.themeLock !== true) {
+            const opts = auto("Site default");
+            for (const p of Object.keys(THEME_PRESETS)) opts[p] = loc(PRESET_NAMES[p] || p);
+            addToMenu(loc("Theme"), UI_PREF_IDS.theme, opts, prefs.theme || "auto", menu, true, null, { factory: "auto" });
+        }
+        const sizes = auto("Site default");
+        for (const s of UI_SCALES) sizes[s] = Math.round(Number(s) * 100) + "%";
+        addToMenu(loc("Menu Size"), UI_PREF_IDS.scale, sizes, prefs.scale || "auto", menu, true, null, { factory: "auto" });
+        const tri = { "auto": loc("Follow device"), "on": loc("On"), "off": loc("Off") };
+        addToMenu(loc("Reduce Motion"), UI_PREF_IDS.motion, tri, prefs.motion || "auto", menu, true, null, { factory: "auto" });
+        addToMenu(loc("High Contrast"), UI_PREF_IDS.contrast, tri, prefs.contrast || "auto", menu, true, null, { factory: "auto" });
+        const nav = this.menuNav ? this.menuNav.info() : null;
+        const parts = [];
+        if (nav && nav.menuKey) parts.push(loc("Keyboard") + ": " + nav.menuKey);
+        if (nav && nav.padMenu) parts.push(loc("Gamepad") + ": Select + Start / Home");
+        if (parts.length) {
+            const row = this.ejs.createElement("div");
+            row.classList.add("ejs_setting_about");
+            row.innerText = loc("Open the menu") + " - " + parts.join(" · ");
+            menu.appendChild(row);
+        }
     }
     setupAds(ads, width, height) {
         const div = this.ejs.createElement("div");
@@ -279,6 +438,22 @@ class EJS_Frontend {
         this.createControlSettingMenu();
         this.createCheatsMenu();
         this.setVirtualGamepad();
+        this.menuNav = new EJS_MenuNav(this);
+        this.renderLogo();
+        this.setupA11y();
+        // Capture phase: menu keys are handled before game input sees them
+        this.elements.parent.addEventListener("keydown", (e) => {
+            if (this.popupKeyHandler || (this.isRemapping && this.isRemapping())) return;
+            if (this.menuNav.active() && this.menuNav.clickableKey(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+            if (this.menuNav.handleKey(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }, true);
         this.ejs.addEventListener(this.elements.parent, "keydown keyup", this.ejs.keyChange.bind(this.ejs));
         this.ejs.addEventListener(this.elements.parent, "mousedown touchstart", (e) => {
             if (document.activeElement !== this.elements.parent && this.ejs.config.noAutoFocus !== true) this.elements.parent.focus();
@@ -359,6 +534,45 @@ class EJS_Frontend {
             })
         });
     }
+    // Roles, live regions and keyboard reach for the player UI
+    setupA11y() {
+        const root = this.elements.parent;
+        root.setAttribute("role", "application");
+        root.setAttribute("aria-roledescription", "emulator");
+        root.setAttribute("aria-label", this.ejs.config.gameName ? this.ejs.config.gameName + " - " + this.ejs.es_name : this.ejs.es_name);
+        if (this.menuNav && this.menuNav.menuKey) root.setAttribute("aria-keyshortcuts", this.menuNav.menuKeyText());
+        this.canvas.setAttribute("role", "img");
+        this.canvas.setAttribute("aria-label", this.ejs.config.gameName || this.localization("Game screen"));
+        if (this.elements.menu) {
+            this.elements.menu.setAttribute("role", "toolbar");
+            this.elements.menu.setAttribute("aria-label", this.localization("Emulator menu"));
+        }
+        if (this.settingsMenu) this.settingsMenu.setAttribute("aria-label", this.localization("Settings"));
+        let queued = false;
+        const fix = () => {
+            queued = false;
+            if (this.menuNav) this.menuNav.fixClickables(root);
+        };
+        this.a11yObserver = new MutationObserver(() => {
+            if (queued) return;
+            queued = true;
+            Promise.resolve().then(fix);
+        });
+        this.a11yObserver.observe(root, { childList: true, subtree: true });
+        fix();
+    }
+    /** Short notice for screen readers only */
+    announce(text) {
+        if (!this.srLive) {
+            this.srLive = this.ejs.createElement("div");
+            this.srLive.classList.add("ejs_sr_only");
+            this.srLive.setAttribute("role", "status");
+            this.srLive.setAttribute("aria-live", "polite");
+            this.elements.parent.appendChild(this.srLive);
+        }
+        this.srLive.textContent = "";
+        setTimeout(() => { this.srLive.textContent = text; }, 50);
+    }
     setElements(element) {
         const game = this.ejs.createElement("div");
         const elem = document.querySelector(element);
@@ -418,6 +632,8 @@ class EJS_Frontend {
     createText() {
         this.textElem = this.ejs.createElement("div");
         this.textElem.classList.add("ejs_loading_text");
+        this.textElem.setAttribute("role", "status");
+        this.textElem.setAttribute("aria-live", "polite");
         if (typeof this.ejs.config.backgroundImg === "string") this.textElem.classList.add("ejs_loading_text_glow");
         this.textElem.innerText = this.localization("Loading...");
         this.elements.parent.appendChild(this.textElem);
@@ -426,6 +642,8 @@ class EJS_Frontend {
         if (!this.msgElem) {
             this.msgElem = this.ejs.createElement("div");
             this.msgElem.classList.add("ejs_message");
+            this.msgElem.setAttribute("role", "status");
+            this.msgElem.setAttribute("aria-live", "polite");
             this.msgElem.style.zIndex = "6";
             this.elements.parent.appendChild(this.msgElem);
         }
@@ -810,9 +1028,17 @@ class EJS_Frontend {
         if (!hidden) this.closePopup();
         const popup = this.ejs.createElement("div");
         popup.classList.add("ejs_popup_container");
+        popup.setAttribute("role", "dialog");
+        popup.setAttribute("aria-modal", "true");
         this.elements.parent.appendChild(popup);
         const title = this.ejs.createElement("h4");
         title.innerText = this.localization(popupTitle);
+        if (popupTitle) {
+            title.id = "ejs_dlg_" + Math.random().toString(36).slice(2, 9);
+            popup.setAttribute("aria-labelledby", title.id);
+        } else {
+            popup.setAttribute("aria-label", this.ejs.es_name);
+        }
         const main = this.ejs.createElement("div");
         main.classList.add("ejs_popup_body");
 
@@ -833,6 +1059,7 @@ class EJS_Frontend {
             }
             button.classList.add("ejs_button");
             button.innerText = this.localization(k);
+            if (k === "Close" || k === "Cancel") button.setAttribute("data-ejs-close", "");
             popup.appendChild(button);
         }
         if (!hidden) {
@@ -922,7 +1149,7 @@ class EJS_Frontend {
         let timeout = null;
         let ignoreEvents = false;
         const hide = () => {
-            if (this.ejs.paused || this.settingsMenuOpen || this.disksMenuOpen) return;
+            if (this.ejs.paused || this.settingsMenuOpen || this.disksMenuOpen || (this.menuNav && this.menuNav.navMode)) return;
             this.elements.menu.classList.add("ejs_menu_bar_hidden");
         }
 
@@ -1240,12 +1467,16 @@ class EJS_Frontend {
             diskButton[1].classList.toggle("ejs_svg_rotate", this.disksMenuOpen);
             this.disksMenu.style.display = this.disksMenuOpen ? "" : "none";
             diskButton[2].classList.toggle("ejs_disks_text", this.disksMenuOpen);
+            diskButton[0].setAttribute("aria-expanded", String(this.disksMenuOpen));
             if (this.disksMenuOpen) this.refreshDiscMenu();
         }, this.diskParent, true);
+        diskButton[0].setAttribute("aria-haspopup", "true");
+        diskButton[0].setAttribute("aria-expanded", "false");
         this.diskButtonParts = diskButton;
         this.elements.menu.appendChild(this.diskParent);
         this.closeDisksMenu = () => {
             if (!this.disksMenu) return;
+            diskButton[0].setAttribute("aria-expanded", "false");
             this.disksMenuOpen = false;
             diskButton[1].classList.toggle("ejs_svg_rotate", this.disksMenuOpen);
             diskButton[2].classList.toggle("ejs_disks_text", this.disksMenuOpen);
@@ -1265,10 +1496,14 @@ class EJS_Frontend {
             settingButton[1].classList.toggle("ejs_svg_rotate", this.settingsMenuOpen);
             this.settingsMenu.style.display = this.settingsMenuOpen ? "" : "none";
             settingButton[2].classList.toggle("ejs_settings_text", this.settingsMenuOpen);
+            settingButton[0].setAttribute("aria-expanded", String(this.settingsMenuOpen));
         }, this.settingParent, true);
+        settingButton[0].setAttribute("aria-haspopup", "dialog");
+        settingButton[0].setAttribute("aria-expanded", "false");
         this.elements.menu.appendChild(this.settingParent);
         this.closeSettingsMenu = () => {
             if (!this.settingsMenu) return;
+            settingButton[0].setAttribute("aria-expanded", "false");
             this.settingsMenuOpen = false;
             settingButton[1].classList.toggle("ejs_svg_rotate", this.settingsMenuOpen);
             settingButton[2].classList.toggle("ejs_settings_text", this.settingsMenuOpen);
@@ -2427,6 +2662,9 @@ class EJS_Frontend {
 
         const popup = this.ejs.createElement("div");
         popup.classList.add("ejs_popup_container");
+        popup.setAttribute("role", "dialog");
+        popup.setAttribute("aria-modal", "true");
+        popup.setAttribute("aria-label", this.localization("Set button"));
         const popupMsg = this.ejs.createElement("div");
         this.ejs.addEventListener(popup, "mousedown click touchstart", (e) => {
             if (this.isChild(popupMsg, e.target)) return;
@@ -3889,6 +4127,7 @@ class EJS_Frontend {
             b.classList.add("ejs_popup_submit");
             b.style.margin = "4px";
             b.innerText = this.localization(text);
+            if (text === "Close" || text === "Cancel") b.setAttribute("data-ejs-close", "");
             this.ejs.addEventListener(b, "click", onClick);
             popup.appendChild(b);
             return b;
@@ -3967,6 +4206,8 @@ class EJS_Frontend {
     setupSettingsMenu() {
         this.settingsMenu = this.ejs.createElement("div");
         this.settingsMenu.classList.add("ejs_settings_parent");
+        this.settingsMenu.setAttribute("role", "dialog");
+        this.settingsMenu.setAttribute("aria-label", this.localization("Settings"));
         const nested = this.ejs.createElement("div");
         nested.classList.add("ejs_settings_transition");
         this.settings = {};
@@ -4480,6 +4721,7 @@ class EJS_Frontend {
         this.addStreamingMenu(createSettingParent, addToMenu, home);
         this.addCheevosMenu(createSettingParent, home);
         this.addBiosMenu(createSettingParent, addToMenu, home);
+        this.addAccessibilityMenu(createSettingParent, addToMenu, home);
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);
 
@@ -4925,6 +5167,8 @@ class EJS_Frontend {
         const popup = this.ejs.createElement("div");
         popup.classList.add("ejs_popup_container");
         popup.classList.add("ejs_popup_container_box");
+        popup.setAttribute("role", "dialog");
+        popup.setAttribute("aria-modal", "true");
         const popupMsg = this.ejs.createElement("div");
         popupMsg.innerText = "";
         if (hidden) popup.setAttribute("hidden", "");

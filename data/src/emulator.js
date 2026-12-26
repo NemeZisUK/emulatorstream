@@ -27,6 +27,7 @@ import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunc
 import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
 import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
 import { detectPad } from "./padinfo.js";
+import { UI_PREF_IDS } from "./theme.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -339,7 +340,7 @@ class EmulatorJS {
         this.muted = false;
         this.paused = true;
         this.frontend = new EJS_Frontend(this, element);
-        this.frontend.setColor(this.config.color || "");
+        this.frontend.applyTheme();
         this.config.alignStartButton = (typeof this.config.alignStartButton === "string") ? this.config.alignStartButton : "bottom";
         this.config.backgroundColor = (typeof this.config.backgroundColor === "string") ? this.config.backgroundColor : "rgb(51, 51, 51)";
         if (this.config.adUrl) {
@@ -2750,6 +2751,33 @@ class EmulatorJS {
         if (typeof window !== "undefined" && window.location) window.location.reload();
         return "reload";
     }
+    /** Change the host theme at runtime (preset name or theme object, like EJS_theme) → themeInfo() */
+    setTheme(theme) {
+        this.config.theme = theme;
+        return this.frontend.applyTheme();
+    }
+    /** Theme in use: preset, CSS values, logo, menu size, reduced motion, high contrast, player choices, warnings */
+    themeInfo() {
+        return this.frontend.themeInfo();
+    }
+    /** Player UI choices kept in this browser: { theme, scale, motion, contrast }; "auto" clears one */
+    uiPrefs() {
+        return { ...this.frontend.loadUiPrefs() };
+    }
+    setUiPrefs(prefs) {
+        return this.frontend.setUiPrefs(prefs || {});
+    }
+    /** Open the menu bar for keyboard/gamepad use (pauses the game) → true when open */
+    openMenu() {
+        return this.frontend.menuNav ? this.frontend.menuNav.open("api") : false;
+    }
+    closeMenu() {
+        return this.frontend.menuNav ? this.frontend.menuNav.close() : false;
+    }
+    /** { open, source, menuKey, padMenu } */
+    menuInfo() {
+        return this.frontend.menuNav ? this.frontend.menuNav.info() : { open: false, source: null, menuKey: null, padMenu: false };
+    }
     // { show, reason } for the save state browser (statebrowser.js)
     stateBrowserInfo() {
         return browserAvailable({
@@ -3096,6 +3124,7 @@ class EmulatorJS {
         })
         const onPad = (e) => {
             this.frontend.padPress(e);
+            if (this.frontend.menuNav && !this.frontend.isRemapping() && this.frontend.menuNav.handlePad(e)) return;
             this.gamepadEvent(e);
         };
         this.gamepad.on("axischanged", onPad);
@@ -3678,6 +3707,7 @@ class EmulatorJS {
             return;
         }
         if (this.frontend.isSettingsMenuOpen() || this.frontend.isPopupOpen() || this.getSettingValue("keyboardInput") === "enabled") return;
+        if (this.frontend.menuNav && this.frontend.menuNav.blocksGameInput()) return;
         e.preventDefault();
         for (let i = 0; i < 4; i++) {
             for (let j = 0; j < CONTROL_COUNT; j++) {
@@ -4033,6 +4063,15 @@ class EmulatorJS {
         }
     }
     menuOptionChanged(option, value) {
+        const uiKey = Object.keys(UI_PREF_IDS).find((k) => UI_PREF_IDS[k] === option);
+        if (uiKey) {
+            // Kept for every game in the UI prefs, not in this game's settings
+            this.allSettings[option] = value;
+            if (this.frontend.settings) delete this.frontend.settings[option];
+            const cur = this.frontend.loadUiPrefs();
+            if ((cur[uiKey] || "auto") !== value) this.frontend.setUiPrefs({ [uiKey]: value });
+            return;
+        }
         this.saveSettings();
         this.allSettings[option] = value;
         if (this.debug) console.log(option, value);

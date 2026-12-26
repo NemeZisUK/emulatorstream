@@ -165,7 +165,13 @@ client.
 
 | Global | Value |
 |---|---|
-| `EJS_color` | Accent colour (`"#1AAFFF"`). |
+| `EJS_color` | Accent colour (`"#1AAFFF"`). Same as `EJS_theme.primary`; a theme's own `primary` wins (§3.18). |
+| `EJS_theme` | Preset name (`"default"`, `"romm"`, `"terminal"`, `"contrast"`) or a theme object with colours, font, corner radius and logo (§3.18). |
+| `EJS_themeLock` | `true` = players can't pick another theme in Settings → Accessibility. |
+| `EJS_uiScale` | Menu size: `1` (default), `1.25`, `1.5`, `2` … (0.75-3). A player's choice wins. |
+| `EJS_reducedMotion` / `EJS_highContrast` | `"auto"` (default, follow the device setting), `true` or `false`. A player's choice wins. |
+| `EJS_menuKey` | Key that opens the menu for keyboard use: `"F1"` (default), any key name with modifiers (`"Ctrl+M"`), `false` = none. |
+| `EJS_padMenu` | `false` = Select + Start (held) / Home on a gamepad doesn't open the menu. |
 | `EJS_backgroundImage` / `EJS_backgroundBlur` / `EJS_backgroundColor` | Start screen background. |
 | `EJS_startButtonName` / `EJS_alignStartButton` | Start button text; `"top"`, `"center"` or `"bottom"`. |
 | `EJS_startOnLoaded` | `true` = start without the start button (browsers may block sound until a click). |
@@ -343,6 +349,66 @@ From the page: `EJS_emulator.openStateBrowser()`, `listStates()`, `stateThumbnai
 (no group = everything; group = a title such as `"Video"` or a path such as `"Core Options › Video"`; returns the reset
 ids), `searchSettings(query)` (fills the box, returns the ids), `restartForSettings()`, and the events `settingsReset`
 (`{ settings }`), `restartNeeded` (`{ settings }`), `restart` and `settingsSearch` (`{ query, results }`).
+
+### 3.18 Theme, menu navigation and accessibility
+
+**Theme.** `EJS_theme` is a preset name or an object. Anything left out keeps the stock look.
+
+```js
+EJS_theme = {
+    preset: "default",            // "default" | "romm" | "terminal" | "contrast"
+    primary: "#e4572e",           // accent (buttons, sliders, selection); a colour, not a var()
+    text: "#f2f2f2",              // main text
+    textMuted: "#a0a0a0",         // rows, labels
+    panel: "rgba(20, 20, 24, 0.94)", // menus and popups
+    hover: "rgba(255, 255, 255, 0.12)",
+    border: "rgba(255, 255, 255, 0.15)",
+    focus: "#ffd600",             // keyboard focus ring (default = primary)
+    danger: "#ff6b6b", warning: "#ffc04d", ok: "#6fdc8c",
+    font: "Inter, system-ui, sans-serif",
+    radius: 8,                    // px, or "0.5rem"
+    logo: { url: "/img/logo.png", alt: "My Arcade", href: "/", place: "both", height: 48 }
+};
+```
+
+- Colours: `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()` / `rgba()`, or `var(--your-variable, fallback)` to follow the site's own CSS
+  variables (all but `primary`). Bad values are skipped with a console warning; text that's hard to read on a solid panel
+  colour gets a contrast warning (4.5:1 recommended).
+- **`romm`** follows RomM's own `--r-color-*` variables (panel, text, border, danger…) with RomM's purple accent. It's the
+  default under RomM unless the page sets `EJS_theme`. **`terminal`** = green on black, monospace, square corners.
+  **`contrast`** = black panels, white text, yellow accent, white borders.
+- **Logo**: a string URL or `{ url, alt, href, place, height }`. `place` = `"start"` (above the Start button until the game
+  starts), `"menu"` (left end of the menu bar) or `"both"` (default). `href` makes it a link (new tab). SVG `data:` URLs
+  and `javascript:` are refused (use an SVG file URL instead).
+- Players can pick another preset in Settings → **Accessibility → Theme** (kept in this browser for every game) unless
+  `EJS_themeLock = true`. Their pick replaces the host colours but keeps the host logo.
+
+**Keyboard.** **F1** (`EJS_menuKey`) opens the menu bar and pauses the game; F1 again closes it and the game carries on.
+Arrows move between controls (also inside Settings, the Disks menu, the right-click menu and every popup), **Enter** /
+**Space** activates, **Esc** / **Backspace** goes back one page or closes the popup, **Home** / **End** jump to the
+first / last control, **Tab** stays inside an open popup. Keys never reach the game while the menu is open. Settings and
+popups opened with the mouse take the same keys.
+
+**Gamepad.** Hold **Select + Start** for 0.6 s (or press **Home** / Guide where the browser reports it) to open the menu.
+D-pad or left stick moves (held = repeats), **A** activates, **B** goes back, **Start** closes, **LB / RB** jump to the
+first / last control; dropdowns step to the next choice on **A**. Any connected pad works, not only player 1's. Remapping
+in Control Settings still takes the next button press.
+
+**Accessibility.**
+
+- Focus ring on every control reached by keyboard or pad (`focus` colour).
+- Settings → **Accessibility**: **Menu Size** (100-200 %), **Reduce Motion** and **High Contrast** (*Follow device* /
+  On / Off), plus which key and pad buttons open the menu. *Follow device* reads `prefers-reduced-motion` and
+  `prefers-contrast: more`; Windows contrast themes (`forced-colors`) get system colours and outlined buttons.
+- Popups are dialogs (`role="dialog"`, labelled by their title), the menu bar is a toolbar, menu rows built as `<div>` /
+  `<a>` are buttons that Tab reaches, Settings and Disks buttons report open / closed, notices and loading text are read
+  out (`role="status"`), errors as alerts, and the game canvas is labelled with the game name.
+
+From the page: `EJS_emulator.setTheme(theme)` / `themeInfo()` (`{ preset, values, logo, scale, reducedMotion,
+highContrast, forcedColors, playerTheme, locked, presets, prefs, warnings }`), `uiPrefs()` / `setUiPrefs({ theme, scale,
+motion, contrast })` (`"auto"` clears one), `openMenu()`, `closeMenu()`, `menuInfo()` (`{ open, source, menuKey, padMenu }`),
+and the events `theme` (same object as `themeInfo()`) and `menu` (`{ open, source }`, source = `"keyboard"`, `"gamepad"` or
+`"api"`).
 
 ## 4. Server checklist
 

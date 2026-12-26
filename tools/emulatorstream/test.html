@@ -26,7 +26,8 @@
   window.EJS_core = q.get("core") || "segaMD";
   window.EJS_gameUrl = q.get("game") || "";
   window.EJS_pathtodata = "/data/";
-  window.EJS_startOnLoaded = true;
+  // &start=0 shows the start button instead of starting at once
+  window.EJS_startOnLoaded = q.get("start") !== "0";
   window.EJS_DEBUG_XX = q.get("debug") === "1";
   // threads=1 / threads=0 = host forces threads on/off; no param = auto
   if (q.get("threads") === "1") window.EJS_threads = true;
@@ -107,6 +108,15 @@
   // Settings search off: &search=0; host restart handler (records the call instead of reloading): &onrestart=1
   if (q.get("search") === "0") window.EJS_settingsSearch = false;
   if (q.get("onrestart") === "1") window.EJS_onRestart = (d) => { window.__restartCalls = (window.__restartCalls || []).concat([d]); };
+  // Theme: &theme=romm or &theme={json}; &themelock=1, &uiscale=1.5, &motion=1|0, &contrast=1|0, &menukey=Ctrl+M|0, &padmenu=0
+  if (q.get("theme")) window.EJS_theme = q.get("theme").startsWith("{") ? JSON.parse(q.get("theme")) : q.get("theme");
+  if (q.get("themelock") === "1") window.EJS_themeLock = true;
+  if (q.get("uiscale")) window.EJS_uiScale = Number(q.get("uiscale"));
+  if (q.get("motion")) window.EJS_reducedMotion = q.get("motion") === "1";
+  if (q.get("contrast")) window.EJS_highContrast = q.get("contrast") === "1";
+  if (q.get("menukey")) window.EJS_menuKey = q.get("menukey") === "0" ? false : q.get("menukey");
+  if (q.get("padmenu") === "0") window.EJS_padMenu = false;
+  if (q.get("color")) window.EJS_color = q.get("color");
   if (q.get("region")) window.EJS_gameRegion = q.get("region");
   if (q.get("pause")) window.EJS_streamPauseNotice = Number(q.get("pause"));
   if (q.get("lock")) window.EJS_streamLock = q.get("lock") === "1" ? true : q.get("lock");

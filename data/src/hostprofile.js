@@ -4,7 +4,7 @@
  */
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
-    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave }
+    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave }
 };
 
 /**
