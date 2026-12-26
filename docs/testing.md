@@ -65,7 +65,37 @@ rebuilt with it, and the other cores pick it up at their next rebuild.
 
 ### B: streaming under load
 
-Not run yet.
+Run 2026-12-26: Edge 159, headless. The dev server throttled the game data only (`--throttle <Mbit> --latency <ms>`);
+the page and cores came from an unthrottled server. Test titles: CD = Alien Trilogy (PS1, CHD, pcsx_rearmed, intro
+FMV), DOS = Discworld (zip with seek index, dosbox_pure), floppy = Mortal Kombat II (4 ADFs, puae, one drive),
+archive = Soccer Kid (CD32, 625 MB zip, plain URL). After start, each run was measured for 30 s: the time the core was
+blocked waiting for data, and frame gaps of 1 s or more.
+
+All 40 cases passed: the game started, no read errors, nothing stored (matrix E).
+
+Each cell: start time / time blocked in the 30 s window / frame gaps ≥ 1 s.
+
+| Link | CD | DOS | Floppy | Archive |
+|---|---|---|---|---|
+| full | 1.7 s / 0.6 s / 0 | 2.1 s / 0 s / 0 | 1.6 s / 0 s / 0 | 9.7 s / 0.9 s / 0 |
+| 20 Mbit, 0 ms | 1.4 s / 1.0 s / 0 | 2.3 s / 0 s / 0 | 2.2 s / 0 s / 0 | 11.7 s / 1.2 s / 0 |
+| 20 Mbit, 50 ms | 1.5 s / 1.7 s / 0 | 2.9 s / 0 s / 0 | 2.0 s / 0 s / 0 | 11.5 s / 2.8 s / 0 |
+| 20 Mbit, 150 ms | 2.3 s / 2.7 s / 0 | 4.7 s / 0 s / 0 | 1.9 s / 0 s / 0 | 18.7 s / 4.6 s / 0 |
+| 8 Mbit, 0 ms | 1.8 s / 1.3 s / 0 | 2.6 s / 0 s / 0 | 2.3 s / 0 s / 0 | 12.1 s / 2.3 s / 0 |
+| 8 Mbit, 50 ms | 1.7 s / 1.8 s / 0 | 3.7 s / 0 s / 0 | 2.3 s / 0 s / 0 | 16.5 s / 3.5 s / 0 |
+| 8 Mbit, 150 ms | 3.4 s / 3.6 s / 0 | 6.9 s / 0 s / 0 | 2.5 s / 0 s / 0 | 23.0 s / 6.2 s / 0 |
+| 2 Mbit, 0 ms | 2.6 s / 19.3 s / 1 | 3.6 s / 0 s / 0 | 5.0 s / 0 s / 0 | 38.5 s / 9.9 s / 3 |
+| 2 Mbit, 50 ms | 3.1 s / 19.8 s / 1 | 5.2 s / 0 s / 0 | 5.0 s / 0 s / 0 | 43.1 s / 11.7 s / 5 |
+| 2 Mbit, 150 ms | 3.9 s / 21.4 s / 5 | 7.7 s / 0 s / 0 | 5.3 s / 0 s / 0 | 49.9 s / 15.2 s / 9 |
+
+- CD: 8 Mbit or more plays the intro FMV with short pauses (longest 1.3 s at 8 Mbit + 150 ms). At 2 Mbit the
+  FMV is blocked for about two thirds of the time (45-52 fps instead of the browser's full rate): a 2x CD needs about
+  2.8 Mbit, so below that the stream can't keep up.
+- DOS: no stalls after start at any speed; latency only adds to the start time.
+- Floppy: each disk is fetched whole when it's inserted (0.9 MB), so there are no stalls; start time follows the link speed.
+- Archive: the slowest case. About 8.3 MB of zip directory and first members are read before start, so start time
+  tracks latency and bandwidth (10-50 s), and at 2 Mbit single reads blocked for up to 10.7 s.
+- Memory: wasm heap 512 MB for pcsx_rearmed and 128 MB for the others; JS heap 14-82 MB; stream block cache 0-39 MB.
 
 ### C: network routes
 
@@ -86,5 +116,7 @@ Not written yet.
 - Firefox starts games about 1.5× slower than Edge and Chrome; Nintendo 64 is the slowest core in every browser (15-19 s).
 - YabaSanshiro: RetroAchievements finds the game, but none of its memory addresses are valid, so its achievements
   can't unlock (yabause works).
+- Streaming below about 3 Mbit stalls FMV on 2x CD systems, and large zip archives take 40-50 s to start at 2 Mbit.
+- The slow-connection check doesn't run for DOS games streamed from a zip, so no slow-link notice is shown for them.
 - No RetroAchievements hash for X68000, CD32, CD-i and Mega CD in this run; the Atari ST, Amiga and DOS test games
   aren't in the RetroAchievements database.
