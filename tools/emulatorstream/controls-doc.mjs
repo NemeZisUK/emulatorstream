@@ -43,6 +43,8 @@ const lines = [
     "- Saved maps: a game's saved map that is still upstream's old default (never remapped) is switched to the layout",
     "  once; maps the player changed are kept. Saved settings carry `controlLayout: " + LAYOUT_VERSION + "`.",
     "- `emulator.controlLayoutInfo()` returns the layout in use and its buttons.",
+    "- Control Settings draws the player's pad (Xbox / PlayStation / Nintendo / numbered) with these buttons on it, and",
+    "  names bindings the way that pad prints them; `EJS_padType` forces the pad type ([embedding.md §3.14](embedding.md#314-controller-picture)).",
     "",
     "Systems without a layout here (ColecoVision) keep upstream's map.",
     ""

@@ -171,6 +171,7 @@ client.
 | `EJS_hideSettings` | List of setting ids to hide from the menu. |
 | `EJS_defaultControls` | Default key/pad mapping per player, merged over the system layout button by button. |
 | `EJS_controlLayouts` | `false` = upstream's single default map for every system instead of the per-system layouts ([controls.md](controls.md)). |
+| `EJS_padType` | `"auto"` (default) detects each pad; `"xbox"`, `"playstation"`, `"nintendo"` or `"generic"` forces the Control Settings drawing and button names (§3.14). |
 | `EJS_controlScheme` | Button labels style (`"nes"`, `"snes"`, …); also picks the layout. |
 | `EJS_VirtualGamepadSettings` | Touch gamepad layout. |
 | `EJS_videoRotation` | 0-3 (×90°). |
@@ -257,6 +258,22 @@ They do nothing during netplay.
 
 From the page: `EJS_emulator.insertDisc(i)`, `removeDisc()`, `stepDisc(1 | -1)`, `selectDrive(0 | 1)`,
 `discInfo()` (what the menu shows) and the `discchange` event.
+
+### 3.14 Controller picture
+
+**Control Settings** shows a drawing of the pad picked for each player, with each console button written next to
+the pad button it's on (Mega Drive A / B / C on the left / bottom / right face buttons, and so on). The list beside it
+uses the pad's own names (✕ ○ □ △ on a PlayStation pad, A B X Y and LB / RT on an Xbox pad, B A Y X and ZL / ZR on a
+Nintendo pad) instead of `BUTTON_1`. Pressing a button lights it on the drawing and its row in the list; clicking a
+button on the drawing remaps whatever is on it. Keys in use show as a row of key caps under the drawing.
+
+The pad type comes from the browser's gamepad id (USB vendor 045e Xbox, 054c PlayStation, 057e Nintendo, 2dc8 8BitDo,
+else names like "XInput"). Unknown pads get a plain numbered drawing. A pad the browser doesn't report as a "standard"
+gamepad gets a warning that its buttons may not sit where the picture shows.
+
+From the page: `EJS_emulator.gamepadInfo()` lists connected pads (`index`, `id`, `family`, `name`, `vendor`,
+`product`, `standard`, `player`), and the `gamepadtype` event fires when a pad connects. `EJS_padType` forces the
+drawing and names (§3.6).
 
 ## 4. Server checklist
 

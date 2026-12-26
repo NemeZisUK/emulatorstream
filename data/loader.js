@@ -183,6 +183,7 @@ function readConfig() { return {
     volume: window.EJS_volume,
     defaultControllers: window.EJS_defaultControls,
     controlLayouts: window.EJS_controlLayouts,
+    padType: window.EJS_padType,
     startOnLoad: window.EJS_startOnLoaded,
     fullscreenOnLoad: window.EJS_fullscreenOnLoaded,
     filePaths: window.EJS_paths,

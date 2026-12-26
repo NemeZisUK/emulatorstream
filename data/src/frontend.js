@@ -1,6 +1,7 @@
 import { EJS_license } from "./license.js";
 import { SETTING_IDS, CACHE_CHOICES } from "./streampolicy.js";
 import { EJS_DiscMenu, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT } from "./discmenu.js";
+import { padButtonName, padBindings, padPictureSvg, keyCapName, labelToIndex } from "./padinfo.js";
 
 import "./vendor/nipplejs.js";
 
@@ -451,13 +452,71 @@ class EJS_Frontend {
             def.innerText = "Not Connected";
             this.gamepadLabels[i].appendChild(def);
             for (let j = 0; j < this.ejs.gamepad.gamepads.length; j++) {
+                const gp = this.ejs.gamepad.gamepads[j];
+                if (!gp) continue;
                 const opt = this.ejs.createElement("option");
-                opt.setAttribute("value", this.ejs.gamepad.gamepads[j].id + "_" + this.ejs.gamepad.gamepads[j].index);
-                opt.innerText = this.ejs.gamepad.gamepads[j].id + "_" + this.ejs.gamepad.gamepads[j].index;
+                opt.setAttribute("value", gp.id + "_" + gp.index);
+                opt.setAttribute("title", gp.id);
+                opt.innerText = this.ejs.padInfo(gp).name + " (#" + (gp.index + 1) + ")";
                 this.gamepadLabels[i].appendChild(opt);
             }
             this.gamepadLabels[i].value = this.gamepadSelection[i] || "notconnected";
         }
+        if (this.checkGamepadInputs) this.checkGamepadInputs();
+    }
+    /** Pad info for the gamepad picked for a player, or null */
+    playerPad(player) {
+        const sel = this.gamepadSelection && this.gamepadSelection[player];
+        if (!sel || !this.ejs.gamepad) return null;
+        const gp = this.ejs.gamepad.gamepads.find(g => g && g.id + "_" + g.index === sel);
+        return gp ? { ...this.ejs.padInfo(gp), index: gp.index, id: gp.id } : null;
+    }
+    /** Button family used for names and the picture for a player */
+    playerPadFamily(player) {
+        const pad = this.playerPad(player);
+        if (pad) return pad.family;
+        const forced = this.ejs.config.padType;
+        return forced && forced !== "auto" ? forced : "generic";
+    }
+    /** Light the pressed pad button on the picture and its rows in the list */
+    padPress(e) {
+        if (!this.controlMenu || this.controlMenu.style.display === "none" || !this.padPictures) return;
+        const sel = this.ejs.getGamepadSelectionValue(e.gamepadIndex);
+        const player = sel ? this.gamepadSelection.indexOf(sel) : -1;
+        if (player < 0 || !this.padPictures[player]) return;
+        const pic = this.padPictures[player];
+        if (e.type === "axischanged") {
+            const on = Math.abs(e.value || 0) > 0.5;
+            const stick = e.axis.replace(/_[XY]$/, "");
+            pic.axes[e.axis] = on;
+            const any = pic.axes[stick + "_X"] || pic.axes[stick + "_Y"];
+            pic.root.querySelectorAll(`[data-axis="${stick}"]`).forEach(el => el.classList.toggle("ejs_pad_on", !!any));
+            pic.rows.forEach(r => {
+                const v = this.ejs.controls[player][r.id] && this.ejs.controls[player][r.id].value2;
+                if (typeof v === "string" && v.split(":")[0] === e.axis) {
+                    r.el.classList.toggle("ejs_control_bar_on", on && v === e.label);
+                }
+            });
+            return;
+        }
+        const down = e.type === "buttondown";
+        pic.root.querySelectorAll(`[data-pad="${e.index}"]`).forEach(el => el.classList.toggle("ejs_pad_on", down));
+        pic.rows.forEach(r => {
+            const v = this.ejs.controls[player][r.id] && this.ejs.controls[player][r.id].value2;
+            if (v !== undefined && v !== "" && labelToIndex(v) === e.index) r.el.classList.toggle("ejs_control_bar_on", down);
+        });
+    }
+    /** Light the pressed key on the keyboard strip and its rows */
+    keyPress(e) {
+        if (!this.controlMenu || this.controlMenu.style.display === "none" || !this.padPictures) return;
+        const down = e.type === "keydown";
+        this.padPictures.forEach((pic, player) => {
+            pic.root.querySelectorAll(`[data-key="${e.keyCode}"]`).forEach(el => el.classList.toggle("ejs_pad_on", down));
+            pic.rows.forEach(r => {
+                const c = this.ejs.controls[player][r.id];
+                if (c && c.value === e.keyCode) r.el.classList.toggle("ejs_control_bar_on", down);
+            });
+        });
     }
     createLink(elem, link, text, useP) {
         const elm = this.ejs.createElement("a");
@@ -1558,6 +1617,8 @@ class EJS_Frontend {
         this.checkGamepadInputs = () => buttonListeners.forEach(elem => elem());
         this.gamepadLabels = [];
         this.gamepadSelection = [];
+        this.padPictures = [];
+        this.refreshPadPictures = () => this.padPictures.forEach(p => p.render());
         this.ejs.controls = JSON.parse(JSON.stringify(this.ejs.defaultControllers));
         const body = this.createPopup("Control Settings", {
             "Reset": () => {
@@ -2053,6 +2114,7 @@ class EJS_Frontend {
                 const player = parseInt(e.target.getAttribute("index"));
                 if (controller === "notconnected") {
                     this.gamepadSelection[player] = "";
+                    this.checkGamepadInputs();
                 } else {
                     for (let i = 0; i < this.gamepadSelection.length; i++) {
                         if (player === i) continue;
@@ -2134,6 +2196,88 @@ class EJS_Frontend {
 
             player.appendChild(playerTitle);
 
+            const openRemap = (k, controlLabel) => {
+                this.controlPopup.parentElement.parentElement.removeAttribute("hidden");
+                const pad = this.playerPad(i);
+                this.controlPopup.innerText = "[ " + controlLabel + " ]\n" + this.localization("Press Keyboard") +
+                    (pad ? "\n" + this.localization("or a button on") + " " + pad.name : "");
+                this.controlPopup.setAttribute("button-num", k);
+                this.controlPopup.setAttribute("player-num", i);
+            };
+            const pic = { root: this.ejs.createElement("div"), rows: [], axes: {} };
+            pic.root.classList.add("ejs_pad_picture");
+            const padHead = this.ejs.createElement("div");
+            padHead.classList.add("ejs_pad_head");
+            const padWarn = this.ejs.createElement("div");
+            padWarn.classList.add("ejs_pad_warn");
+            const padArt = this.ejs.createElement("div");
+            padArt.classList.add("ejs_pad_art");
+            const keyStrip = this.ejs.createElement("div");
+            keyStrip.classList.add("ejs_key_strip");
+            pic.root.append(padHead, padWarn, padArt, keyStrip);
+            pic.render = () => {
+                const pad = this.playerPad(i);
+                const family = this.playerPadFamily(i);
+                padHead.innerText = pad ? pad.name : this.localization("No gamepad connected") + " - " + this.localization("showing a standard pad");
+                padHead.setAttribute("data-family", family);
+                padWarn.innerText = "⚠ " + this.localization("This pad doesn't report a standard layout, so its buttons may not sit where the picture shows. Press a button to see where it lands, or use Set.");
+                padWarn.hidden = !(pad && !pad.standard);
+                padArt.innerHTML = padPictureSvg(family, padBindings(buttons, this.ejs.controls[i]), {
+                    dpadName: this.localization("D-PAD"), stickName: this.localization("STICK")
+                });
+                pic.axes = {};
+                keyStrip.innerHTML = "";
+                const caps = [];
+                for (const b of buttons) {
+                    const c = this.ejs.controls[i][b.id];
+                    if (c && typeof c.value === "number" && c.value > 0 && this.ejs.keyMap[c.value] !== undefined) caps.push([c.value, b.label]);
+                }
+                keyStrip.hidden = caps.length === 0;
+                if (!caps.length) return;
+                const title = this.ejs.createElement("div");
+                title.classList.add("ejs_key_title");
+                title.innerText = this.localization("Keyboard") + ":";
+                keyStrip.appendChild(title);
+                for (const [code, label] of caps) {
+                    const cap = this.ejs.createElement("span");
+                    cap.classList.add("ejs_key_cap");
+                    cap.setAttribute("data-key", code);
+                    const kb = this.ejs.createElement("b");
+                    kb.innerText = keyCapName(this.ejs.keyMap[code]);
+                    const kl = this.ejs.createElement("span");
+                    kl.innerText = label;
+                    cap.append(kb, kl);
+                    keyStrip.appendChild(cap);
+                }
+                if (this.ejs.allSettings && this.settings && this.ejs.getSettingValue("keyboardInput") === "enabled") {
+                    const note = this.ejs.createElement("div");
+                    note.classList.add("ejs_key_title");
+                    note.innerText = this.localization("Direct Keyboard Input is on, so keys go straight to the game");
+                    keyStrip.appendChild(note);
+                }
+            };
+            this.ejs.addEventListener(padArt, "click", (e) => {
+                const el = e.target && e.target.closest ? e.target.closest("[data-pad]") : null;
+                if (!el) return;
+                const idx = parseInt(el.getAttribute("data-pad"));
+                const axis = el.getAttribute("data-axis");
+                const row = pic.rows.find(r => {
+                    const c = this.ejs.controls[i][r.id];
+                    const v = c && c.value2;
+                    if (v === undefined || v === null || v === "") return false;
+                    if (labelToIndex(v) === idx) return true;
+                    return !!axis && typeof v === "string" && v.startsWith(axis + "_");
+                });
+                if (row) {
+                    openRemap(row.id, row.label);
+                } else {
+                    padHead.innerText = this.localization("Nothing uses this button yet: press Set on a row below, then press the button");
+                }
+            });
+            this.padPictures.push(pic);
+            buttonListeners.push(() => pic.render());
+            playerTitle.insertBefore(pic.root, leftPadding);
+
             for (const buttonIdx in buttons) {
                 const k = buttons[buttonIdx].id;
                 const controlLabel = buttons[buttonIdx].label;
@@ -2172,45 +2316,21 @@ class EJS_Frontend {
                 textBox2.setAttribute("placeholder", "");
                 textBox2Parent.appendChild(textBox2);
 
-                buttonListeners.push(() => {
+                const showBinding = () => {
                     textBox2.value = "";
                     textBox1.value = "";
-                    if (this.ejs.controls[i][k] && this.ejs.controls[i][k].value) {
-                        let value = this.ejs.keyMap[this.ejs.controls[i][k].value];
-                        value = this.localization(value);
-                        textBox2.value = value;
+                    textBox1.removeAttribute("title");
+                    const c = this.ejs.controls[i][k];
+                    if (c && c.value) {
+                        textBox2.value = this.localization(this.ejs.keyMap[c.value]);
                     }
-                    if (this.ejs.controls[i][k] && this.ejs.controls[i][k].value2 !== undefined && this.ejs.controls[i][k].value2 !== "") {
-                        let value2 = this.ejs.controls[i][k].value2.toString();
-                        if (value2.includes(":")) {
-                            value2 = value2.split(":");
-                            value2 = this.localization(value2[0]) + ":" + this.localization(value2[1])
-                        } else if (!isNaN(value2)) {
-                            value2 = this.localization("BUTTON") + " " + this.localization(value2);
-                        } else {
-                            value2 = this.localization(value2);
-                        }
-                        textBox1.value = value2;
+                    if (c && c.value2 !== undefined && c.value2 !== null && c.value2 !== "") {
+                        textBox1.value = this.localization(padButtonName(this.playerPadFamily(i), c.value2));
+                        textBox1.setAttribute("title", c.value2.toString());
                     }
-                })
-
-                if (this.ejs.controls[i][k] && this.ejs.controls[i][k].value) {
-                    let value = this.ejs.keyMap[this.ejs.controls[i][k].value];
-                    value = this.localization(value);
-                    textBox2.value = value;
-                }
-                if (this.ejs.controls[i][k] && this.ejs.controls[i][k].value2) {
-                    let value2 = this.ejs.controls[i][k].value2.toString();
-                    if (value2.includes(":")) {
-                        value2 = value2.split(":");
-                        value2 = this.localization(value2[0]) + ":" + this.localization(value2[1])
-                    } else if (!isNaN(value2)) {
-                        value2 = this.localization("BUTTON") + " " + this.localization(value2);
-                    } else {
-                        value2 = this.localization(value2);
-                    }
-                    textBox1.value = value2;
-                }
+                };
+                buttonListeners.push(showBinding);
+                showBinding();
 
                 textBoxes.appendChild(textBox1Parent);
                 textBoxes.appendChild(textBox2Parent);
@@ -2271,6 +2391,7 @@ class EJS_Frontend {
                 buttonText.appendChild(padding2);
 
                 player.appendChild(buttonText);
+                pic.rows.push({ id: k, label: controlLabel, el: buttonText });
 
                 this.ejs.addEventListener(buttonText, "mousedown", (e) => {
                     // Don't open popup when clicking on the autofire checkbox
@@ -2278,12 +2399,10 @@ class EJS_Frontend {
                         return;
                     }
                     e.preventDefault();
-                    this.controlPopup.parentElement.parentElement.removeAttribute("hidden");
-                    this.controlPopup.innerText = "[ " + controlLabel + " ]\n" + this.localization("Press Keyboard");
-                    this.controlPopup.setAttribute("button-num", k);
-                    this.controlPopup.setAttribute("player-num", i);
+                    openRemap(k, controlLabel);
                 })
             }
+            pic.render();
             controls.appendChild(player);
             player.setAttribute("hidden", "");
             playerDivs.push(player);

@@ -829,6 +829,149 @@
     background-color: #2d2d2d;
 }
 
+.ejs_control_bar.ejs_control_bar_on {
+    background-color: rgba(var(--ejs-primary-color), 0.35);
+}
+
+.ejs_pad_picture {
+    clear: both;
+    margin: 4px 0 12px;
+    padding: 6px 8px;
+    border: 1px solid #333;
+    border-radius: 6px;
+    background: #111;
+}
+
+.ejs_pad_head {
+    font-size: 13px;
+    color: #ddd;
+}
+
+.ejs_pad_warn {
+    font-size: 12px;
+    color: #f0b429;
+    margin-top: 2px;
+}
+
+.ejs_pad_art {
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+}
+
+.ejs_pad_svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.ejs_pad_body {
+    fill: #222;
+    stroke: #555;
+    stroke-width: 2;
+}
+
+.ejs_pad_part {
+    cursor: pointer;
+}
+
+.ejs_pad_part rect,
+.ejs_pad_part circle,
+rect.ejs_pad_part {
+    fill: #2c2c2c;
+    stroke: #4a4a4a;
+    stroke-width: 1.5;
+}
+
+.ejs_pad_part .ejs_pad_cap {
+    fill: #333;
+}
+
+.ejs_pad_part text {
+    fill: #777;
+    font-size: 12px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+.ejs_pad_face text {
+    font-size: 14px;
+}
+
+.ejs_pad_part text.ejs_pad_small {
+    font-size: 10px;
+}
+
+.ejs_pad_bound rect,
+.ejs_pad_bound circle {
+    stroke: rgba(var(--ejs-primary-color), 1);
+}
+
+.ejs_pad_bound text {
+    fill: #eee;
+}
+
+.ejs_pad_on rect,
+.ejs_pad_on circle,
+.ejs_pad_on .ejs_pad_cap {
+    fill: rgba(var(--ejs-primary-color), 1);
+}
+
+.ejs_pad_on text {
+    fill: #fff;
+}
+
+.ejs_pad_leader {
+    fill: none;
+    stroke: #666;
+    stroke-width: 1;
+}
+
+.ejs_pad_callout {
+    fill: #ddd;
+    font-size: 13px;
+}
+
+.ejs_key_strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 4px;
+    font-size: 11px;
+}
+
+.ejs_key_title {
+    color: #999;
+    width: 100%;
+}
+
+.ejs_key_cap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px 1px 1px;
+    border: 1px solid #333;
+    border-radius: 4px;
+    color: #bbb;
+}
+
+.ejs_key_cap b {
+    min-width: 20px;
+    padding: 0 4px;
+    border: 1px solid #555;
+    border-radius: 3px;
+    background: #2a2a2a;
+    color: #eee;
+    text-align: center;
+    font-weight: 600;
+}
+
+.ejs_key_cap.ejs_pad_on b {
+    background: rgba(var(--ejs-primary-color), 1);
+    color: #fff;
+}
+
 .ejs_control_set_button {
     float: none;
     padding: .1rem .5rem;

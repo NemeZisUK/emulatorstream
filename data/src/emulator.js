@@ -24,6 +24,7 @@ import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
 import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
+import { detectPad } from "./padinfo.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -2936,6 +2937,12 @@ class EmulatorJS {
 
         this.gamepad = new GamepadHandler(); //https://github.com/ethanaobrien/Gamepad
         this.gamepad.on("connected", (e) => {
+            const gp = this.gamepad.gamepads.find(g => g && g.index === e.gamepadIndex);
+            if (gp) {
+                const info = this.padInfo(gp);
+                if (this.debug) console.log("[EJS PAD] connected:", gp.index, info.family, info.name, info.standard ? "standard" : "non-standard");
+                this.callEvent("gamepadtype", { index: gp.index, id: gp.id, ...info });
+            }
             if (!this.frontend.gamepadLabels) return;
             const gamepadSelection = this.getGamepadSelectionValue(e.gamepadIndex);
             if (!gamepadSelection) return;
@@ -2957,9 +2964,25 @@ class EmulatorJS {
             }
             setTimeout(this.frontend.updateGamepadLabels.bind(this.frontend), 10);
         })
-        this.gamepad.on("axischanged", this.gamepadEvent.bind(this));
-        this.gamepad.on("buttondown", this.gamepadEvent.bind(this));
-        this.gamepad.on("buttonup", this.gamepadEvent.bind(this));
+        const onPad = (e) => {
+            this.frontend.padPress(e);
+            this.gamepadEvent(e);
+        };
+        this.gamepad.on("axischanged", onPad);
+        this.gamepad.on("buttondown", onPad);
+        this.gamepad.on("buttonup", onPad);
+    }
+    /** { family, name, vendor, product, standard } for a gamepad (EJS_padType forces the family) */
+    padInfo(gamepad) {
+        return detectPad(gamepad && gamepad.id, gamepad && gamepad.mapping, this.config.padType);
+    }
+    /** Connected gamepads: [{ index, id, family, name, vendor, product, standard, player }] (player = 0-3 or null) */
+    gamepadInfo() {
+        if (!this.gamepad) return [];
+        return this.gamepad.gamepads.filter(Boolean).map(gp => {
+            const player = this.frontend.gamepadSelection ? this.frontend.gamepadSelection.indexOf(gp.id + "_" + gp.index) : -1;
+            return { index: gp.index, id: gp.id, ...this.padInfo(gp), player: player >= 0 ? player : null };
+        });
     }
     getGamepadSelectionValue(gamepadIndex) {
         const gamepad = this.gamepad.gamepads.find((candidate) => candidate && candidate.index === gamepadIndex);
@@ -3512,6 +3535,7 @@ class EmulatorJS {
     keyChange(e) {
         if (e.repeat) return;
         if (!this.started) return;
+        this.frontend.keyPress(e);
         if (this.frontend.isRemapping()) {
             const { num, player } = this.frontend.getRemapTarget();
             if (!this.controls[player][num]) {

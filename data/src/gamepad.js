@@ -52,7 +52,8 @@ class GamepadHandler {
                     axes: [],
                     buttons: {},
                     index: oldGamepad.index,
-                    id: oldGamepad.id
+                    id: oldGamepad.id,
+                    mapping: gamepad.mapping
                 }
                 hasGamepad = true;
 
