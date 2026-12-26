@@ -1,0 +1,19 @@
+--- a/src/tiny-AES-c/aes.h
++++ b/src/tiny-AES-c/aes.h
+@@ -2,6 +2,16 @@
+ #define _AES_H_
+ 
+ #include <stdint.h>
++
++// Own names: RetroArch's rcheevos links another tiny-AES copy into the same wasm
++#define AES_init_ctx melonds_AES_init_ctx
++#define AES_init_ctx_iv melonds_AES_init_ctx_iv
++#define AES_ctx_set_iv melonds_AES_ctx_set_iv
++#define AES_ECB_encrypt melonds_AES_ECB_encrypt
++#define AES_ECB_decrypt melonds_AES_ECB_decrypt
++#define AES_CBC_encrypt_buffer melonds_AES_CBC_encrypt_buffer
++#define AES_CBC_decrypt_buffer melonds_AES_CBC_decrypt_buffer
++#define AES_CTR_xcrypt_buffer melonds_AES_CTR_xcrypt_buffer
+ 
+ // #define the macros below to 1/0 to enable/disable the mode of operation.
+ //
