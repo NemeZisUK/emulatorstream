@@ -1852,12 +1852,28 @@ class EmulatorJS {
     biosContext() {
         const name = String(this.fileName || (this.stream && this.stream.boot) || this.config.gameUrl || "");
         const core = this.getCore();
-        const disc = BIOS.isDiscName(name) || (core === "puae" && this.needsThreads("puae"));
+        const disc = (/\.m3u$/i.test(name.split(/[?#]/)[0]) ? this.playlistHasDisc(name) : BIOS.isDiscName(name)) || (core === "puae" && this.needsThreads("puae"));
         const where = name + " " + String(this.preGetSetting("puae_model_cd") || "") + " " + String(this.preGetSetting("puae_model") || "");
         const boot = this.stream && this.stream.files.find((f) => f.path === this.stream.boot);
         const cdtv = /cdtv/i.test(where) || !!(boot && /cdtv/i.test(decodeURIComponent(boot.url)));
         const ext = name.split(/[?#]/)[0].split(".").pop().toLowerCase();
         return { disc, cdtv, ext };
+    }
+    // An m3u counts as a disc game only when it lists disc images (floppy sets use m3u too)
+    playlistHasDisc(name) {
+        const isDisc = (p) => BIOS.isDiscName(p) && !/\.m3u$/i.test(p.split(/[?#]/)[0]);
+        if (this.stream && Array.isArray(this.stream.files) && this.stream.files.length) {
+            return this.stream.files.some((f) => f.path !== this.stream.boot && isDisc(String(f.path || "")));
+        }
+        try {
+            const FS = this.gameManager && this.gameManager.FS;
+            const text = new TextDecoder().decode(FS.readFile(name.split(/[?#]/)[0].split("/").pop()));
+            const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+            if (lines.length) return lines.some((l) => isDisc(l.split("|")[0]));
+        } catch (e) {
+            if (this.debug) console.warn("[EJS BIOS] Can't read playlist " + name, e);
+        }
+        return true;
     }
     /**
      * Identify the BIOS files written to "/" (md5), give them the names the core reads and stop with a
