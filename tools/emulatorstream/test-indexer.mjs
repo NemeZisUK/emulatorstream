@@ -169,6 +169,46 @@ try {
     ok(bad2.status === 2 && /needs --index-dir/.test(bad2.stderr), "--auto-index needs --index-dir");
 }
 
+// ---------- index-server.mjs (indexes only, under a prefix) ----------
+{
+    const iport = port + 2, idx2 = path.join(tmp, "idx-srv");
+    const ibase = `http://127.0.0.1:${iport}/emulatorstream/idx/`;
+    const isrv = spawn(process.execPath, [path.join(here, "index-server.mjs"), "--port", String(iport), "--games", games, "--index-dir", idx2], { stdio: ["ignore", "pipe", "pipe"] });
+    const iget = (rel, headers = { Range: "bytes=0-0" }, method = "GET") => fetch(ibase + rel.split("/").map(encodeURIComponent).join("/"), { method, headers });
+    try {
+        for (let i = 0; i < 50; i++) { try { await fetch(ibase); break; } catch { await sleep(100); } }
+        let r = await iget("sub/two.zip");
+        ok(r.status === 404, "index server: zip itself not served", r.status);
+        r = await fetch(`http://127.0.0.1:${iport}/other/sub/two.zip.esidx`);
+        ok(r.status === 404, "index server: outside the prefix 404", r.status);
+        r = await fetch(ibase + "..%2F..%2Fx.zip.esidx");
+        ok(r.status === 404, "index server: no path escape", r.status);
+        r = await iget("small.zip.esidx");
+        ok(r.status === 404 && r.headers.get("cache-control") === "no-store", "index server: nothing to index 404 + no-store", r.status);
+        r = await iget("sub/two.zip.esidx");
+        const j = r.status === 202 ? await r.json() : null;
+        ok(j && j.emulatorstream === "indexing" && j.total > 0, "index server: 202 + progress", r.status);
+        let t0 = Date.now();
+        while (Date.now() - t0 < 60000) { r = await iget("sub/two.zip.esidx"); if (r.status !== 202) break; await r.body?.cancel(); await sleep(200); }
+        const file = path.join(idx2, "sub", "two.zip.esidx");
+        ok(r.status === 206 && r.headers.get("content-range") === `bytes 0-0/${fs.statSync(file).size}`, "index server: ready → 206", r.status);
+        await r.body?.cancel();
+        const etag = r.headers.get("etag");
+        r = await iget("sub/two.zip.esidx", { Range: "bytes=4-11", "If-Range": etag });
+        const part = Buffer.from(await r.arrayBuffer());
+        ok(r.status === 206 && part.equals(fs.readFileSync(file).subarray(4, 12)), "index server: range + If-Range");
+        r = await iget("sub/two.zip.esidx", { Range: "bytes=4-11", "If-Range": '"stale"' });
+        ok(r.status === 200 && (await r.arrayBuffer()).byteLength === fs.statSync(file).size, "index server: stale If-Range → whole file");
+        r = await iget("sub/two.zip.esidx", {}, "POST");
+        ok(r.status === 405, "index server: POST refused", r.status);
+        ok(!fs.existsSync(path.join(games, "sub", "two.zip.esidx")), "index server: nothing written to the game folder");
+    } finally {
+        isrv.kill();
+    }
+    const bad = spawnSync(process.execPath, [path.join(here, "index-server.mjs"), "--games", games, "--index-dir", path.join(games, "i")], { encoding: "utf8", timeout: 5000 });
+    ok(bad.status === 2, "index server: index folder inside games refused");
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

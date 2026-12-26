@@ -334,6 +334,10 @@ client asks for one at the zip's URL + `.esidx` with `Range: bytes=0-0`:
 - Reference implementation: `tools/emulatorstream/indexer.mjs`, used by `dev-server.mjs --index-dir DIR --auto-index`
   (one build at a time in a worker thread, indexes written to DIR only, never into the game library; a zip with nothing
   to index gets a small `<zip>.esidx.none` marker so it's checked once; a changed zip gets a new index).
+  `index-server.mjs` is the same thing on its own (indexes only, under a URL prefix) for hosts whose game URLs can't
+  carry a sidecar.
+- Host profiles can move the lookup: under RomM (whose content URLs answer any name with the rom) the client asks
+  `<EJS_seekIndexBase or /emulatorstream/idx/><rom full_path>.esidx` instead, or nothing (romm.md).
 
 #### 2.5.3 Zip members as files (cores that don't open zips themselves)
 A streamed boot zip (`stream: true`, normally 8 MiB or more) with a zip index is not downloaded and unpacked as a whole.

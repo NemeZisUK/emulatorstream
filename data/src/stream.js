@@ -249,14 +249,15 @@ class EJS_Stream {
     /**
      * Seek index for a streamed zip (docs/streaming-protocol.md §2.5.1-2.5.2): adds "<zip>.esidx" when the server has
      * one. While the server is still building it (202), onProgress(info) is called and the request repeated, unless
-     * opts.wait is false (one request; the server keeps building). Returns true when an index was added.
+     * opts.wait is false (one request; the server keeps building). opts.url asks there instead of <zip URL>.esidx.
+     * Returns true when an index was added.
      */
     async addSeekIndex(zipPath, onProgress, opts = {}) {
         const zip = this.files.find((f) => f.path === zipPath);
         const idxPath = zipPath + ".esidx";
         if (!zip || !zip.stream || this.files.some((f) => f.path === idxPath)) return false;
-        const u = new URL(zip.url);
-        u.pathname += ".esidx";
+        const u = new URL(opts.url || zip.url);
+        if (!opts.url) u.pathname += ".esidx";
         for (;;) {
             const r = await this.sizeOf(u.href);
             if (r && r.status === 206 && r.size > 0) {

@@ -114,5 +114,22 @@ check("EJS_host unknown -> none", detectHost({ host: "other", gameUrl: ROMM_URL,
     check("record platform id 0", r.platformId === 0);
 }
 
+// RomM seek index URL
+{
+    const fake = (body) => async () => ({ ok: true, status: 200, json: async () => body });
+    const cfg = { gameId: 10068, gameUrl: "https://retro.example/api/roms/10068/content/Full%20Throttle%20(1995).zip" };
+    const rom = await rommRomInfo(cfg, fake({ platform_slug: "dos", full_path: "roms/dos/Full Throttle (1995).zip", has_multiple_files: false }));
+    check("record full path", rom.fullPath === "roms/dos/Full Throttle (1995).zip" && rom.multiFile === false, rom);
+    const u = HOST_PROFILES.romm.seekIndexUrl;
+    check("index url", u(cfg, rom) === "https://retro.example/emulatorstream/idx/roms/dos/Full%20Throttle%20(1995).zip.esidx", u(cfg, rom));
+    check("index url own base", u({ ...cfg, seekIndexBase: "https://idx.example/x" }, rom) === "https://idx.example/x/roms/dos/Full%20Throttle%20(1995).zip.esidx");
+    check("index url base off", u({ ...cfg, seekIndexBase: false }, rom) === null);
+    check("index url multi-file rom", u(cfg, { ...rom, multiFile: true }) === null);
+    check("index url not a zip", u(cfg, { ...rom, fullPath: "roms/psx/a.chd" }) === null);
+    check("index url no record", u(cfg, null) === null);
+    check("index url no path", u(cfg, { ...rom, fullPath: null }) === null);
+    check("index url drops dot segments", u(cfg, { ...rom, fullPath: "roms/../dos/./a#b.zip" }) === "https://retro.example/emulatorstream/idx/roms/dos/a%23b.zip.esidx");
+}
+
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

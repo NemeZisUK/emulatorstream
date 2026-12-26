@@ -657,12 +657,17 @@ class EmulatorJS {
     async addSeekIndex() {
         const s = this.stream;
         if (!s || !/\.zip$/i.test(s.boot) || this.streamConfig().streamMode === "whole") return;
+        const where = this.seekIndexLocation();
+        if (where === null) {
+            this.noteStream(s.boot + ".esidx", "skip", "host has no seek index for this game");
+            return;
+        }
         if (!POLICY.coreMountsZip(this.getCore())) {
             // Zip members mode: one lookup without waiting; a server that starts building has it ready next time
             const f = s.files.find((x) => x.path === s.boot);
             if (!f || !this.zipMembersMode(f, !this.romDontExtract()) || !POLICY.needsSeekIndex(f.zip)) return;
             try {
-                const added = await s.addSeekIndex(s.boot, null, { wait: false });
+                const added = await s.addSeekIndex(s.boot, null, { wait: false, url: where });
                 if (!added && this.debug) console.log("[EJS STREAM] No seek index yet for " + s.boot + "; big members load whole this time");
             } catch (e) {
                 if (this.debug) console.log("[EJS STREAM] No seek index:", e);
@@ -675,10 +680,19 @@ class EmulatorJS {
                 if (p.queued > 0) suffix = " (" + this.frontend.localization("waiting for") + " " + p.queued + ")";
                 else if (p.total > 0) suffix = " " + Math.floor(p.done / p.total * 100) + "%" + (p.etaSeconds > 0 ? " (" + this.frontend.localization("about") + " " + this.formatSeconds(p.etaSeconds) + ")" : "");
                 this.frontend.setLoadingText("Preparing game for first play", suffix);
-            });
+            }, { url: where });
         } catch (e) {
             if (this.debug) console.log("[EJS STREAM] No seek index:", e);
         }
+    }
+    /**
+     * Where to ask for the boot zip's seek index: undefined = <zip URL>.esidx (protocol §2.5.2), a URL from the host
+     * profile, or null = don't ask. A host manifest keeps the standard lookup.
+     */
+    seekIndexLocation() {
+        const p = this.hostProfile;
+        if (!p || !p.seekIndexUrl || this.config.gameManifest) return undefined;
+        return p.seekIndexUrl(this.config, this.hostRom) || null;
     }
     formatSeconds(s) {
         return s < 90 ? Math.ceil(s) + " s" : Math.ceil(s / 60) + " min";

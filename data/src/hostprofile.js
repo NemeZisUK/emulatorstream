@@ -4,8 +4,24 @@
  */
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
-    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware }
+    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl }
 };
+
+// Where a RomM install serves seek indexes (docs/romm.md); EJS_seekIndexBase changes it, false turns lookups off
+export const ROMM_SEEK_INDEX_BASE = "/emulatorstream/idx/";
+
+/**
+ * Seek index URL for a RomM rom: <base><library path of the zip>.esidx, or null when there is none to ask for.
+ * RomM answers any name under /content/ with the rom itself, so the content URL is never used for this.
+ */
+export function rommSeekIndexUrl(config, rom) {
+    const base = config.seekIndexBase === undefined ? ROMM_SEEK_INDEX_BASE : config.seekIndexBase;
+    if (typeof base !== "string" || !base || !rom || rom.multiFile || typeof rom.fullPath !== "string" || !/\.zip$/i.test(rom.fullPath)) return null;
+    const page = typeof location !== "undefined" ? location.href : "http://localhost/";
+    const origin = new URL(String(config.gameUrl || "/"), page).origin;
+    const rel = rom.fullPath.split("/").filter((p) => p && p !== "." && p !== "..").map(encodeURIComponent).join("/");
+    return new URL(base.replace(/\/?$/, "/") + rel + ".esidx", origin).href;
+}
 
 // URLs of every firmware file RomM has for the rom's platform (its player passes one BIOS file at most)
 export async function rommFirmware(config, rom, fetchFn = fetch) {
@@ -33,7 +49,10 @@ export async function rommRomInfo(config, fetchFn = fetch) {
     const res = await fetchFn(origin + "/api/roms/" + encodeURIComponent(config.gameId), { credentials: "same-origin" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const rom = await res.json();
-    return { platform: rom.platform_slug || null, platformId: rom.platform_id ?? null, raHash: rom.ra_hash || null };
+    return {
+        platform: rom.platform_slug || null, platformId: rom.platform_id ?? null, raHash: rom.ra_hash || null,
+        fullPath: typeof rom.full_path === "string" ? rom.full_path : null, multiFile: !!rom.has_multiple_files
+    };
 }
 
 /**

@@ -83,6 +83,43 @@ location ~ ^/api/(roms|firmware)/[^/]+/content/ {
 
 RomM already answers Range requests on these URLs (206, strong ETag), so nothing else is needed.
 
+## Seek indexes for big zipped DOS games (optional)
+
+DOSBox Pure jumps around inside zipped CD images; without a seek index (`seek-index.md`) every forward jump inflates
+everything before it (Full Throttle in RomM: 233 MB fetched before the game's menu, 11 MB with an index). RomM answers
+any file name under `/content/` with the rom itself, so indexes can't sit next to the zip. Instead:
+
+- The player (RomM mode) asks for `<origin>/emulatorstream/idx/<rom full_path>.esidx`, e.g.
+  `/emulatorstream/idx/roms/dos/Full%20Throttle%20(1995).zip.esidx`, and never `<content URL>.esidx`. Multi-file roms and
+  non-zip roms aren't looked up. `EJS_seekIndexBase` sets another base URL; `false` turns lookups off.
+- `tools/emulatorstream/index-server.mjs` answers only those paths: 206 + Range for a ready index, 202 + progress while
+  it builds one (the player shows "Preparing game for first play"), 404 when the zip has nothing to index. Game folder
+  read only, indexes in their own folder.
+- Install it as a container next to RomM (node:22-alpine, library mounted read only, indexes in `DEST/idx`):
+
+```powershell
+.\tools\emulatorstream\romm\romm-esindex.ps1 install -Ssh <docker host> -Library <RomM library roms folder> -Network <proxy's docker network>
+.\tools\emulatorstream\romm\romm-esindex.ps1 prebuild -Ssh <docker host> -Folder dos   # optional: index a platform folder now
+.\tools\emulatorstream\romm\romm-esindex.ps1 status -Ssh <docker host>
+.\tools\emulatorstream\romm\romm-esindex.ps1 revert -Ssh <docker host>                 # indexes stay in DEST/idx
+```
+
+- Route it in the reverse proxy, **behind RomM's login** (an index holds decompressed game data), Caddy:
+
+```caddy
+handle /emulatorstream/idx/* {
+	forward_auth romm:8080 {
+		uri /api/users/me
+	}
+	reverse_proxy esindex:3000
+}
+handle {
+	reverse_proxy romm:8080
+}
+```
+
+Not signed in → RomM's 401 is passed through and nothing reaches the index server.
+
 ## Limits
 
 - Atari ST IPF images need the SPS capsimage library, which our Hatari doesn't include: the player says so. Use ST,
