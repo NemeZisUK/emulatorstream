@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -90,6 +90,28 @@ check("EJS_host unknown -> none", detectHost({ host: "other", gameUrl: ROMM_URL,
     try { await rommRomInfo({ gameId: 1, gameUrl: "https://retro.example/a" }, fake({}, false, 403)); } catch (e) { threw = /403/.test(e.message); }
     check("record error", threw);
     check("romm profile has romInfo", typeof HOST_PROFILES.romm.romInfo === "function");
+}
+
+// RomM firmware list
+{
+    const calls = [];
+    const list = [
+        { id: 73, file_name: "iplrom.dat", missing_from_fs: false },
+        { id: 76, file_name: "cgrom.dat", missing_from_fs: false },
+        { id: 77, file_name: "gone.dat", missing_from_fs: true },
+        { id: 78, file_name: "a b#.rom", missing_from_fs: false }
+    ];
+    const fake = async (url, opts) => { calls.push({ url, opts }); return { ok: true, status: 200, json: async () => list }; };
+    const cfg = { gameUrl: "https://retro.example/api/roms/9629/content/x.dim", biosUrl: "/api/firmware/73/content/iplrom.dat" };
+    const urls = await rommFirmware(cfg, { platformId: 76 }, fake);
+    check("firmware list url", calls[0].url === "https://retro.example/api/firmware?platform_id=76&missing=false", calls[0].url);
+    check("firmware cookie", calls[0].opts.credentials === "same-origin");
+    check("firmware skips given + missing", urls.length === 2 && urls[0] === "https://retro.example/api/firmware/76/content/cgrom.dat", urls);
+    check("firmware name encoded", urls[1] === "https://retro.example/api/firmware/78/content/a%20b%23.rom", urls[1]);
+    check("firmware no platform", (await rommFirmware(cfg, { platformId: null }, fake)).length === 0);
+    check("firmware no rom", (await rommFirmware(cfg, null, fake)).length === 0);
+    const r = await rommRomInfo({ gameId: 1, gameUrl: "https://retro.example/a" }, async () => ({ ok: true, json: async () => ({ platform_slug: "x", platform_id: 0 }) }));
+    check("record platform id 0", r.platformId === 0);
 }
 
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);

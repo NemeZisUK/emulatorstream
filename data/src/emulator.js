@@ -1923,6 +1923,41 @@ class EmulatorJS {
             }
         }
         let plan = BIOS.planBios(core, files, this.biosContext());
+        // The host's other firmware files for this platform, before falling back to a free BIOS
+        if (plan.status === "missing" && this.hostProfile && this.hostProfile.firmware && !this.hostFirmwareTried) {
+            this.hostFirmwareTried = true;
+            let urls = [];
+            try {
+                urls = await this.hostProfile.firmware(this.config, this.hostRom);
+            } catch (e) {
+                console.warn("[EJS BIOS] Could not list the host's firmware:", e.message);
+            }
+            const before = new Set(this.biosFsPaths || []);
+            for (const url of urls) {
+                try {
+                    await this.download(url, this.downloadType.bios);
+                } catch (e) {
+                    console.warn("[EJS BIOS] Could not load " + url, e);
+                }
+            }
+            // Only what the game's BIOS rule takes; other models' BIOS in the same folder confuse some cores
+            if (root !== "/") this.moveBiosToRoot(root);
+            const added = [];
+            for (const p of this.biosFsPaths || []) {
+                if (before.has(p) || !p.startsWith(root)) continue;
+                try {
+                    added.push({ path: p.slice(root.length), ...BIOS.identify(FS.readFile(p)) });
+                } catch (e) {}
+            }
+            for (const rel of BIOS.unneededBios(core, files.concat(added), this.biosContext())) {
+                if (!added.some((f) => f.path === rel)) continue;
+                try {
+                    FS.unlink(root + rel);
+                } catch (e) {}
+                this.biosFsPaths.delete(root + rel);
+            }
+            if (urls.length) return this.checkBios();
+        }
         const free = BIOS.FREE[core];
         let freeError = null;
         if (plan.status === "missing" && free && this.config.freeBios !== false && plan.missing.includes(free.as)) {
@@ -2549,6 +2584,11 @@ class EmulatorJS {
         return true;
     }
     async startGame() {
+        if (this.getCore() === "hatari" && /\.ipf$/i.test(String(this.fileName || ""))) {
+            console.warn("[EmulatorStream] " + this.fileName + ": IPF disk images need the SPS capsimage library, which this build of Hatari doesn't include.");
+            this.startGameError(["IPF disk images are not supported", "Use ST, MSA or STX images of this game"]);
+            return;
+        }
         if (!(await this.checkBios())) return;
         if (this.cheevos) {
             await this.cheevos.resolveAccount();

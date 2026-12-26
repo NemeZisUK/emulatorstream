@@ -50,6 +50,14 @@ The player detects RomM from the game URL (`/api/roms/<id>/content/…` with `EJ
   run without threads (Amiga CD32/CDTV, YabaSanshiro) still get them when the page is cross-origin isolated, which
   RomM's player page is.
 - Explicit `EJS_saveStorage`, `EJS_storage`, `EJS_storageUrl`, `EJS_saveNotice`, `EJS_autoSaveState` from the page win.
+- **Rom record:** the player reads `/api/roms/<id>` once (same origin) for the platform (Amiga CD32/CDTV need threads
+  and their own BIOS rule; CDTV also gets `puae_model_cd=CDTV`) and `ra_hash`.
+- **Firmware:** RomM's page passes one BIOS file at most (only when the platform has one, or the player picked one).
+  When the BIOS check finds something missing, the player lists the platform's firmware (`/api/firmware?platform_id=`),
+  keeps what the game's BIOS rule takes (e.g. X68000 IPL + CG ROM, the Neo Geo CDZ BIOS) and tries again; the free
+  BIOS is the last fallback.
+- BIOS files RomM sends into RetroArch's system folder (`EJS_externalFiles`, Amiga Kickstarts) are checked there and
+  that folder stays the core's `system_directory`.
 
 ## Reverse proxy: do not cache game data
 
@@ -76,6 +84,10 @@ location ~ ^/api/(roms|firmware)/[^/]+/content/ {
 RomM already answers Range requests on these URLs (206, strong ETag), so nothing else is needed.
 
 ## Limits
+
+- Atari ST IPF images need the SPS capsimage library, which our Hatari doesn't include: the player says so. Use ST,
+  MSA or STX images.
+- RomM lists an `.m3u` as its own rom, without the disks it names, so m3u sets don't load from RomM; single disks do.
 
 - RetroAchievements needs a proxy for the RA API (`EJS_raProxy`); RomM's page doesn't set one, so achievements are
   off in RomM for now.

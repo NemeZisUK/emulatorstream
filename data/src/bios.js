@@ -223,7 +223,8 @@ export const CORES = {
     neocd: {
         system: "Neo Geo CD",
         slots: names(NEOCD_BIOS.concat(["ng-lo.rom", "000-lo.lo"]), "neocd/"),
-        need: [{ one: NEOCD_BIOS.map((n) => "neocd/" + n) }],
+        // prefer: which one of several to keep when a host offers them all (the CDZ BIOS boots the most games)
+        need: [{ one: NEOCD_BIOS.map((n) => "neocd/" + n), prefer: ["neocd/neocd_z.rom", "neocd/neocd.bin"] }],
         unknownAs: "neocd/neocd_z.rom"
     },
     same_cdi: {
@@ -319,6 +320,28 @@ function ruleFor(table, ctx) {
         if (r.when.startsWith("ext:") && lower(ctx.ext || "") === r.when.slice(4)) return r;
     }
     return null;
+}
+
+/**
+ * Of the files a host offers for a whole platform, the paths the game's BIOS rule doesn't take.
+ * "all" rules keep every listed file, "one" rules keep the first present (rule.prefer first, then rule order).
+ */
+export function unneededBios(core, files, ctx) {
+    const table = CORES[core];
+    const rule = table ? ruleFor(table, ctx || {}) : null;
+    if (!rule) return [];
+    const plan = planBios(core, files, ctx);
+    const bySlot = new Map(plan.used.map((u) => [u.slot, u.from]));
+    const keep = new Set();
+    if (rule.all) {
+        for (const n of rule.all) if (bySlot.has(n)) keep.add(bySlot.get(n));
+    } else if (rule.one) {
+        const order = (rule.prefer || []).concat(rule.one);
+        const pick = order.find((n) => bySlot.has(n));
+        if (pick) keep.add(bySlot.get(pick));
+    }
+    if (!keep.size) return [];
+    return files.map((f) => f.path).filter((p) => !keep.has(p));
 }
 
 /**

@@ -4,8 +4,23 @@
  */
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
-    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo }
+    romm: { name: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware }
 };
+
+// URLs of every firmware file RomM has for the rom's platform (its player passes one BIOS file at most)
+export async function rommFirmware(config, rom, fetchFn = fetch) {
+    if (!rom || rom.platformId == null) return [];
+    const base = typeof location !== "undefined" ? location.href : "http://localhost/";
+    const origin = new URL(String(config.gameUrl || "/"), base).origin;
+    const res = await fetchFn(origin + "/api/firmware?platform_id=" + encodeURIComponent(rom.platformId) + "&missing=false", { credentials: "same-origin" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const list = await res.json();
+    const given = new Set((Array.isArray(config.biosUrl) ? config.biosUrl : [config.biosUrl]).filter(Boolean).map((u) => new URL(String(u), origin).pathname));
+    return (Array.isArray(list) ? list : [])
+        .filter((f) => f && !f.missing_from_fs && typeof f.file_name === "string" && f.id != null)
+        .map((f) => origin + "/api/firmware/" + encodeURIComponent(f.id) + "/content/" + encodeURIComponent(f.file_name))
+        .filter((u) => !given.has(new URL(u).pathname));
+}
 
 // Amiga CD models RomM's URL doesn't show (the platform folder isn't part of it)
 const ROMM_PLATFORM_MODELS = { "amiga-cd32": "CD32", "commodore-cdtv": "CDTV" };
@@ -18,7 +33,7 @@ export async function rommRomInfo(config, fetchFn = fetch) {
     const res = await fetchFn(origin + "/api/roms/" + encodeURIComponent(config.gameId), { credentials: "same-origin" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const rom = await res.json();
-    return { platform: rom.platform_slug || null, raHash: rom.ra_hash || null };
+    return { platform: rom.platform_slug || null, platformId: rom.platform_id ?? null, raHash: rom.ra_hash || null };
 }
 
 /**

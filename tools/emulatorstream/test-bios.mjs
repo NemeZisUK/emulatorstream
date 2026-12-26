@@ -210,5 +210,23 @@ const scph = B.identify(new Uint8Array(0));
 check("identify unknown", scph.known === false && scph.md5 === "d41d8cd98f00b204e9800998ecf8427e");
 check("isDiscName", B.isDiscName("x.CHD?sig=1") && !B.isDiscName("x.zip"));
 
+// unneededBios: what a host's whole-platform firmware list adds beyond the game's rule
+{
+    const known = (name, path) => {
+        const e = [...B.KNOWN].find(([, d]) => d.name === name);
+        return e ? { path: path || name, md5: e[0], ...e[1], known: true } : null;
+    };
+    const ncd = ["front-sp1.bin", "top-sp1.bin", "neocd_z.rom", "uni-bioscd.rom", "ng-lo.rom"].map((n) => known(n, "neocd/" + n)).filter(Boolean);
+    check("unneeded neocd fixtures", ncd.length >= 4, ncd.map((f) => f.path));
+    const drop = B.unneededBios("neocd", ncd.concat([{ path: "neocd/readmecd.txt", md5: "x", known: false }]), { disc: true });
+    check("unneeded neocd keeps CDZ", !drop.includes("neocd/neocd_z.rom") && drop.includes("neocd/front-sp1.bin") && drop.includes("neocd/readmecd.txt"), drop);
+    check("unneeded neocd drops all others", drop.length === ncd.length, drop);
+    const x68 = ["iplrom.dat", "cgrom.dat", "iplrom30.dat", "iplromxv.dat"].map((n) => known(n, "keropi/" + n)).filter(Boolean);
+    const dx = B.unneededBios("px68k", x68, {});
+    check("unneeded px68k keeps ipl+cg", !dx.includes("keropi/iplrom.dat") && !dx.includes("keropi/cgrom.dat") && dx.includes("keropi/iplrom30.dat"), dx);
+    check("unneeded no rule -> none", B.unneededBios("gambatte", [{ path: "gb_bios.bin", known: false }], {}).length === 0);
+    check("unneeded nothing usable -> keep all", B.unneededBios("px68k", [{ path: "keropi/x.dat", md5: "y", known: false }], {}).length === 0);
+}
+
 console.log((fail ? "FAILED " : "OK ") + pass + "/" + (pass + fail));
 process.exit(fail ? 1 : 0);
