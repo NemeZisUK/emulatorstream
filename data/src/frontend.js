@@ -1546,6 +1546,13 @@ class EJS_Frontend {
         }
     }
 
+    /** Build the Control Settings popup again for a new layout (before the game starts) */
+    rebuildControlMenu() {
+        const open = this.controlMenu && this.controlMenu.style.display !== "none";
+        if (this.controlMenu) this.controlMenu.remove();
+        this.createControlSettingMenu();
+        if (open) this.controlMenu.style.display = "";
+    }
     createControlSettingMenu() {
         let buttonListeners = [];
         this.checkGamepadInputs = () => buttonListeners.forEach(elem => elem());
@@ -1576,7 +1583,9 @@ class EJS_Frontend {
         body.classList.add("ejs_control_body");
 
         let buttons;
-        if ("gb" === this.ejs.getControlScheme()) {
+        if (this.ejs.controlLayout) {
+            buttons = this.ejs.controlLayout.buttons.map(b => ({ id: b.id, label: this.localization(b.label) }));
+        } else if ("gb" === this.ejs.getControlScheme()) {
             buttons = [
                 { id: 8, label: this.localization("A") },
                 { id: 0, label: this.localization("B") },

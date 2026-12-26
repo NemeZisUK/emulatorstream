@@ -169,8 +169,9 @@ client.
 | `EJS_language` / `EJS_disableAutoLang` | UI language (`"de-DE"`, default = browser language); `EJS_disableAutoLang = false` loads no language file (English UI). |
 | `EJS_Buttons` | Show/hide toolbar buttons (`{ saveState: false, … }`). |
 | `EJS_hideSettings` | List of setting ids to hide from the menu. |
-| `EJS_defaultControls` | Default key/pad mapping per player. |
-| `EJS_controlScheme` | Button labels style (`"nes"`, `"snes"`, …). |
+| `EJS_defaultControls` | Default key/pad mapping per player, merged over the system layout button by button. |
+| `EJS_controlLayouts` | `false` = upstream's single default map for every system instead of the per-system layouts ([controls.md](controls.md)). |
+| `EJS_controlScheme` | Button labels style (`"nes"`, `"snes"`, …); also picks the layout. |
 | `EJS_VirtualGamepadSettings` | Touch gamepad layout. |
 | `EJS_videoRotation` | 0-3 (×90°). |
 | `EJS_shaders` | Extra shaders (`{ name: source }`). |

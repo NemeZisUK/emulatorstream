@@ -99,6 +99,7 @@
   if (q.get("mode")) window.EJS_streamMode = q.get("mode");
   if (q.get("preload")) window.EJS_streamPreload = q.get("preload") === "1";
   if (q.get("badge")) window.EJS_streamBadge = q.get("badge");
+  if (q.get("layouts") === "0") window.EJS_controlLayouts = false;
   if (q.get("pause")) window.EJS_streamPauseNotice = Number(q.get("pause"));
   if (q.get("lock")) window.EJS_streamLock = q.get("lock") === "1" ? true : q.get("lock");
   // Bearer auth test: &token=T, &gettoken=T (getToken returns T; with &token=old it tests the 401 refresh)

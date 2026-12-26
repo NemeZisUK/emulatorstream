@@ -23,6 +23,7 @@ import * as CONSTS from "./consts.js";
 import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
+import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -329,19 +330,7 @@ class EmulatorJS {
         this.cheats = [];
         this.started = false;
         this.volume = (typeof this.config.volume === "number") ? this.config.volume : 0.5;
-        if (this.config.defaultControllers) {
-            // Merge user config with defaults instead of replacing
-            for (const [player, buttons] of Object.entries(this.config.defaultControllers)) {
-                this.defaultControllers[player] = this.defaultControllers[player] || {};
-
-                for (const [button, config] of Object.entries(buttons)) {
-                    this.defaultControllers[player][button] = {
-                        ...(this.defaultControllers[player][button] || {}),
-                        ...config
-                    };
-                }
-            }
-        }
+        this.applyControlLayout();
         this.defaultAutoFireInterval = 100;
         this.autofireIntervals = {};
         this.muted = false;
@@ -733,6 +722,8 @@ class EmulatorJS {
             this.openUrlStream().then((ok) => { if (ok) this.addSeekIndex().then(() => this.downloadGameCore()); });
             return;
         }
+        // The manifest or host may have picked the system since the menus were built
+        if (this.applyControlLayout()) this.frontend.rebuildControlMenu();
         this.frontend.setLoadingText("Download Game Core");
         const coreName = this.getCore();
         let threads = this.chooseThreads(coreName);
@@ -3190,6 +3181,37 @@ class EmulatorJS {
 
         return mergedButtonOptions;
     }
+    /**
+     * Default controls for this system/core (controllayouts.js) with the host's EJS_defaultControls merged on top.
+     * Returns true when the layout changed after the first call (e.g. a manifest picked the system).
+     */
+    applyControlLayout() {
+        const layout = this.config.controlLayouts === false ? null : layoutFor(this.getControlScheme(), this.getCore());
+        const key = layout ? layout.key : null;
+        const first = this.controlLayout === undefined;
+        if (!first && (this.controlLayout ? this.controlLayout.key : null) === key) return false;
+        this.controlLayout = layout;
+        this.defaultControllers = layout ? buildDefaults(layout) : { 0: JSON.parse(JSON.stringify(UPSTREAM_DEFAULT)), 1: {}, 2: {}, 3: {} };
+        if (this.config.defaultControllers) {
+            // Merge user config with defaults instead of replacing
+            for (const [player, buttons] of Object.entries(this.config.defaultControllers)) {
+                this.defaultControllers[player] = this.defaultControllers[player] || {};
+                for (const [button, config] of Object.entries(buttons)) {
+                    this.defaultControllers[player][button] = {
+                        ...(this.defaultControllers[player][button] || {}),
+                        ...config
+                    };
+                }
+            }
+        }
+        if (this.debug) console.log("[EJS CONTROLS] layout:", key || "upstream default");
+        return !first;
+    }
+    /** Which layout the default controls come from: { layout, version, buttons: [{id, label, key, pad}] } */
+    controlLayoutInfo() {
+        const l = this.controlLayout;
+        return { layout: l ? l.key : null, version: l ? LAYOUT_VERSION : null, buttons: l ? l.buttons.map(b => ({ ...b })) : [] };
+    }
     getControlScheme() {
         if (this.config.controlScheme && typeof this.config.controlScheme === "string") {
             return this.config.controlScheme;
@@ -3632,6 +3654,7 @@ class EmulatorJS {
             settings: this.frontend.settings,
             cheats: this.cheats
         }
+        if (this.controlLayout) coreSpecific.controlLayout = LAYOUT_VERSION;
         const ejs_settings = {
             volume: this.volume,
             muted: this.muted
@@ -3712,7 +3735,12 @@ class EmulatorJS {
             try {
                 coreSpecific = JSON.parse(coreSpecific);
                 if (!(coreSpecific.controlSettings instanceof Object) || !(coreSpecific.settings instanceof Object) || !Array.isArray(coreSpecific.cheats)) return;
-                this.controls = coreSpecific.controlSettings;
+                const ctl = migrateControls(coreSpecific, this.defaultControllers, !!this.controlLayout, (v) => this.keyLookup(v));
+                this.controls = ctl.controls;
+                if (ctl.migrated) {
+                    this.setupKeys();
+                    if (this.debug) console.log("[EJS CONTROLS] saved map was the old default, now", this.controlLayout.key);
+                }
                 this.frontend.checkGamepadInputs();
                 for (const k in coreSpecific.settings) {
                     this.frontend.changeSettingOption(k, coreSpecific.settings[k]);
