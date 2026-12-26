@@ -1,0 +1,62 @@
+diff --git a/runloop.c b/runloop.c
+index 64da4e2..c2bce99 100644
+--- a/runloop.c
++++ b/runloop.c
+@@ -8649,6 +8649,24 @@ char* get_core_options_json(void)
+       rjsonwriter_add_string(writer,
+             core_option_manager_get_info(coreopts, i, false));
+ 
++      rjsonwriter_add_comma(writer);
++      rjsonwriter_add_string(writer, "category");
++      rjsonwriter_add_colon(writer);
++      rjsonwriter_add_string(writer,
++            (option->category_key && *option->category_key) ? option->category_key : "");
++
++      rjsonwriter_add_comma(writer);
++      rjsonwriter_add_string(writer, "desc_categorized");
++      rjsonwriter_add_colon(writer);
++      rjsonwriter_add_string(writer,
++            core_option_manager_get_desc(coreopts, i, true));
++
++      rjsonwriter_add_comma(writer);
++      rjsonwriter_add_string(writer, "info_categorized");
++      rjsonwriter_add_colon(writer);
++      rjsonwriter_add_string(writer,
++            core_option_manager_get_info(coreopts, i, true));
++
+       rjsonwriter_add_comma(writer);
+       rjsonwriter_add_string(writer, "current");
+       rjsonwriter_add_colon(writer);
+@@ -8697,6 +8715,32 @@ char* get_core_options_json(void)
+       rjsonwriter_add_end_object(writer);
+    }
+ 
++   rjsonwriter_add_end_array(writer);
++
++   /* Option categories from the core options v2 interface */
++   rjsonwriter_add_comma(writer);
++   rjsonwriter_add_string(writer, "categories");
++   rjsonwriter_add_colon(writer);
++   rjsonwriter_add_start_array(writer);
++   for (i = 0; i < coreopts->cats_size; i++)
++   {
++      struct core_category *cat = &coreopts->cats[i];
++      if (i > 0)
++         rjsonwriter_add_comma(writer);
++      rjsonwriter_add_start_object(writer);
++      rjsonwriter_add_string(writer, "key");
++      rjsonwriter_add_colon(writer);
++      rjsonwriter_add_string(writer, cat->key ? cat->key : "");
++      rjsonwriter_add_comma(writer);
++      rjsonwriter_add_string(writer, "desc");
++      rjsonwriter_add_colon(writer);
++      rjsonwriter_add_string(writer, cat->desc ? cat->desc : "");
++      rjsonwriter_add_comma(writer);
++      rjsonwriter_add_string(writer, "info");
++      rjsonwriter_add_colon(writer);
++      rjsonwriter_add_string(writer, cat->info ? cat->info : "");
++      rjsonwriter_add_end_object(writer);
++   }
+    rjsonwriter_add_end_array(writer);
+    rjsonwriter_add_end_object(writer);
+ 

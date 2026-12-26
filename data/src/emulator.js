@@ -1304,6 +1304,10 @@ class EmulatorJS {
         }
         return POLICY.streamSettings(this.config, player);
     }
+    // Streaming settings without the player's saved choices (what "Reset to default" goes back to)
+    streamDefaults() {
+        return POLICY.streamSettings(this.config, {});
+    }
     // Host config with the effective streaming settings applied, as read by the load rules
     streamConfig() {
         return POLICY.modeConfig(this.config, this.streamSettings());
@@ -2717,6 +2721,34 @@ class EmulatorJS {
     async deleteState(slot) {
         if (!this.stateSlots || !slotId(slot)) return false;
         return this.stateSlots.remove(slot);
+    }
+    // Every setting in the menu: [{ id, title, group, info, value, default, changed, restart, values }]
+    settingsInfo() {
+        return (this.frontend && this.frontend.settingsInfo) ? this.frontend.settingsInfo() : [];
+    }
+    // One setting back to its default → true when the setting exists
+    resetSetting(id) {
+        return !!(this.frontend && this.frontend.resetSetting && this.frontend.resetSetting(id));
+    }
+    // Every setting (no group), or one group by title or path ("Core Options › Video") → reset ids
+    resetSettings(group) {
+        return (this.frontend && this.frontend.resetSettings) ? this.frontend.resetSettings(group) : [];
+    }
+    // Fills the settings search box and returns the matching ids, best first
+    searchSettings(query) {
+        return (this.frontend && this.frontend.settingsSearch) ? this.frontend.settingsSearch(query) : [];
+    }
+    // Starts again so restart-only settings apply: EJS_onRestart(settings) when given, else reloads the page
+    restartForSettings() {
+        this.saveSettings();
+        const ids = (this.settingsInfo() || []).filter((s) => s.restart && s.changed).map((s) => s.id);
+        this.callEvent("restart", { settings: ids });
+        if (typeof this.config.onRestart === "function") {
+            this.config.onRestart({ settings: ids });
+            return "host";
+        }
+        if (typeof window !== "undefined" && window.location) window.location.reload();
+        return "reload";
     }
     // { show, reason } for the save state browser (statebrowser.js)
     stateBrowserInfo() {

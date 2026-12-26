@@ -118,6 +118,8 @@ Saves and states are the player's data, the one thing that is kept. Details in [
 | `EJS_saveNotice` | `true` | `false` = hide the "Not signed in" notice. |
 | `EJS_autoSaveState` | `false` | `true` = write the `auto` state slot on exit / tab hidden and resume from it. |
 | `EJS_stateBrowser` | `true` | `false` = no save state browser: Load State loads the current slot straight away (§3.16). |
+| `EJS_settingsSearch` | `true` | `false` = no search box in Settings (§3.17). |
+| `EJS_onRestart` | none | `function ({ settings })` called by **Restart now** after a restart-only setting changed, instead of reloading the page (§3.17). |
 | `EJS_saveDisks` | `true` | `false` = floppy/disk writes stay in memory for the visit. |
 | `EJS_fixedSaveInterval` | none | Save RAM flush interval in ms, fixed (hides the player setting). |
 
@@ -319,6 +321,28 @@ Not shown when the site syncs states itself (RomM: its own state menu), in netpl
 From the page: `EJS_emulator.openStateBrowser()`, `listStates()`, `stateThumbnail(slot)`, `stateData(slot)`,
 `importState(slot, file)`, `downloadState(slot)`, `deleteState(slot)`, `setCurrentStateSlot(slot)`,
 `stateBrowserInfo()` (`{ show, reason }`) and the `stateBrowser` event (when it opens).
+
+### 3.17 Settings menu
+
+- **Core Options** are split into the core's own groups (for example *System*, *Video*, *Audio*, *Input*,
+  *Emulation Hacks* on Mega Drive). This needs cores built with RetroArch patch 0004; older cores show one list.
+- Each setting shows the first sentence of its description under its name; the page for a setting shows the whole text.
+  The core's default value is tagged *default*.
+- **Search settings** at the top of Settings looks through every page (names, descriptions, values and group names)
+  and lists matches with their group. Picking one opens its page; Back returns to the results; Esc clears.
+- A **•** marks every setting that isn't on its default, and group rows say how many changed. A setting's page has
+  **Reset to default**, every group page has **Reset this page**, and the bottom of Settings has **Reset all settings
+  for this game** (both ask for a second press). Reset settings are removed from the saved settings, so a later change
+  of default applies. The default is `EJS_defaultOptions` when the host sets one, else the core's own default.
+- Settings that only apply after the emulator starts again carry a **RESTART** tag. Changing one shows *Restart to
+  apply* with **Restart now** (saves settings, then calls `EJS_onRestart({ settings })` when set, else reloads the page).
+  Core options get the tag when their description says a restart / reload is needed.
+
+`EJS_settingsSearch = false` hides the search box. From the page: `EJS_emulator.settingsInfo()` (every setting:
+`{ id, title, group, info, value, default, changed, restart, values }`), `resetSetting(id)`, `resetSettings(group)`
+(no group = everything; group = a title such as `"Video"` or a path such as `"Core Options › Video"`; returns the reset
+ids), `searchSettings(query)` (fills the box, returns the ids), `restartForSettings()`, and the events `settingsReset`
+(`{ settings }`), `restartNeeded` (`{ settings }`), `restart` and `settingsSearch` (`{ query, results }`).
 
 ## 4. Server checklist
 

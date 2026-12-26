@@ -104,6 +104,9 @@
   if (q.get("bioshelp")) window.EJS_biosHelpUrl = q.get("bioshelp");
   // Save state browser off: &statebrowser=0
   if (q.get("statebrowser") === "0") window.EJS_stateBrowser = false;
+  // Settings search off: &search=0; host restart handler (records the call instead of reloading): &onrestart=1
+  if (q.get("search") === "0") window.EJS_settingsSearch = false;
+  if (q.get("onrestart") === "1") window.EJS_onRestart = (d) => { window.__restartCalls = (window.__restartCalls || []).concat([d]); };
   if (q.get("region")) window.EJS_gameRegion = q.get("region");
   if (q.get("pause")) window.EJS_streamPauseNotice = Number(q.get("pause"));
   if (q.get("lock")) window.EJS_streamLock = q.get("lock") === "1" ? true : q.get("lock");

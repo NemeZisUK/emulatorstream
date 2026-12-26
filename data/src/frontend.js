@@ -4,6 +4,7 @@ import { EJS_DiscMenu, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT } fro
 import { padButtonName, padBindings, padPictureSvg, keyCapName, labelToIndex } from "./padinfo.js";
 import { biosPanelRows, biosSummary, missingCopyText } from "./biospanel.js";
 import { browserCards, newestCard, relativeTime, fullDate, formatSize, gridMove, navInput, activateAction } from "./statebrowser.js";
+import { needsRestart, stripRestart, factoryDefault, isChanged, shortInfo, searchSettings, changedCount, publicEntry, groupCoreOptions } from "./settingsui.js";
 
 import "./vendor/nipplejs.js";
 
@@ -3341,6 +3342,7 @@ class EJS_Frontend {
         const remote = this.ejs.stream || this.ejs.config.gameManifest || (typeof url === "string" && !/^(blob|data):/i.test(url));
         if (!remote) return;
         const s = this.ejs.streamSettings();
+        const d = this.ejs.streamDefaults();
         const locked = new Set(s.locked);
         const discSet = this.ejs.stream && this.ejs.stream.discs.length > 1;
         const restart = " (" + this.localization("Requires restart") + ")";
@@ -3351,27 +3353,27 @@ class EJS_Frontend {
                 "auto": this.localization("Auto"),
                 "stream": this.localization("Stream when possible"),
                 "whole": this.localization("Load whole into memory")
-            }, s.mode, menu, true);
+            }, s.mode, menu, true, null, { factory: d.mode });
         }
         if (!locked.has("cacheSize")) {
             const cache = { "auto": this.localization("Auto") };
             for (const mb of CACHE_CHOICES.slice(1)) cache[mb] = mb + " MB";
             const current = s.cacheMB === null ? "auto" : String(s.cacheMB);
             if (!(current in cache)) cache[current] = current + " MB";
-            addToMenu(this.localization("Stream Cache Size") + restart, SETTING_IDS.cacheSize, cache, current, menu, true);
+            addToMenu(this.localization("Stream Cache Size") + restart, SETTING_IDS.cacheSize, cache, current, menu, true, null, { factory: d.cacheMB === null ? "auto" : String(d.cacheMB) });
         }
         if (!locked.has("preload")) {
-            addToMenu(this.localization("Background Preload"), SETTING_IDS.preload, onOff, s.preload ? "enabled" : "disabled", menu, true);
+            addToMenu(this.localization("Background Preload"), SETTING_IDS.preload, onOff, s.preload ? "enabled" : "disabled", menu, true, null, { factory: d.preload ? "enabled" : "disabled" });
         }
         if (!locked.has("autoDiscSwap") && discSet) {
-            addToMenu(this.localization("Auto Disc Swap"), SETTING_IDS.autoDiscSwap, onOff, s.autoDiscSwap ? "enabled" : "disabled", menu, true);
+            addToMenu(this.localization("Auto Disc Swap"), SETTING_IDS.autoDiscSwap, onOff, s.autoDiscSwap ? "enabled" : "disabled", menu, true, null, { factory: d.autoDiscSwap ? "enabled" : "disabled" });
         }
         if (!locked.has("badge")) {
             addToMenu(this.localization("Network Badge"), SETTING_IDS.badge, {
                 "auto": this.localization("Auto (when slow)"),
                 "on": this.localization("Always"),
                 "off": this.localization("Off")
-            }, s.badge, menu, true);
+            }, s.badge, menu, true, null, { factory: d.badge });
         }
         const info = this.ejs.createElement("div");
         info.classList.add("ejs_settings_main_bar");
@@ -3445,7 +3447,7 @@ class EJS_Frontend {
             addToMenu(this.localization("BIOS to use") + " (" + this.localization("Requires restart") + ")", choice.option.key, {
                 [choice.option.real]: this.localization("Real BIOS when given"),
                 [choice.option.hle]: this.localization("Built-in (HLE)")
-            }, choice.value, menu, true);
+            }, choice.value, menu, true, null, { factory: choice.option.real });
         }
     }
     // Which BIOS is in use, each file with its md5, region warning, missing files (copy list) and the built-in switch
@@ -3970,19 +3972,37 @@ class EJS_Frontend {
         this.settings = {};
         const menus = [];
         let parentMenuCt = 0;
+        // Every setting row (search, changed marks, reset) and every group page
+        const entries = [];
+        const groupPages = [];
+        this.settingsEntries = entries;
+        // The page element to hide/show for a settings page: home itself, or the wrapper around a group page
+        const pageOf = (el) => (el.parentElement && el.parentElement.classList.contains("ejs_parent_option_div")) ? el.parentElement.parentElement : el;
 
-        const createSettingParent = (child, title, parentElement) => {
+        const createSettingParent = (child, title, parentElement, info) => {
             const rv = this.ejs.createElement("div");
             rv.classList.add("ejs_setting_menu");
+            rv.ejsAncestors = child ? [...(parentElement.ejsAncestors || []), rv] : [];
+            rv.ejsGroup = child ? [parentElement.ejsGroup, title].filter(Boolean).join(" › ") : "";
 
             if (child) {
                 const menuOption = this.ejs.createElement("div");
                 menuOption.classList.add("ejs_settings_main_bar");
                 const span = this.ejs.createElement("span");
                 span.innerText = title;
-
+                const count = this.ejs.createElement("div");
+                count.classList.add("ejs_settings_main_bar_selected", "ejs_setting_changed_count");
+                span.appendChild(count);
                 menuOption.appendChild(span);
+                if (info) {
+                    const line = this.ejs.createElement("div");
+                    line.classList.add("ejs_setting_info");
+                    line.innerText = shortInfo(info);
+                    menuOption.appendChild(line);
+                    menuOption.title = info;
+                }
                 parentElement.appendChild(menuOption);
+                groupPages.push({ rv, row: menuOption, count, title });
 
                 const menu = this.ejs.createElement("div");
                 const menuChild = this.ejs.createElement("div");
@@ -3991,12 +4011,13 @@ class EJS_Frontend {
                 menu.setAttribute("hidden", "");
                 menuChild.classList.add("ejs_parent_option_div");
                 const button = this.ejs.createElement("button");
+                const parentPage = pageOf(parentElement);
                 const goToHome = () => {
-                    const homeSize = this.getElementSize(parentElement);
+                    const homeSize = this.getElementSize(parentPage);
                     nested.style.width = (homeSize.width + 20) + "px";
                     nested.style.height = homeSize.height + "px";
                     menu.setAttribute("hidden", "");
-                    parentElement.removeAttribute("hidden");
+                    parentPage.removeAttribute("hidden");
                 }
                 this.ejs.addEventListener(menuOption, "click", (e) => {
                     const targetSize = this.getElementSize(menu);
@@ -4004,7 +4025,7 @@ class EJS_Frontend {
                     nested.style.height = targetSize.height + "px";
                     menu.removeAttribute("hidden");
                     rv.scrollTo(0, 0);
-                    parentElement.setAttribute("hidden", "");
+                    parentPage.setAttribute("hidden", "");
                 })
                 const observer = new MutationObserver((list) => {
                     for (const k of list) {
@@ -4085,6 +4106,120 @@ class EJS_Frontend {
             }
         }
         nested.appendChild(home);
+        const showEl = (el, on) => { el.style.display = on ? "" : "none"; };
+
+        // Restart bar, search box and search results sit at the top of the home page
+        const restartBar = this.ejs.createElement("div");
+        restartBar.classList.add("ejs_settings_restart_bar");
+        showEl(restartBar, false);
+        const restartText = this.ejs.createElement("span");
+        const restartButton = this.ejs.createElement("button");
+        restartButton.type = "button";
+        restartButton.classList.add("ejs_button_button", "ejs_popup_submit");
+        restartButton.innerText = this.localization("Restart now");
+        this.ejs.addEventListener(restartButton, "click", () => this.ejs.restartForSettings());
+        restartBar.appendChild(restartText);
+        restartBar.appendChild(restartButton);
+        home.appendChild(restartBar);
+        const pendingRestart = new Map();
+        const showRestartBar = () => {
+            const names = [...pendingRestart.values()].map((e) => e.title);
+            showEl(restartBar, !(names.length === 0));
+            restartText.innerText = this.localization("Restart to apply") + ": " + names.join(", ");
+            this.ejs.restartNeeded = names.length > 0;
+            refit();
+        };
+        // Called when the player (not a saved setting being loaded) changes a value
+        const noteRestart = (entry, before) => {
+            if (!entry.restart) return;
+            if (!("applied" in entry)) entry.applied = before;
+            if (String(entry.value) === String(entry.applied)) pendingRestart.delete(entry.id);
+            else pendingRestart.set(entry.id, entry);
+            showRestartBar();
+            if (pendingRestart.size) this.ejs.callEvent("restartNeeded", { settings: [...pendingRestart.keys()] });
+        };
+
+        const searchOn = this.ejs.config.settingsSearch !== false;
+        const searchBox = this.ejs.createElement("input");
+        const searchResults = this.ejs.createElement("div");
+        searchResults.classList.add("ejs_settings_search_results");
+        showEl(searchResults, false);
+        if (searchOn) {
+            searchBox.type = "search";
+            searchBox.classList.add("ejs_settings_search");
+            searchBox.placeholder = this.localization("Search settings");
+            searchBox.setAttribute("aria-label", this.localization("Search settings"));
+            home.appendChild(searchBox);
+            home.appendChild(searchResults);
+        }
+        // The visible page inside the settings popup, to size the popup after rows appear or disappear
+        const refit = () => {
+            if (!this.settingsMenu || this.settingsMenu.style.display === "none") return;
+            const page = [...nested.children].find((c) => !c.hasAttribute("hidden"));
+            if (!page) return;
+            const size = this.getElementSize(page);
+            nested.style.width = (size.width + 20) + "px";
+            nested.style.height = size.height + "px";
+        };
+        const runSearch = () => {
+            const q = searchBox.value.trim();
+            const searching = q.length > 0;
+            for (const c of home.children) {
+                if (c === searchBox || c === restartBar) continue;
+                if (c === searchResults) showEl(c, !(!searching));
+                else c.classList.toggle("ejs_settings_search_hide", searching);
+            }
+            searchResults.innerHTML = "";
+            if (searching) {
+                const found = searchSettings(entries.filter((e) => nested.contains(e.row)), q);
+                if (!found.length) {
+                    const none = this.ejs.createElement("div");
+                    none.classList.add("ejs_settings_search_none");
+                    none.innerText = this.localization("No settings match");
+                    searchResults.appendChild(none);
+                }
+                for (const e of found) {
+                    const row = this.ejs.createElement("div");
+                    row.classList.add("ejs_settings_main_bar", "ejs_settings_search_row");
+                    row.classList.toggle("ejs_setting_changed", e.changed);
+                    const span = this.ejs.createElement("span");
+                    span.innerText = e.title;
+                    const cur = this.ejs.createElement("div");
+                    cur.classList.add("ejs_settings_main_bar_selected");
+                    cur.innerText = e.values[e.value] || "";
+                    span.appendChild(cur);
+                    row.appendChild(span);
+                    const where = this.ejs.createElement("div");
+                    where.classList.add("ejs_setting_info");
+                    where.innerText = e.group || this.localization("Settings");
+                    row.appendChild(where);
+                    this.ejs.addEventListener(row, "click", () => e.open(true));
+                    searchResults.appendChild(row);
+                }
+            }
+            this.ejs.callEvent("settingsSearch", { query: q, results: searching ? searchResults.children.length : 0 });
+            refit();
+        };
+        this.settingsSearch = (q) => {
+            if (!searchOn) return [];
+            searchBox.value = q || "";
+            runSearch();
+            return searchSettings(entries.filter((e) => nested.contains(e.row)), q || "").map((e) => e.id);
+        };
+        if (searchOn) {
+            // Keys typed here are text, not game input
+            for (const t of ["keydown", "keyup", "keypress"]) {
+                this.ejs.addEventListener(searchBox, t, (e) => {
+                    e.stopPropagation();
+                    if (t === "keydown" && e.key === "Escape" && searchBox.value) {
+                        e.preventDefault();
+                        searchBox.value = "";
+                        runSearch();
+                    }
+                });
+            }
+            this.ejs.addEventListener(searchBox, "input", runSearch);
+        }
 
         let funcs = [];
         let settings = {};
@@ -4098,17 +4233,77 @@ class EJS_Frontend {
         }
         let allOpts = {};
 
-        const addToMenu = (title, id, options, defaultOption, parentElement, useParentParent, info) => {
+        const refreshChanged = () => {
+            for (const g of groupPages) {
+                const n = changedCount(entries.filter((e) => nested.contains(e.row) && e.ancestors.includes(g.rv)));
+                g.row.classList.toggle("ejs_setting_changed", n > 0);
+                g.count.innerText = n ? n + " " + this.localization("changed") : "";
+                if (g.resetRow) showEl(g.resetRow, !(n === 0));
+            }
+            if (resetAllRow) showEl(resetAllRow, !(changedCount(entries.filter((e) => nested.contains(e.row))) === 0));
+        };
+        let resetAllRow = null;
+
+        // Back to the default: the menu value, the live setting, then drop it from the saved settings
+        const resetEntry = (e, quiet) => {
+            if (e.default === null) return false;
+            const before = e.value;
+            if (String(e.value) !== String(e.default)) this.changeSettingOption(e.id, e.default);
+            delete this.settings[e.id];
+            noteRestart(e, before);
+            if (!quiet) {
+                this.ejs.saveSettings();
+                this.ejs.callEvent("settingsReset", { settings: [e.id] });
+            }
+            return true;
+        };
+        const resetMany = (list) => {
+            const ids = [];
+            for (const e of list) if (e.changed || e.id in this.settings) {
+                if (resetEntry(e, true)) ids.push(e.id);
+            }
+            this.ejs.saveSettings();
+            refreshChanged();
+            if (ids.length) this.ejs.callEvent("settingsReset", { settings: ids });
+            return ids;
+        };
+        this.resetSetting = (id) => {
+            const e = entries.find((x) => x.id === id && nested.contains(x.row));
+            if (!e) return false;
+            const ok = resetEntry(e);
+            refreshChanged();
+            return ok;
+        };
+        // group = a group title ("Core Options", "Video") or a path ("Core Options › Video"); none = everything
+        this.resetSettings = (group) => {
+            const live = entries.filter((e) => nested.contains(e.row));
+            if (!group) return resetMany(live);
+            const g = String(group);
+            return resetMany(live.filter((e) => e.group === g || e.group.startsWith(g + " › ") || e.group.split(" › ").includes(g)));
+        };
+        this.settingsInfo = () => entries.filter((e) => nested.contains(e.row)).map(publicEntry);
+
+        // extra = { factory, coreDefault, restart }
+        const addToMenu = (title, id, options, defaultOption, parentElement, useParentParent, info, extra = {}) => {
             if (Array.isArray(this.ejs.config.hideSettings) && this.ejs.config.hideSettings.includes(id)) {
                 return;
             }
             parentElement = parentElement || home;
             const transitionElement = useParentParent ? parentElement.parentElement.parentElement : parentElement;
+            const restart = needsRestart({ id, title, info, restart: extra.restart });
+            title = stripRestart(title);
             const menuOption = this.ejs.createElement("div");
             menuOption.classList.add("ejs_settings_main_bar");
             if (info) menuOption.title = info;
             const span = this.ejs.createElement("span");
             span.innerText = title;
+            if (restart) {
+                const tag = this.ejs.createElement("small");
+                tag.classList.add("ejs_setting_restart_tag");
+                tag.innerText = this.localization("restart");
+                tag.title = this.localization("Requires restart");
+                span.appendChild(tag);
+            }
 
             const current = this.ejs.createElement("div");
             current.innerText = "";
@@ -4116,6 +4311,12 @@ class EJS_Frontend {
             span.appendChild(current);
 
             menuOption.appendChild(span);
+            if (info) {
+                const line = this.ejs.createElement("div");
+                line.classList.add("ejs_setting_info");
+                line.innerText = shortInfo(info);
+                menuOption.appendChild(line);
+            }
             parentElement.appendChild(menuOption);
 
             const menu = this.ejs.createElement("div");
@@ -4128,23 +4329,26 @@ class EJS_Frontend {
             optionsMenu.classList.add("ejs_setting_menu");
 
             const button = this.ejs.createElement("button");
+            let returnTo = transitionElement;
             const goToHome = () => {
-                transitionElement.removeAttribute("hidden");
                 menu.setAttribute("hidden", "");
-                const homeSize = this.getElementSize(transitionElement);
+                returnTo.removeAttribute("hidden");
+                const homeSize = this.getElementSize(returnTo);
                 nested.style.width = (homeSize.width + 20) + "px";
                 nested.style.height = homeSize.height + "px";
-                transitionElement.removeAttribute("hidden");
+                if (returnTo === home && searchBox.value) runSearch();
             }
-            this.ejs.addEventListener(menuOption, "click", (e) => {
+            // fromSearch: opened from the search results, so Back returns there
+            const open = (fromSearch) => {
+                returnTo = fromSearch ? home : transitionElement;
                 const targetSize = this.getElementSize(menu);
                 nested.style.width = (targetSize.width + 20) + "px";
                 nested.style.height = targetSize.height + "px";
                 menu.removeAttribute("hidden");
                 optionsMenu.scrollTo(0, 0);
-                transitionElement.setAttribute("hidden", "");
-                transitionElement.setAttribute("hidden", "");
-            })
+                for (const c of nested.children) if (c !== menu) c.setAttribute("hidden", "");
+            };
+            this.ejs.addEventListener(menuOption, "click", () => open(false));
             this.ejs.addEventListener(button, "click", goToHome);
 
             button.type = "button";
@@ -4165,6 +4369,43 @@ class EJS_Frontend {
             }
             allOpts[id] = opts;
 
+            const entry = {
+                id, title, info: info || "", values: opts, restart, row: menuOption, open,
+                group: parentElement.ejsGroup || "", ancestors: parentElement.ejsAncestors || [],
+                value: defaultOption === undefined ? null : defaultOption,
+                default: factoryDefault({
+                    id, hostDefaults: this.ejs.config.defaultOptions, coreDefault: extra.coreDefault,
+                    factory: extra.factory, shown: defaultOption, values: opts
+                }),
+                changed: false
+            };
+            entries.push(entry);
+
+            if (info) {
+                const about = this.ejs.createElement("div");
+                about.classList.add("ejs_setting_about");
+                about.innerText = info;
+                optionsMenu.appendChild(about);
+            }
+            const resetButton = this.ejs.createElement("button");
+            resetButton.type = "button";
+            resetButton.classList.add("ejs_option_row", "ejs_button_style", "ejs_setting_reset");
+            const resetLabel = this.ejs.createElement("span");
+            resetButton.appendChild(resetLabel);
+            this.ejs.addEventListener(resetButton, "click", () => {
+                resetEntry(entry);
+                refreshChanged();
+                goToHome();
+            });
+            optionsMenu.appendChild(resetButton);
+
+            const mark = () => {
+                entry.changed = isChanged(entry.value, entry.default);
+                menuOption.classList.toggle("ejs_setting_changed", entry.changed);
+                showEl(resetButton, !(!entry.changed));
+                resetLabel.innerText = this.localization("Reset to default") + (entry.default !== null && opts[entry.default] !== undefined ? " (" + opts[entry.default] + ")" : "");
+            };
+
             funcs.push((title) => {
                 if (id !== title) return;
                 for (let j = 0; j < buttons.length; j++) {
@@ -4172,6 +4413,9 @@ class EJS_Frontend {
                 }
                 this.ejs.menuOptionChanged(id, settings[id]);
                 current.innerText = opts[settings[id]];
+                entry.value = settings[id];
+                mark();
+                refreshChanged();
             });
 
             for (const opt in opts) {
@@ -4184,6 +4428,7 @@ class EJS_Frontend {
                 optionButton.classList.add("ejs_button_style");
 
                 this.ejs.addEventListener(optionButton, "click", (e) => {
+                    const before = entry.value;
                     this.changeSettingOption(id, opt);
                     for (let j = 0; j < buttons.length; j++) {
                         buttons[j].classList.remove("ejs_option_row_selected");
@@ -4191,6 +4436,7 @@ class EJS_Frontend {
                     optionButton.classList.add("ejs_option_row_selected");
                     this.ejs.menuOptionChanged(id, opt);
                     current.innerText = opts[opt];
+                    noteRestart(entry, before);
                     goToHome();
                 })
                 if (defaultOption === opt) {
@@ -4202,9 +4448,16 @@ class EJS_Frontend {
                 const msg = this.ejs.createElement("span");
                 msg.innerText = opts[opt];
                 optionButton.appendChild(msg);
+                if (opt === entry.default) {
+                    const tag = this.ejs.createElement("small");
+                    tag.classList.add("ejs_setting_default_tag");
+                    tag.innerText = this.localization("default");
+                    optionButton.appendChild(tag);
+                }
 
                 optionsMenu.appendChild(optionButton);
             }
+            mark();
 
             menuChild.appendChild(optionsMenu);
 
@@ -4214,7 +4467,8 @@ class EJS_Frontend {
         const cores = this.ejs.getCores();
         const core = cores[this.ejs.getCore(true)];
         if (core && core.length > 1) {
-            addToMenu(this.localization("Core" + " (" + this.localization("Requires restart") + ")"), "retroarch_core", core, this.ejs.getCore(), home);
+            addToMenu(this.localization("Core" + " (" + this.localization("Requires restart") + ")"), "retroarch_core", core, this.ejs.getCore(), home, false, null,
+                { factory: core.includes(this.ejs.config.system) ? this.ejs.config.system : core[0] });
         }
         if (this.ejs.isCrossOriginIsolated() && !this.ejs.needsThreads(this.ejs.getCore())) {
             addToMenu(this.localization("Threads"), "ejs_threads", {
@@ -4539,19 +4793,15 @@ class EJS_Frontend {
         }
         if (coreOptsJSON) {
             const coreOptions = createSettingParent(true, "Core Options", home);
-            coreOptsJSON.options.forEach(option => {
-                if (option.visible === false || option.values.length <= 1) return;
-                const availableOptions = {};
-                option.values.forEach(value => {
-                    availableOptions[value.value] = this.localization(value.label, this.ejs.config.settingsLanguage);
-                });
-                addToMenu(this.localization(option.desc || option.key, this.ejs.config.settingsLanguage),
-                    option.key, availableOptions,
-                    option.current || option.default,
-                    coreOptions,
-                    true,
-                    option.info ? this.localization(option.info, this.ejs.config.settingsLanguage) : null);
-            })
+            const l10n = (s) => s ? this.localization(s, this.ejs.config.settingsLanguage) : s;
+            const grouped = groupCoreOptions(coreOptsJSON, l10n);
+            const addCoreOption = (option, page) => addToMenu(option.title, option.key, option.values, option.current,
+                page, true, option.info || null, { coreDefault: option.default });
+            for (const g of grouped.groups) {
+                const page = createSettingParent(true, g.title, coreOptions, g.info || null);
+                g.options.forEach((option) => addCoreOption(option, page));
+            }
+            grouped.loose.forEach((option) => addCoreOption(option, coreOptions));
             checkForEmptyMenu(coreOptions);
         } else if (coreOpts) {
             const coreOptions = createSettingParent(true, "Core Options", home);
@@ -4604,6 +4854,44 @@ class EJS_Frontend {
 
         checkForEmptyMenu(graphicsOptions);
         checkForEmptyMenu(speedOptions);
+
+        // "Reset this page" under every group page, "Reset all settings for this game" under home (2nd press confirms)
+        const resetRow = (page, text, confirmText, list) => {
+            const bar = this.ejs.createElement("div");
+            bar.classList.add("ejs_settings_main_bar", "ejs_setting_reset_row");
+            const span = this.ejs.createElement("span");
+            span.innerText = text;
+            bar.appendChild(span);
+            let armed = null;
+            this.ejs.addEventListener(bar, "click", () => {
+                if (!armed) {
+                    span.innerText = confirmText;
+                    bar.classList.add("ejs_setting_reset_armed");
+                    armed = setTimeout(() => {
+                        armed = null;
+                        span.innerText = text;
+                        bar.classList.remove("ejs_setting_reset_armed");
+                    }, 4000);
+                    return;
+                }
+                clearTimeout(armed);
+                armed = null;
+                span.innerText = text;
+                bar.classList.remove("ejs_setting_reset_armed");
+                resetMany(list());
+                refit();
+            });
+            page.appendChild(bar);
+            return bar;
+        };
+        for (const g of groupPages) {
+            if (!nested.contains(g.rv)) continue;
+            g.resetRow = resetRow(g.rv, this.localization("Reset this page"), this.localization("Press again to reset this page"),
+                () => entries.filter((e) => nested.contains(e.row) && e.ancestors.includes(g.rv)));
+        }
+        resetAllRow = resetRow(home, this.localization("Reset all settings for this game"), this.localization("Press again to reset everything"),
+            () => entries.filter((e) => nested.contains(e.row)));
+        refreshChanged();
 
         this.settingsMenu.appendChild(nested);
 
