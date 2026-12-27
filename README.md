@@ -15,6 +15,13 @@ EmulatorStream.js was made to **stop downloading full ISOs and stream them inste
 just the sectors it is reading right now, so a game starts in seconds, uses little memory, and nothing is left behind
 on the device when you close the page.
 
+## Credits
+
+- **[NemeZisUK](https://github.com/NemeZisUK)**: project owner, idea, direction and testing.
+- **Claude (Anthropic)**: wrote the EmulatorStream.js code, core builds, tests and docs.
+- Built on [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) and its contributors, and on the libretro cores listed
+  in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+
 - Status: early development (0.1.0-dev).
 - **Start here: [`docs/embedding.md`](docs/embedding.md)**: minimal page, every `EJS_*` setting, server checklist.
   Topic guides: [streaming protocol](docs/streaming-protocol.md), [streaming settings](docs/streaming-settings.md),
