@@ -5,6 +5,16 @@ the player's browser, but the game is **read from the server only as it's needed
 front and **no copy of the game is kept on the device** (no IndexedDB / Cache Storage copy). It works with any plain HTTP
 server that supports `Range`; server helpers are optional.
 
+## Why it was made
+
+Browser emulators normally **download the whole game before it starts**. That's fine for a small cartridge ROM, but a
+CD/DVD-based game is a 300 MB-4 GB ISO / BIN / CHD, and big DOS games and disk sets aren't much smaller. You wait for the
+full download every time, a copy of the game sits in the browser's storage, and phones or slow links often can't cope.
+
+EmulatorStream.js was made to **stop downloading full ISOs and stream them instead**: the emulator asks the server for
+just the sectors it is reading right now, so a game starts in seconds, uses little memory, and nothing is left behind
+on the device when you close the page.
+
 - Status: early development (0.1.0-dev).
 - **Start here: [`docs/embedding.md`](docs/embedding.md)**: minimal page, every `EJS_*` setting, server checklist.
   Topic guides: [streaming protocol](docs/streaming-protocol.md), [streaming settings](docs/streaming-settings.md),
