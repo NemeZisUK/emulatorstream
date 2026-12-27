@@ -57,5 +57,12 @@
         "license": "gpl.txt",
         "repo": "https://github.com/libretro/hatari",
         "branch": "main"
+    },
+    {
+        "name": "81",
+        "override": true,
+        "options": {
+            "useKeyboard": true
+        }
     }
 ]

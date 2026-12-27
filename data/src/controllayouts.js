@@ -190,6 +190,8 @@ export const LAYOUTS = {
     "plus4": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
     "vic20": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
     "intv": retropad(),
+    // 81: D-pad = cursor keys 5-8, other buttons type 0 unless the core's game database maps them; Select = keyboard
+    "zx81": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
     "atari5200": retropad()
 };
 

@@ -74,6 +74,7 @@ export const FOLDER_SYSTEMS = {
     c64: S("c64"), c128: S("c128"), vic20: S("vic20"), c20: S("vic20"),
     c16: S("plus4"), cplus4: S("plus4"), plus4: S("plus4"), pet: S("pet"),
     intellivision: S("intv"), intv: S("intv"),
+    zx81: S("zx81"), "sinclair-zx81": S("zx81"),
     "3ds": S("3ds"),
     fbneo: S("arcade"), arcade: S("arcade"),
     mame: S("mame")
@@ -86,7 +87,7 @@ const SYSTEM_NAMES = {
     nes: "NES", snes: "SNES", gb: "Game Boy", gba: "Game Boy Advance", n64: "Nintendo 64", nds: "Nintendo DS",
     atari2600: "Atari 2600", atari5200: "Atari 5200", atari7800: "Atari 7800", lynx: "Lynx", jaguar: "Jaguar",
     ngp: "Neo Geo Pocket", ws: "WonderSwan", vb: "Virtual Boy", coleco: "ColecoVision", c64: "C64", c128: "C128",
-    vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", "3ds": "Nintendo 3DS", mame: "MAME"
+    vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", zx81: "ZX81", "3ds": "Nintendo 3DS", mame: "MAME"
 };
 const FOLDER_NAMES = { amigacd32: "Amiga CD32", "amiga-cd32": "Amiga CD32", cd32: "Amiga CD32", amigacdtv: "Amiga CDTV",
     "commodore-cdtv": "Amiga CDTV", cdtv: "Amiga CDTV", cdi: "CD-i", "philips-cd-i": "CD-i", gbc: "Game Boy Color",

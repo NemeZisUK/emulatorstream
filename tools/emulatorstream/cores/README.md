@@ -59,7 +59,12 @@ needs refreshing.
 | `hatari/0001-emscripten-cmake-wrapper.patch` | libretro/hatari `main` only builds with CMake. `Makefile.emulatorjs` runs the CMake static build for each variant (`LIBRETRO_STATIC`, no capsimage, no zlib, `-pthread` when threaded) and copies the archive to `hatari_libretro_emscripten.bc`. `File_Read`/`File_Close` are renamed with `-D` because RetroArch's 7-Zip code defines them too. With `HATARI_IPF=1` it also builds in the SPS IPF library (fetched by `hatari/deps.sh`). |
 | `hatari/deps.sh` | Only with `HATARI_IPF=1`: fetches capsimg at a pinned commit and writes `license-ipf.txt` (GPL + "do not redistribute" + SPS licence) for the core package. |
 | `dosbox_pure/emsdk` | Builds dosbox_pure with emsdk 5.0.7 (see below). |
+| `81/0001-keyboard-any-port.patch` | The ZX81 core read keys only on a port set to its "Sinclair Keyboard" device (port 2), which RetroArch leaves as a joypad, so typing did nothing. It now reads the keyboard device directly. Keeps CRLF (upstream file is CRLF; `patches/81/.gitattributes`). |
 | `RetroArch/0001-core-lists.patch` | `noCHD` additions (puae, mednafen_psx_hw, picodrive, mednafen_pce, mednafen_pcfx, yabause, yabasanshiro, opera, ppsspp) and yabasanshiro's thread/GLES3/heap lists in `emulatorjs/build-emulatorjs.sh`. |
+
+**`extra-cores.json`:** entries are added to upstream's `cores.json`. An entry with `"override": true` is instead
+deep-merged into the upstream entry of the same name, e.g. `{ "name": "81", "override": true, "options": {
+"useKeyboard": true } }` turns on Direct Keyboard Input by default for the ZX81.
 
 `build-cores.sh` also rewrites `zip -r <out> *` in `cores.json` build commands to `zip -r <out> .`, because
 `build.sh` glob-expands the `*` too early (ppsspp's assets zip came out empty). It marks a build failed when the

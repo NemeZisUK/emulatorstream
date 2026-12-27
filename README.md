@@ -79,7 +79,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 |---|---|---|
 | Sony | **PlayStation**, **PSP** | Beetle PSX HW, PCSX ReARMed; PPSSPP |
 | Sega | **Saturn**, **Mega CD / Sega CD**, Mega Drive / Genesis, 32X, Master System, Game Gear | Yabause, YabaSanshiro ★; Genesis Plus GX, PicoDrive, SMS Plus GX |
-| Nintendo | NES / Famicom, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Virtual Boy | FCEUmm, Nestopia; Snes9x; Mupen64Plus-Next, ParaLLEl N64; Gambatte; mGBA; melonDS, DeSmuME, DeSmuME 2015; Beetle VB |
+| Nintendo | NES / Famicom, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Virtual Boy | FCEUmm, Nestopia; Snes9x, bsnes¹; Mupen64Plus-Next, ParaLLEl N64; Gambatte; mGBA; melonDS, DeSmuME, DeSmuME 2015; Beetle VB |
 | NEC | **PC Engine CD / TurboGrafx-CD**, PC Engine / TurboGrafx-16, **PC-FX** | Beetle PCE, Beetle PC-FX |
 | SNK | **Neo Geo CD** ★, Neo Geo Pocket / Color | NeoCD ★; Beetle NeoPop |
 | Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
@@ -87,13 +87,15 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Stella 2014, a5200, ProSystem, Handy, Virtual Jaguar |
 | Sharp | **X68000** ★ | px68k ★ |
 | PC | **DOS** (zipped games and CD images, launch hints, seek index) | DOSBox Pure |
-| Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum | blueMSX; Caprice32, CrocoDS; Fuse |
-| Other consoles | WonderSwan / Color, ColecoVision | Beetle Cygne; Gearcoleco |
+| Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹ | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹ |
+| Other consoles | WonderSwan / Color, ColecoVision, Intellivision¹ (your own `exec.bin` + `grom.bin`) | Beetle Cygne; Gearcoleco; FreeIntv¹ |
 | Arcade | Arcade (incl. Neo Geo, CPS1, CPS2) | FBNeo, FB Alpha 2012 CPS1/CPS2, MAME 2003, MAME 2003-Plus |
 | Engine | Doom (your own WAD files) | PrBoom |
 
-Not in this release: Intellivision, ZX81, Nintendo 3DS and bsnes, whose cores we haven't built yet. A host can set
-`EJS_cdnFallback = true` to fetch EmulatorJS's stock cores for these, without our changes.
+¹ Built after 0.1.0: in `main`, and in the next release's core pack.
+
+Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
+it, without our changes.
 
 ## Quick start
 

@@ -1,0 +1,2 @@
+# keybovl.c upstream has CRLF line endings, so this patch must keep its CR bytes
+*.patch -text

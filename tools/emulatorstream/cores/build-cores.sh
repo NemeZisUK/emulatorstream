@@ -22,7 +22,8 @@
 # it holds another emsdk version for that core; it is installed into $WORK/emsdk-<version> on first use.
 #
 # Extra cores: entries in extra-cores.json (next to this script) are added to upstream cores.json, so cores
-# that EmulatorJS doesn't list yet build the same way. cores.json is reset to upstream first.
+# that EmulatorJS doesn't list yet build the same way. An entry with "override": true is instead deep-merged into
+# the upstream entry of the same name (e.g. to add options). cores.json is reset to upstream first.
 WORK="${WORK:-/work}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCHES="${PATCHES:-$HERE/patches}"
@@ -30,7 +31,10 @@ source "$WORK/emsdk/emsdk_env.sh" >/dev/null 2>&1
 cd "$WORK/build" || exit 1
 git checkout -- cores.json || exit 1
 if [ -f "$HERE/extra-cores.json" ]; then
-  jq -s '.[0] as $up | $up + [.[1][] | select(.name as $n | ($up | map(.name) | index($n)) == null)]' cores.json "$HERE/extra-cores.json" > cores.json.new \
+  jq -s '.[0] as $up | (.[1] | map(select(.override == true) | del(.override))) as $ov
+    | ($up | map(. as $c | ([$ov[] | select(.name == $c.name)] | first) as $o | if $o then $c * $o else $c end))
+    + [.[1][] | select(.override != true) | select(.name as $n | ($up | map(.name) | index($n)) == null)]' \
+    cores.json "$HERE/extra-cores.json" > cores.json.new \
     && mv cores.json.new cores.json || exit 1
 fi
 # build.sh reads build_command through an unquoted `echo $(...)`, which glob-expands a bare `*` in the

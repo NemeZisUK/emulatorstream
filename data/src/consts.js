@@ -49,6 +49,7 @@ export const cores = {
     "vic20": ["vice_xvic"],
     "dos": ["dosbox_pure"],
     "intv": ["freeintv"],
+    "zx81": ["81"],
     "3ds": ["azahar"]
 };
 

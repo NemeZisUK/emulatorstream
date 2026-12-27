@@ -80,6 +80,8 @@ export const TOUCH_LAYOUTS = {
     "c128": commodore,
     "plus4": commodore,
     "vic20": commodore,
+    // 81 has the same one-fire-button + Select-for-keyboard scheme
+    "zx81": commodore,
     "x68000": [...twoButtons(["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT],
     "msx": [...twoButtons(["1", "button_1", 8], ["2", "button_2", 0]), DPAD, START, SELECT],
     // DOSBox Pure: L3 opens its menu and on-screen keyboard, L/R switch its tabs
