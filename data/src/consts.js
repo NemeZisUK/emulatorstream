@@ -3,9 +3,10 @@ export const version = "4.3.0-pre";
 
 // EmulatorStream.js (fork of EmulatorJS, GPLv3)
 export const streamName = "EmulatorStream.js";
-export const streamVersion = "0.1.0-dev";
-// Project home page. Empty until there's a public repo (decided at release, step 15).
-export const streamHome = "";
+// Own version, semver: new systems or features = minor, fixes only = patch. Release tags are emustream-v<version>.
+export const streamVersion = "0.2.0";
+// Project home page
+export const streamHome = "https://github.com/NemeZisUK/emulatorstream";
 
 export const cores = {
     "atari5200": ["a5200"],
