@@ -1,9 +1,10 @@
 # EmulatorStream.js
 
-**EmulatorStream.js is a fork of [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPLv3).** The emulator runs in
-the player's browser, but the game is **read from the server only as it's needed** (HTTP `Range`). Nothing downloads up
-front and **no copy of the game is kept on the device** (no IndexedDB / Cache Storage copy). It works with any plain HTTP
-server that supports `Range`; server helpers are optional.
+**Play disc and disk games in the browser without downloading them first.** EmulatorStream.js is a browser emulator
+that **streams** the game from your server with HTTP `Range`: it fetches only the parts the emulator is reading right
+now. Nothing downloads up front, and **no copy of the game is kept on the device**.
+
+Status: **0.1.0-alpha** (pre-release, testing in progress). Licence: **GPLv3**.
 
 ## Why it was made
 
@@ -15,122 +16,102 @@ EmulatorStream.js was made to **stop downloading full ISOs and stream them inste
 just the sectors it is reading right now, so a game starts in seconds, uses little memory, and nothing is left behind
 on the device when you close the page.
 
+## What it does
+
+- **Streams from any plain HTTP server that supports `Range`.** Server helpers are optional.
+- **CD-based systems:** PlayStation, Saturn, Mega CD, PC Engine CD, PC-FX, 3DO, CD-i, PSP, Neo Geo CD, Amiga CD32 and
+  CDTV. Works with CHD, ISO, BIN/CUE, PBP and CSO, multi-disc sets and in-game disc swaps.
+- **Big DOS games** (DOSBox Pure), with a seek index for large zips and per-game launch hints.
+- **Floppy images:** Amiga, Atari ST (including IPF), Sharp X68000, MSX, with multi-disk sets.
+- **Archives:** files inside zips are streamed in place, not unpacked first.
+- **Cartridge systems** from the base emulator (NES, SNES, Mega Drive, GB/GBA, N64, DS and more) load as normal.
+- **Saves and states:** per-game save folders, an optional server storage API, a save-state browser with thumbnails,
+  BIOS checks with free BIOS fallbacks (EmuTOS, C-BIOS).
+- **RetroAchievements** on every core.
+- **Player:** stream status badge, Disks menu, per-system controller layouts with a pad picture, touch pads for every
+  system, mouse support (gamepad-as-mouse, touch trackpad) for Amiga, Atari ST, X68000 and DOS, a cleaner core
+  settings page, theming, keyboard/gamepad menu navigation, accessibility options and a patch picker (IPS/BPS/UPS).
+- **Safe defaults:** no requests to outside CDNs unless the host turns them on. You host the player and cores yourself.
+- **Ships no games, ROMs or commercial BIOS files.**
+
+## Quick start
+
+Serve the `data/` folder (from the repo or the release zip) next to your games, then:
+
+```html
+<div id="game"></div>
+<script>
+  EJS_player = "#game";
+  EJS_core = "psx";
+  EJS_gameUrl = "https://games.example/psx/game.chd";   // streamed by HTTP Range
+  EJS_pathtodata = "/emulatorstream/data/";
+</script>
+<script src="/emulatorstream/data/loader.js"></script>
+```
+
+Threaded cores (Saturn, PSP, CD32 and others) need cross-origin isolation: see
+[cross-origin isolation](docs/cross-origin-isolation.md).
+
+Other ways to host it:
+
+- **Static folder site:** turn a game folder into list + play pages, no server code:
+  `node tools/emulatorstream/static-site.mjs build --games /srv/roms --out /srv/site --copy-data`
+  ([static-site.md](docs/static-site.md)).
+- **Reference server:** library, seek indexes, DOS hints, saves, RetroAchievements proxy and site from one JSON
+  config, Node 22+, no `npm install`; Docker too: `node tools/emulatorstream/server.mjs` ([server.md](docs/server.md)).
+- **RomM:** drop-in overlay for RomM's player ([romm.md](docs/romm.md)). Notes on other frontends:
+  [frontends.md](docs/frontends.md).
+
+## Documentation
+
+Start with **[embedding.md](docs/embedding.md)** (a minimal page, every `EJS_*` setting, server checklist), then:
+
+| Topic | Guide |
+|---|---|
+| How streaming works | [streaming-protocol.md](docs/streaming-protocol.md), [streaming-settings.md](docs/streaming-settings.md) |
+| Hosting | [cross-origin-isolation.md](docs/cross-origin-isolation.md), [CACHING.md](docs/CACHING.md), [server.md](docs/server.md), [static-site.md](docs/static-site.md) |
+| DOS | [dos-launch.md](docs/dos-launch.md), [seek-index.md](docs/seek-index.md) |
+| Saves and BIOS | [saves.md](docs/saves.md), [storage-api.md](docs/storage-api.md), [bios.md](docs/bios.md) |
+| Extras | [retroachievements.md](docs/retroachievements.md), [ipf.md](docs/ipf.md), [controls.md](docs/controls.md) |
+| Integrations | [romm.md](docs/romm.md), [frontends.md](docs/frontends.md) |
+| Testing | [testing.md](docs/testing.md) |
+
+## Development
+
+```sh
+npm i
+npm run start      # local static server for the demo page
+npm run minify     # build data/emulator.min.js before deploying
+```
+
+Tests are plain Node scripts in `tools/emulatorstream/` (`node tools/emulatorstream/test-<name>.mjs`); browser test
+matrices are described in [testing.md](docs/testing.md). Core build scripts and our patches are in
+`tools/emulatorstream/cores/`.
+
+## Licences
+
+EmulatorStream.js is **GPLv3** ([LICENSE](LICENSE)). The emulator cores keep their own licences, and **several are
+non-commercial only** (Snes9x, Genesis Plus GX, PicoDrive, FBNeo, FB Alpha, MAME 2003, Opera/3DO, and px68k's sound
+code). If you host commercially, leave those out. Full list: [THIRD_PARTY.md](THIRD_PARTY.md).
+
 ## Credits
 
 - **[NemeZisUK](https://github.com/NemeZisUK)**: project owner, idea, direction and testing.
-- **Claude (Anthropic)**: wrote the EmulatorStream.js code, core builds, tests and docs.
-- Built on [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) and its contributors, and on the libretro cores listed
-  in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+- **Claude (Anthropic)**: wrote the EmulatorStream.js code, core builds, tests and docs. Commits it helped with carry
+  an `Assisted-by:` line.
 
-- Status: early development (0.1.0-dev).
-- **Start here: [`docs/embedding.md`](docs/embedding.md)**: minimal page, every `EJS_*` setting, server checklist.
-  Topic guides: [streaming protocol](docs/streaming-protocol.md), [streaming settings](docs/streaming-settings.md),
-  [cross-origin isolation](docs/cross-origin-isolation.md), [saves](docs/saves.md), [storage API](docs/storage-api.md),
-  [BIOS](docs/bios.md), [DOS launch hints](docs/dos-launch.md), [seek index](docs/seek-index.md),
-  [RetroAchievements](docs/retroachievements.md), [RomM](docs/romm.md), [IPF disk images](docs/ipf.md),
-  [static folder site](docs/static-site.md) (a game folder → list + play pages, no server code),
-  [reference server](docs/server.md) (library, indexes, hints, saves, RA proxy and site from one config file; Docker).
-- Self-hosted example (serve the `data/` folder yourself):
-  ```html
-  <div id="game"></div>
-  <script>
-    EJS_player = "#game";
-    EJS_core = "psx";
-    EJS_gameUrl = "https://games.example/psx/game.chd";   // streamed by HTTP Range
-    EJS_pathtodata = "/emulatorstream/data/";
-  </script>
-  <script src="/emulatorstream/data/loader.js"></script>
-  ```
-- Ships no games, BIOS files or ROMs.
-- Differences from upstream so far: own name in the UI; **no requests to `cdn.emulatorjs.org`** unless the host sets
-  `EJS_cdnFallback = true` (core fallback) or `EJS_upstreamUpdateCheck = true` (version check). Self-host the cores.
-- Core licences: see [`THIRD_PARTY.md`](THIRD_PARTY.md). Several cores are **non-commercial only**.
-- All credit for EmulatorJS goes to its authors; the upstream README follows below, unchanged.
+Built on the work of:
 
----
-<div align="center">
-
-<img width="300" src="docs/Logo-light.png#gh-dark-mode-only" alt="EmulatorJS Dark Mode Logo">
-<img width="300" src="docs/Logo.png#gh-light-mode-only" alt="EmulatorJS Light Mode Logo">
-
-<br>
-
-Self-hosted **JavaScript** emulation for various systems.
-
-Licence: [GPLv3][Link License]. Based on [EmulatorJS][Link Website].
-
-</div>
-
----
-
-## Getting Started
-
-### Supported Systems
-EmulatorJS supports a wide variety of legacy consoles and arcade machines. For the complete list of supported cores, please visit our [Cores Documentation](https://emulatorjs.org/docs4devs/cores).
-
-### Versioning Guide
-We use a specific versioning system to help you choose the right build for your needs:
-
-1.  **Stable** - The most current release. Both code and cores are tested before release. Updated when new versions are released on GitHub. This is the default version on the Demo.
-2.  **Latest** - Contains the latest code but uses stable cores. Updated whenever the `main` branch is updated. **This version will often be more broken than nightly**
-3.  **Nightly** - Contains the latest code and the latest cores. Cores are updated daily. **This version is not recommended for production use as it is the main development branch.**
-
-### CDN Integration
-> **EmulatorStream.js:** the upstream CDN serves stock EmulatorJS, not this fork. Self-host `data/` instead (see
-> [`docs/embedding.md`](docs/embedding.md)).
-
-EmulatorJS provides a public CDN at `https://cdn.emulatorjs.org/`. You can access any version by setting the data path and loader.js accordingly.
-
-```javascript
-// Example Configuration
-const EJS_pathToData = 'https://cdn.emulatorjs.org/<version>/data/';
-// Replace <version> with: stable, latest, nightly, etc.
-```
-
-### Development
-To run the project locally for development:
-
-1.  Open a terminal in the root directory.
-2.  Install dependencies:
-    ```sh
-    npm i
-    ```
-3.  Start the server/minification:
-    ```sh
-    npm run start
-    ```
-4.  Open `http://localhost:8080/` to view the demo.
-
-> **Note:** Minify your script files before deploying to a production server to optimize load times and bandwidth. See [Minification Docs](minify/README.md).
-
----
-
-## Community & Support
-
-### 3rd Party Integrations
-EmulatorJS is built as a library/plugin, not a standalone website (therefore, no Docker container). For projects that utilize EmulatorJS, check out our [3rd Party Integration List](https://emulatorjs.org/docs/3rd-party).
-
-### Issues & Reporting
-If you encounter an issue, please open an [Issue](https://github.com/EmulatorJS/EmulatorJS/issues) on GitHub. Include as many details as possible, including your browser console logs.
-
-> **When reporting bugs, please specify the version you are using (Stable/Latest/Nightly).**
-
----
-
-## Ai Policy
-
-This project has a policy when it comes to both issues and pull requests. If you are looking to contribute using Ai, please read through [CONTRIBUTING.md](CONTRIBUTING.md) first.
-
-**No AI-written issues.** Do not use AI at ANY point in the issue process - not when writing, drafting, diagnosing, styling, etc. AI-written issues may look detailed, but they tend to overcomplicate the problem and guess at the cause and the fix. That means more work for me, unfortunately.
-
-As an example, "The volume slider doesn't change the volume when I slide it" is more helpful than the same thing in 10x the amount of fancy words with a guessed cause and solution attached. I would rather it be in broken english than an overly-detailed ai generated issue
-
-You *can* use AI to review an issue you wrote yourself before posting it, but the issue must be written and posted by you. It cannot be written or re-written by an Ai.
-
-People wrote issues (and code!!) without Ai 6 years ago. You can do it now.
-
----
-
-<!-- Link Definitions -->
-[Link License]: LICENSE
-[Link Website]: https://github.com/EmulatorJS/EmulatorJS
+- **[EmulatorJS](https://github.com/EmulatorJS/EmulatorJS)** and its contributors: the browser emulator this project is
+  a fork of, plus their [RetroArch fork](https://github.com/EmulatorJS/RetroArch) and
+  [core build recipes](https://github.com/EmulatorJS/build).
+- **[RetroArch](https://github.com/libretro/RetroArch) / [libretro](https://www.libretro.com/)** and the authors of
+  every emulator core we ship (Beetle/Mednafen, PCSX ReARMed, Yabause and YabaSanshiro, Genesis Plus GX, PicoDrive,
+  Opera, NeoCD, SAME CDi, PPSSPP, PUAE, Hatari, px68k, blueMSX, DOSBox Pure and the rest): see
+  [THIRD_PARTY.md](THIRD_PARTY.md).
+- **[RetroAchievements](https://retroachievements.org/)** for the rcheevos library.
+- **Olivier Galibert / [MAME](https://www.mamedev.org/)** for the IPF disk decoder used inside Hatari.
+- **[EmuTOS](https://emutos.sourceforge.io/)** and **[C-BIOS](https://cbios.sourceforge.net/)**: the free BIOS
+  replacements we ship.
+- **Igor Pavlov** (LZMA SDK / 7-Zip decoder), **[nipplejs](https://github.com/yoannmoinet/nipplejs)** (on-screen stick),
+  **[Socket.IO](https://socket.io/)** (netplay) and **[Emscripten](https://emscripten.org/)** (the web builds).
