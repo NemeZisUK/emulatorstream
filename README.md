@@ -24,11 +24,22 @@ on the device when you close the page.
 ## What it does
 
 - **Streams from any plain HTTP server that supports `Range`.** Server helpers are optional.
+- **Drop-in for EmulatorJS sites:** same page API (`EJS_*` settings); swap the `data/` folder and keep your page.
+  Games are no longer stored in IndexedDB, and old EmulatorJS saves are moved over once.
 - **CD-based systems:** PlayStation, Saturn, Mega CD, PC Engine CD, PC-FX, 3DO, CD-i, PSP, Neo Geo CD, Amiga CD32 and
   CDTV. Works with CHD, ISO, BIN/CUE, PBP and CSO, multi-disc sets and in-game disc swaps.
-- **Big DOS games** (DOSBox Pure), with a seek index for large zips and per-game launch hints.
+- **Systems EmulatorJS doesn't have:** Sharp X68000 (px68k), Atari ST/STE/TT/Falcon (Hatari), Neo Geo CD (NeoCD) and
+  a second Saturn core (YabaSanshiro).
+- **Big DOS games** (DOSBox Pure), with a seek index for large zips and per-game **launch hints** that skip the start
+  menu (a small overlay laid over the game zip, which is never changed). `exo-hints.mjs` can generate hints from eXoDOS
+  metadata you already have.
 - **Floppy images:** Amiga, Atari ST (including IPF), Sharp X68000, MSX, with multi-disk sets.
-- **Archives:** files inside zips are streamed in place, not unpacked first.
+- **Disk writes kept, server copy untouched:** when a game writes to a floppy or hard disk image, only the changed
+  pages are saved as an overlay in your save storage and laid back over the disk next time.
+- **Manifests (optional):** a small JSON file describes a multi-file game (discs, tracks, BIOS, index, launch hint)
+  and can carry auto disc-swap rules that change disc when the game reads a given spot. Built with `manifest.mjs`
+  ([streaming-protocol.md](docs/streaming-protocol.md)).
+- **Archives:** files inside zips are streamed in place, not unpacked first. RAR isn't supported.
 - **Seek index files (`.esidx`) for ISOs inside zips:** a compressed zip normally has to be read from the start, so
   jumping to the end of a zipped CD image means downloading everything before it. A small `<zip>.esidx` file (about
   6 % of the zip's size) stores restart points, so the emulator can jump straight to any part of the image. The zip
@@ -38,9 +49,21 @@ on the device when you close the page.
   a tiny `<zip>.esidx.none` marker so they aren't checked again. Example: Full Throttle went from 253 MB downloaded
   (and frozen) to its intro at 28 MB. See [seek-index.md](docs/seek-index.md).
 - **Cartridge systems** from the base emulator (NES, SNES, Mega Drive, GB/GBA, N64, DS and more) load as normal.
-- **Saves and states:** per-game save folders, an optional server storage API, a save-state browser with thumbnails,
-  BIOS checks with free BIOS fallbacks (EmuTOS, C-BIOS).
-- **RetroAchievements** on every core.
+- **Fallback rules and settings:** each file is streamed, fetched on demand or loaded whole depending on its size and
+  type; a RAM budget gives a clear "too big" error instead of a crash, a slow-connection notice warns before a bad
+  start, and hosts or players can set the streaming mode (Settings → Streaming) or lock it
+  ([streaming-settings.md](docs/streaming-settings.md)).
+- **Saves and states:** per-game save folders (games that share a file name like `Disc 1.cue` never share saves), an
+  optional server storage API, a save-state browser with thumbnails, BIOS checks (md5, region) with free BIOS
+  fallbacks (EmuTOS, C-BIOS) or built-in HLE.
+- **RetroAchievements** on every core, with an optional server proxy so login details stay on the server.
+- **Cross-origin isolation without server headers:** threaded cores need it; hosts that can't send COOP/COEP can use
+  the included service worker (`coi-sw.js`).
+- **Host profiles:** hosts like RomM are detected and get matching defaults (their own save sync, including DOS saves).
+- **Sidecar folders:** seek indexes and launch hints can live in their own folder, so a read-only game library is
+  never written to.
+- **Events and APIs** for host pages (game start, save/state, disc change, BIOS, achievement events; pad and mouse
+  info, streaming decisions): see [embedding.md](docs/embedding.md).
 - **Player:** stream status badge, Disks menu, per-system controller layouts with a pad picture, touch pads for every
   system, mouse support (gamepad-as-mouse, touch trackpad) for Amiga, Atari ST, X68000 and DOS, a cleaner core
   settings page, theming, keyboard/gamepad menu navigation, accessibility options and a patch picker (IPS/BPS/UPS).
@@ -98,8 +121,18 @@ npm run minify     # build data/emulator.min.js before deploying
 ```
 
 Tests are plain Node scripts in `tools/emulatorstream/` (`node tools/emulatorstream/test-<name>.mjs`); browser test
-matrices are described in [testing.md](docs/testing.md). Core build scripts and our patches are in
+matrices are described in [testing.md](docs/testing.md). `tools/emulatorstream/dev-server.mjs` is a test server that
+can throttle bandwidth, add latency or turn Range off, to try slow links (don't expose it). Core build scripts and our patches are in
 `tools/emulatorstream/cores/`.
+
+## Known limits
+
+- Safari and iOS haven't been tested yet; Android phone testing is still in progress.
+- Below about 3 Mbit/s, FMV on 2x CD systems stalls, and large zips take 40-50 s to start at 2 Mbit/s.
+- IPF disks are read-only: in-game writes to an IPF disk are lost (save states still work).
+- RAR archives aren't supported.
+- YabaSanshiro finds RetroAchievements games but can't unlock them (the yabause Saturn core can).
+- More in [testing.md](docs/testing.md) "Known limits".
 
 ## Licences
 
