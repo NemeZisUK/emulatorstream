@@ -2760,8 +2760,8 @@ class EJS_Frontend {
             return true;
         }(this.ejs.config.VirtualGamepadSettings)) {
             info = this.ejs.config.VirtualGamepadSettings;
-        } else if (touchLayoutFor(this.ejs.getControlScheme())) {
-            info = touchLayoutFor(this.ejs.getControlScheme());
+        } else if (touchLayoutFor(this.ejs.getControlScheme(), this.ejs.getCore())) {
+            info = touchLayoutFor(this.ejs.getControlScheme(), this.ejs.getCore());
             info.push(...speedControlButtons);
         } else if ("gba" === this.ejs.getControlScheme()) {
             info = [
@@ -3075,6 +3075,9 @@ class EJS_Frontend {
             style += "font-size:" + info[i].fontSize + "px;";
             if (info[i].block) {
                 style += blockCSS;
+            }
+            if (typeof info[i].color === "string" && /^#[0-9a-f]{3,8}$/i.test(info[i].color)) {
+                style += "color:" + info[i].color + ";border-color:" + info[i].color + ";";
             }
             if (["top", "center", "left", "right"].includes(info[i].location)) {
                 const button = this.ejs.createElement("div");

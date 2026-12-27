@@ -1,24 +1,49 @@
 /**
- * On-screen touch pads for systems upstream has no pad for: the console's button names, a D-pad and the face
- * buttons where they sit on the real controller. Same item format as EJS_VirtualGamepadSettings.
+ * On-screen touch pads for systems upstream has no pad for (or a wrong one): the console's button names, a D-pad and
+ * the face buttons where they sit on the real controller. Same item format as EJS_VirtualGamepadSettings, plus
+ * "color" (text and border colour) and "label" (the controllayouts.js name when the button text is shortened).
  */
 
-const DPAD = { "type": "dpad", "id": "dpad", "location": "left", "left": "50%", "top": "50%", "joystickInput": false, "inputValues": [4, 5, 6, 7] };
-const START = { "type": "button", "text": "Start", "id": "start", "location": "center", "left": 60, "fontSize": 15, "block": true, "input_value": 3 };
-const SELECT = { "type": "button", "text": "Select", "id": "select", "location": "center", "left": -5, "fontSize": 15, "block": true, "input_value": 2 };
+// Words get a smaller font so they fit the 50px circle
+const fit = (text) => (text.length > 2 ? { "fontSize": 16 } : {});
 
-// Four face buttons in a diamond: top, left, right, bottom
+const DPAD = { "type": "dpad", "id": "dpad", "location": "left", "left": "50%", "top": "50%", "joystickInput": false, "inputValues": [4, 5, 6, 7] };
+const center = (text, id, left, input, label) => ({ "type": "button", "text": text, "id": id, "location": "center", "left": left, "fontSize": 15, "block": true, "input_value": input, ...(label ? { "label": label } : {}) });
+const START = center("Start", "start", 60, 3);
+const SELECT = center("Select", "select", -5, 2);
+
+// Four face buttons in a diamond: top, left, right, bottom; each [text, id, input, extra]
 const diamond = (top, left, right, bottom) => [
-    { "type": "button", "text": top[0], "id": top[1], "location": "right", "left": 40, "bold": true, "input_value": top[2] },
-    { "type": "button", "text": left[0], "id": left[1], "location": "right", "top": 40, "bold": true, "input_value": left[2] },
-    { "type": "button", "text": right[0], "id": right[1], "location": "right", "left": 81, "top": 40, "bold": true, "input_value": right[2] },
-    { "type": "button", "text": bottom[0], "id": bottom[1], "location": "right", "left": 40, "top": 80, "bold": true, "input_value": bottom[2] }
-];
+    [top, { "left": 40 }], [left, { "top": 40 }], [right, { "left": 81, "top": 40 }], [bottom, { "left": 40, "top": 80 }]
+].map(([[text, id, input, extra], pos]) => ({ "type": "button", "text": text, "id": id, "location": "right", ...pos, "bold": true, "input_value": input, ...fit(text), ...(extra || {}) }));
+
+// Two rows of three (Mega Drive style): bottom row then top row, left to right
+const sixButtons = (bottom, top) => [...bottom.map((b, i) => [b, 70, i]), ...top.map((b, i) => [b, 0, i])]
+    .map(([[text, id, input], y, i]) => ({ "type": "button", "text": text, "id": id, "location": "right", "right": 145 - i * 70, "top": y, "bold": true, "input_value": input, ...fit(text) }));
+
+// Two buttons side by side, bottom right
+const twoButtons = (left, right) => [[left, 75], [right, 5]]
+    .map(([[text, id, input], x]) => ({ "type": "button", "text": text, "id": id, "location": "right", "right": x, "top": 70, "bold": true, "input_value": input, ...fit(text) }));
+
+const single = (text, id, input) => ({ "type": "button", "text": text, "id": id, "location": "right", "left": 40, "top": 40, "bold": true, "input_value": input, ...fit(text) });
 
 // PlayStation face buttons on the RetroPad: ✕ = B, ○ = A, □ = Y, △ = X (same labels as controllayouts.js)
 const psFace = diamond(["△", "triangle", 9], ["□", "square", 1], ["○", "circle", 8], ["ｘ", "cross", 0]);
 
-const shoulder = (text, id, side, offset, input) => ({ "type": "button", "text": text, "id": id, "location": side, [side]: offset, "top": -100, "bold": true, "block": true, "input_value": input });
+const shoulder = (text, id, side, offset, input, top = -100) => ({ "type": "button", "text": text, "id": id, "location": side, [side]: offset, "top": top, "bold": true, "block": true, "input_value": input });
+
+// Saturn: A B C bottom row, X Y Z top row, L/R triggers; yabause and YabaSanshiro swap C and Z
+const saturn = (c, z) => [
+    ...sixButtons([["A", "a", 0], ["B", "b", 8], ["C", "c", c]], [["X", "x", 1], ["Y", "y", 9], ["Z", "z", z]]),
+    DPAD, center("Start", "start", 30, 3),
+    shoulder("L", "l", "left", 3, 12, -90), shoulder("R", "r", "right", 3, 13, -90)
+];
+
+const COLOUR = { red: "#ff4d4d", blue: "#4d8dff", green: "#3ccf4e", yellow: "#ffd23f" };
+const small = (c) => ({ "fontSize": 13, "color": c });
+
+// Commodore computers: one fire button; Select opens the core's on-screen keyboard
+const commodore = [single("Fire", "fire", 0), DPAD, center("Keys", "keys", 30, 2, "KEYBOARD")];
 
 export const TOUCH_LAYOUTS = {
     "psx": [
@@ -34,11 +59,46 @@ export const TOUCH_LAYOUTS = {
     "neogeocd": [
         ...diamond(["D", "d", 9], ["C", "c", 1], ["B", "b", 8], ["A", "a", 0]),
         DPAD, START, SELECT
+    ],
+    "segaSaturn": saturn(11, 10),
+    "segaSaturn:yabause": saturn(11, 10),
+    "segaSaturn:yabasanshiro": saturn(10, 11),
+    // CD32 pad colours; plain Amiga joystick games use red (fire) and blue
+    "amiga": [
+        ...diamond(["Yellow", "yellow", 9, small(COLOUR.yellow)], ["Green", "green", 1, small(COLOUR.green)],
+            ["Blue", "blue", 8, small(COLOUR.blue)], ["Red", "red", 0, small(COLOUR.red)]),
+        DPAD, center("Play", "play", 60, 3), center("Keys", "keys", -5, 2, "KEYBOARD"),
+        shoulder("L", "l", "left", 3, 10, -90), shoulder("R", "r", "right", 3, 11, -90)
+    ],
+    // hatari defaults: B fire, A turbo fire, X keyboard, Select joystick/mouse, Start settings
+    "atarist": [
+        ...twoButtons(["Fire", "fire", 0], ["Turbo", "turbo", 8]).map(b => b.id === "turbo" ? { ...b, "label": "TURBO FIRE" } : b),
+        DPAD, center("Keys", "keys", 30, 9, "KEYBOARD"),
+        center("Mouse", "mouse", -35, 2, "JOY / MOUSE"), center("Setup", "setup", 95, 3, "SETTINGS")
+    ],
+    "c64": commodore,
+    "c128": commodore,
+    "plus4": commodore,
+    "vic20": commodore,
+    "x68000": [...twoButtons(["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT],
+    "msx": [...twoButtons(["1", "button_1", 8], ["2", "button_2", 0]), DPAD, START, SELECT],
+    // DOSBox Pure: L3 opens its menu and on-screen keyboard, L/R switch its tabs
+    "dos": [
+        ...diamond(["X", "x", 9], ["Y", "y", 1], ["A", "a", 8], ["B", "b", 0]),
+        DPAD, center("Select", "select", -35, 2), center("Menu", "menu", 30, 14, "MENU"), center("Start", "start", 95, 3),
+        shoulder("L", "l", "left", 3, 10, -90), shoulder("R", "r", "right", 3, 11, -90)
+    ],
+    // FBNeo / MAME / CD-i: two rows of three, coin and start
+    "arcade": [
+        ...sixButtons([["B", "b", 0], ["A", "a", 8], ["R", "r", 11]], [["Y", "y", 1], ["X", "x", 9], ["L", "l", 10]]),
+        DPAD, center("Coin", "coin", -5, 2, "INSERT COIN"), START
     ]
 };
+TOUCH_LAYOUTS.mame = TOUCH_LAYOUTS.arcade;
 
-/** Copy of the touch pad for a control scheme, or null (upstream's pad stays) */
-export function touchLayoutFor(scheme) {
-    const list = typeof scheme === "string" ? TOUCH_LAYOUTS[scheme] : null;
+/** Copy of the touch pad for a control scheme (and core), or null (upstream's pad stays) */
+export function touchLayoutFor(scheme, core) {
+    if (typeof scheme !== "string") return null;
+    const list = (core && TOUCH_LAYOUTS[scheme + ":" + core]) || TOUCH_LAYOUTS[scheme];
     return list ? JSON.parse(JSON.stringify(list)) : null;
 }

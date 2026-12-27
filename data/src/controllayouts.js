@@ -175,17 +175,20 @@ export const LAYOUTS = {
         [12, "ZL", "tab"], [13, "ZR", "r"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD,
         [19, "CIRCLE PAD UP", "t"], [18, "CIRCLE PAD DOWN", "g"], [17, "CIRCLE PAD LEFT", "f"], [16, "CIRCLE PAD RIGHT", "h"],
         [23, "C-STICK UP", "i"], [22, "C-STICK DOWN", "k"], [21, "C-STICK LEFT", "j"], [20, "C-STICK RIGHT", "l"]]),
-    "amiga": retropad({ 0: "FIRE / RED", 8: "2ND FIRE / BLUE", 1: "GREEN", 9: "YELLOW", 10: "L / REWIND", 11: "R / FORWARD", 3: "START / PLAY" }),
-    "atarist": retropad({ 0: "FIRE", 1: "FIRE 2 / JUMP", 8: "FIRE 3" }),
+    // puae / vice: Select opens the core's on-screen keyboard
+    "amiga": retropad({ 0: "FIRE / RED", 8: "2ND FIRE / BLUE", 1: "GREEN", 9: "YELLOW", 10: "L / REWIND", 11: "R / FORWARD", 2: "SELECT / KEYBOARD", 3: "START / PLAY" }),
+    // hatari's default button mapper
+    "atarist": retropad({ 0: "FIRE", 8: "TURBO FIRE", 9: "KEYBOARD", 2: "JOY / MOUSE", 3: "SETTINGS" }),
     // MSX / X68000: trigger 1 (RetroPad A) is the main button → bottom
     "msx": [[8, "BUTTON 1", "x", BOTTOM], [0, "BUTTON 2", "c", RIGHT], ...retropad({ 0: null, 8: null, 1: "3", 9: "4", 10: "5", 11: "6" })],
     "x68000": [[8, "A", "x", BOTTOM], [0, "B", "c", RIGHT], ...retropad({ 0: null, 8: null })],
-    "dos": retropad(),
-    "c64": retropad({ 0: "FIRE" }),
-    "c128": retropad({ 0: "FIRE" }),
-    "pet": retropad(),
-    "plus4": retropad({ 0: "FIRE" }),
-    "vic20": retropad({ 0: "FIRE" }),
+    // DOSBox Pure: L3 opens its menu / on-screen keyboard
+    "dos": retropad({ 14: "L3 / MENU" }),
+    "c64": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
+    "c128": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
+    "pet": retropad({ 2: "SELECT / KEYBOARD" }),
+    "plus4": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
+    "vic20": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
     "intv": retropad(),
     "atari5200": retropad()
 };
