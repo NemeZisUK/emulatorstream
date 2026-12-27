@@ -29,6 +29,14 @@ on the device when you close the page.
 - **Big DOS games** (DOSBox Pure), with a seek index for large zips and per-game launch hints.
 - **Floppy images:** Amiga, Atari ST (including IPF), Sharp X68000, MSX, with multi-disk sets.
 - **Archives:** files inside zips are streamed in place, not unpacked first.
+- **Seek index files (`.esidx`) for ISOs inside zips:** a compressed zip normally has to be read from the start, so
+  jumping to the end of a zipped CD image means downloading everything before it. A small `<zip>.esidx` file (about
+  6 % of the zip's size) stores restart points, so the emulator can jump straight to any part of the image. The zip
+  itself is never changed, and the index can sit next to it or in a separate index folder (the auto-indexer never
+  writes into your game folder). The reference server and RomM add-on build them automatically in the background
+  the first time a game is played (first play works without one, later plays are fast); zips with nothing to index get
+  a tiny `<zip>.esidx.none` marker so they aren't checked again. Example: Full Throttle went from 253 MB downloaded
+  (and frozen) to its intro at 28 MB. See [seek-index.md](docs/seek-index.md).
 - **Cartridge systems** from the base emulator (NES, SNES, Mega Drive, GB/GBA, N64, DS and more) load as normal.
 - **Saves and states:** per-game save folders, an optional server storage API, a save-state browser with thumbnails,
   BIOS checks with free BIOS fallbacks (EmuTOS, C-BIOS).
