@@ -8,6 +8,7 @@ import { browserCards, newestCard, relativeTime, fullDate, formatSize, gridMove,
 import { needsRestart, stripRestart, factoryDefault, isChanged, shortInfo, searchSettings, changedCount, publicEntry, groupCoreOptions } from "./settingsui.js";
 import { normalizeTheme, themeVars, contrastWarnings, resolveUi, toTriplet, THEME_PRESETS, UI_PREF_IDS, UI_SCALES, DEFAULT_PRIMARY } from "./theme.js";
 import { EJS_MenuNav } from "./menunavui.js";
+import { touchLayoutFor } from "./touchlayouts.js";
 
 const UI_PREFS_KEY = "EmulatorStream-ui";
 const PRESET_NAMES = { default: "Default", romm: "RomM", terminal: "Terminal", contrast: "High contrast" };
@@ -2759,6 +2760,9 @@ class EJS_Frontend {
             return true;
         }(this.ejs.config.VirtualGamepadSettings)) {
             info = this.ejs.config.VirtualGamepadSettings;
+        } else if (touchLayoutFor(this.ejs.getControlScheme())) {
+            info = touchLayoutFor(this.ejs.getControlScheme());
+            info.push(...speedControlButtons);
         } else if ("gba" === this.ejs.getControlScheme()) {
             info = [
                 { "type": "button", "text": "B", "id": "b", "location": "right", "left": 10, "top": 70, "bold": true, "input_value": 0 },

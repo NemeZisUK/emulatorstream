@@ -27,10 +27,10 @@ export function pauseNoticeMs(value) {
 /**
  * Badge look: mode = auto|on|off, slowLink = link check found the link too slow, amber = a long wait lately,
  * error = sticky stream error, streaming = the game has streamed files.
- * Returns { visible, level: "ok"|"slow"|"error", spin }.
+ * Returns { visible, level: "ok"|"wait"|"slow"|"error", spin }: "slow" = the link, "wait" = a recent long wait only.
  */
 export function badgeState({ mode, slowLink, amber, error, streaming, active }) {
-    const level = error ? "error" : amber || slowLink ? "slow" : "ok";
+    const level = error ? "error" : slowLink ? "slow" : amber ? "wait" : "ok";
     let visible = false;
     if (streaming && mode === "on") visible = true;
     if (streaming && mode === "auto") visible = level !== "ok";
@@ -79,6 +79,7 @@ export class EJS_StallTracker {
         this.amberUntil = -Infinity;
         this.pauses = 0;
         this.longest = 0;
+        this.lastAmberMs = 0;
     }
     add(ms, at = now()) {
         this.pending += ms;
@@ -92,7 +93,10 @@ export class EJS_StallTracker {
         const ms = this.pending;
         this.pending = 0;
         const amber = ms >= AMBER_MS;
-        if (amber) this.amberUntil = at + AMBER_HOLD_MS;
+        if (amber) {
+            this.amberUntil = at + AMBER_HOLD_MS;
+            this.lastAmberMs = ms;
+        }
         let notice = false;
         if (this.noticeMs > 0 && ms >= this.noticeMs) {
             this.pauses++;
@@ -287,15 +291,19 @@ export class EJS_StreamStatus {
         const s = this.state();
         const f = this.emu.frontend;
         this.el.toggleAttribute("hidden", !s.visible);
-        this.el.classList.toggle("ejs_stream_badge_slow", s.level === "slow");
+        this.el.classList.toggle("ejs_stream_badge_slow", s.level === "slow" || s.level === "wait");
         this.el.classList.toggle("ejs_stream_badge_error", s.level === "error");
         this.el.classList.toggle("ejs_stream_badge_spinning", s.spin);
+        // Keep clear of the touch pad's menu button in the same corner
+        const vg = f.virtualGamepad;
+        this.el.classList.toggle("ejs_stream_badge_touch", !!(vg && vg.style.display !== "none"));
         if (!s.visible) return;
         let text;
         if (s.level === "error") text = f.localization("Connection lost");
         else if (this.mbit > 0.05) text = "↓ " + formatMbit(this.mbit);
         else text = formatMbit(this.linkMbit());
         if (s.level === "slow") text += " · " + f.localization("slow");
+        else if (s.level === "wait") text += " · " + f.localization("waited") + " " + formatMs(this.stall.lastAmberMs);
         this.textEl.innerText = text;
         const rtt = Math.max(0, ...(this.emu.streamFiles || []).map((sf) => sf.rttMs || 0));
         this.el.title = f.localization("Streaming") + ": " + formatMbit(this.linkMbit()) + (rtt ? ", " + formatMs(rtt) : "") + " (" + f.localization("click for details") + ")";

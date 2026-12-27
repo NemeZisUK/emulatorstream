@@ -1915,6 +1915,10 @@ rect.ejs_pad_part {
     user-select: none;
 }
 
+.ejs_stream_badge.ejs_stream_badge_touch {
+    right: 40px;
+}
+
 .ejs_stream_badge[hidden] {
     display: none;
 }
