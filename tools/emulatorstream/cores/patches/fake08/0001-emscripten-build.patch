@@ -1,0 +1,17 @@
+diff --git a/platform/libretro/Makefile b/platform/libretro/Makefile
+index 1033395..f46a550 100644
+--- a/platform/libretro/Makefile
++++ b/platform/libretro/Makefile
+@@ -107,7 +107,11 @@ else ifneq (,$(findstring qnx,$(platform)))
+ else ifeq ($(platform), emscripten)
+    TARGET := $(TARGET_NAME)_libretro_emscripten.bc
+    fpic := -fPIC
+-   SHARED := -shared -Wl,--version-script=link.T -Wl,--no-undefined
++   SHARED := -shared
++   # Lua is built as C++; use setjmp/longjmp for its errors since the core has no C++ exception support
++   CFLAGS += -DLUA_USE_LONGJMP
++   # Load carts by path: the cart is parsed a frame after retro_load_game, when the frontend's buffer is gone
++   CFLAGS += -D_NEED_FULL_PATH_
+ else ifeq ($(platform), vita)
+    TARGET := $(TARGET_NAME)_vita.a
+    CC = arm-vita-eabi-gcc

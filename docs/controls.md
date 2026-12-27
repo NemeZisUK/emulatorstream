@@ -832,6 +832,15 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | R STICK LEFT | `j` | Right stick left |
 | R STICK RIGHT | `l` | Right stick right |
 
+## pico8
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| O | `x` | A / ✕ (bottom) |
+| X | `c` | B / ○ (right) |
+| PAUSE | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+
 ## atari800
 
 | Button | Keyboard | Gamepad |

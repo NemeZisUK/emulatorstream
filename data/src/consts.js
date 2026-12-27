@@ -52,6 +52,7 @@ export const cores = {
     "dos": ["dosbox_pure"],
     "intv": ["freeintv"],
     "zx81": ["81"],
+    "pico8": ["fake08"],
     "3ds": ["azahar"]
 };
 

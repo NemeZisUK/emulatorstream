@@ -88,6 +88,7 @@ export const TOUCH_LAYOUTS = {
         DPAD, center("Select", "select", -35, 2), center("Option", "option", 30, 10), center("Start", "start", 95, 3),
         shoulder("Return", "return", "left", 3, 9, -90), { ...shoulder("Keys", "keys", "right", 3, 14, -90), "label": "KEYBOARD" }
     ],
+    "pico8": [...twoButtons(["O", "o", 0], ["X", "x", 8]), DPAD, center("Pause", "pause", 30, 3)],
     "x68000": [...twoButtons(["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT],
     "msx": [...twoButtons(["1", "button_1", 8], ["2", "button_2", 0]), DPAD, START, SELECT],
     // DOSBox Pure: L3 opens its menu and on-screen keyboard, L/R switch its tabs

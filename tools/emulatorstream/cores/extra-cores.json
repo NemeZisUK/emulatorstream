@@ -73,6 +73,19 @@
         "branch": "master"
     },
     {
+        "name": "fake08",
+        "extensions": ["p8", "png"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./platform/libretro",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE.MD",
+        "repo": "https://github.com/EmulatorJS/fake-08"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {
