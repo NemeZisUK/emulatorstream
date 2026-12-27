@@ -1,3 +1,8 @@
+<p align="center">
+  <img width="560" src="docs/logo/emulatorstream-dark.svg#gh-dark-mode-only" alt="EmulatorStream.js">
+  <img width="560" src="docs/logo/emulatorstream-light.svg#gh-light-mode-only" alt="EmulatorStream.js">
+</p>
+
 # EmulatorStream.js
 
 **Play disc and disk games in the browser without downloading them first.** EmulatorStream.js is a browser emulator

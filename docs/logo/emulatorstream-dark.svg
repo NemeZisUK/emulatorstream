@@ -1,0 +1,35 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="740" height="200" viewBox="0 0 740 200" role="img" aria-label="EmulatorStream.js logo">
+  <defs>
+    <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#19e3c1"/>
+      <stop offset="1" stop-color="#7c5cff"/>
+    </linearGradient>
+    <linearGradient id="pkt" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#19e3c1" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#19e3c1"/>
+    </linearGradient>
+  </defs>
+  <!-- packets streaming into the disc -->
+  <g fill="url(#pkt)">
+    <rect x="8" y="62" width="34" height="10" rx="5"/>
+    <rect x="50" y="62" width="22" height="10" rx="5"/>
+    <rect x="0" y="95" width="22" height="10" rx="5"/>
+    <rect x="30" y="95" width="42" height="10" rx="5"/>
+    <rect x="14" y="128" width="26" height="10" rx="5"/>
+    <rect x="48" y="128" width="24" height="10" rx="5"/>
+  </g>
+  <!-- disc -->
+  <circle cx="150" cy="100" r="80" fill="url(#disc)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2">
+    <circle cx="150" cy="100" r="66"/>
+    <circle cx="150" cy="100" r="52"/>
+    <circle cx="150" cy="100" r="40"/>
+  </g>
+  <path d="M150 28 A72 72 0 0 1 212 64" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round"/>
+  <!-- hub + play -->
+  <circle cx="150" cy="100" r="28" fill="#0d1117"/>
+  <path d="M141 86 L165 100 L141 114 Z" fill="#ffffff" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+  <!-- wordmark -->
+  <text x="252" y="108" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="52" font-weight="700" fill="#f0f6fc">Emulator<tspan fill="#19e3c1">Stream</tspan><tspan fill="#7c5cff" font-weight="600">.js</tspan></text>
+  <text x="254" y="146" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="21" fill="#8b949e">Stream games in the browser. No full downloads.</text>
+</svg>
