@@ -57,16 +57,7 @@ on the device when you close the page.
 
 Self-hosted **JavaScript** emulation for various systems.
 
-[![License: GPLv3][Badge License]][Link License]
-[![Website][Badge Website]][Link Website]
-[![Usage Docs][Badge Usage]][Link Usage]
-[![Configurator][Badge Configurator]][Link Configurator]
-[![Live Demo][Badge Demo]][Link Demo]
-[![Contributors][Badge Contributors]][Link Contributors]
-
-Join our Discord server:
-
-[![Discord Badge](https://invidget.switchblade.xyz/6akryGkETU)](https://discord.gg/6akryGkETU)
+Licence: [GPLv3][Link License]. Based on [EmulatorJS][Link Website].
 
 </div>
 
@@ -124,9 +115,6 @@ If you encounter an issue, please open an [Issue](https://github.com/EmulatorJS/
 
 > **When reporting bugs, please specify the version you are using (Stable/Latest/Nightly).**
 
-### Support the Project
-This project is free and ad-free. The demo page may show occasional ads to help with hosting costs, but you can support development directly via [Patreon][Link Patreon].
-
 ---
 
 ## Ai Policy
@@ -143,30 +131,6 @@ People wrote issues (and code!!) without Ai 6 years ago. You can do it now.
 
 ---
 
-## Star History
-
-<a href="https://star-history.dera.page/#EmulatorJS/EmulatorJS&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=EmulatorJS/EmulatorJS&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=EmulatorJS/EmulatorJS&type=Date" />
-   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=EmulatorJS/EmulatorJS&type=Date" />
- </picture>
-</a>
-
 <!-- Link Definitions -->
-[Badge License]: https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge&logo=opensourceinitiative
-[Badge Website]: https://img.shields.io/badge/Website-736e9b?style=for-the-badge
-[Badge Usage]: https://img.shields.io/badge/Usage-2478b5?style=for-the-badge
-[Badge Configurator]: https://img.shields.io/badge/Config-992cb3?style=for-the-badge
-[Badge Demo]: https://img.shields.io/badge/Demo-528116?style=for-the-badge
-[Badge Contributors]: https://img.shields.io/badge/Contributors-54b7dd?style=for-the-badge
-[Discord Badge]: https://invidget.switchblade.xyz/6akryGkETU
-
 [Link License]: LICENSE
-[Link Website]: https://emulatorjs.org/
-[Link Usage]: https://emulatorjs.org/docs/
-[Link Configurator]: https://emulatorjs.org/editor
-[Link Demo]: https://demo.emulatorjs.org/
-[Link Contributors]: docs/contributors.md
-[Link Issue]: https://github.com/emulatorjs/emulatorjs/issues
-[Link Patreon]: https://patreon.com/EmulatorJS
+[Link Website]: https://github.com/EmulatorJS/EmulatorJS
