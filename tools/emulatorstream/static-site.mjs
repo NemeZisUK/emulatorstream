@@ -76,7 +76,7 @@ export const FOLDER_SYSTEMS = {
     c16: S("plus4"), cplus4: S("plus4"), plus4: S("plus4"), pet: S("pet"),
     intellivision: S("intv"), intv: S("intv"),
     zx81: S("zx81"), "sinclair-zx81": S("zx81"),
-    pico8: S("pico8"), "pico-8": S("pico8"),
+    pico8: S("pico8"), "pico-8": S("pico8"), pico: S("pico8"),
     "3ds": S("3ds"),
     fbneo: S("arcade"), arcade: S("arcade"),
     mame: S("mame")
