@@ -1004,34 +1004,35 @@ class EmulatorJS {
                 } else {
                     // Not in cache - decompress
                     let files = [];
-                    if (dontExtract === false && this.compression.isCompressed(inData.subarray(0, 10)) === "rar") {
-                        this.startGameError("RAR archives are not supported, use zip or 7z");
-                        return;
-                    }
                     if (dontExtract === false) {
-                        const decompressedData = await this.compression.decompress(inData, (m, appendMsg) => {
-                            this.frontend.setLoadingText(appendMsg ? "Decompress Game Core" : null, m);
-                        }, (fileName, fileData) => {
-                            // Use file callback to collect files during decompression
-                            let bytes;
-                            if (fileData instanceof Uint8Array) {
-                                bytes = fileData;
-                            } else if (fileData instanceof ArrayBuffer) {
-                                bytes = new Uint8Array(fileData);
-                            } else if (fileData && typeof fileData === 'object') {
-                                // Handle case where it might be an object with numeric keys
-                                bytes = new Uint8Array(Object.values(fileData));
-                            } else {
-                                console.error("Unknown file data type:", typeof fileData, fileData);
-                                return;
-                            }
+                        try {
+                            await this.compression.decompress(inData, (m, appendMsg) => {
+                                this.frontend.setLoadingText(appendMsg ? "Decompress Game Core" : null, m);
+                            }, (fileName, fileData) => {
+                                // Use file callback to collect files during decompression
+                                let bytes;
+                                if (fileData instanceof Uint8Array) {
+                                    bytes = fileData;
+                                } else if (fileData instanceof ArrayBuffer) {
+                                    bytes = new Uint8Array(fileData);
+                                } else if (fileData && typeof fileData === 'object') {
+                                    // Handle case where it might be an object with numeric keys
+                                    bytes = new Uint8Array(Object.values(fileData));
+                                } else {
+                                    console.error("Unknown file data type:", typeof fileData, fileData);
+                                    return;
+                                }
 
-                            if (fileName === "!!notCompressedData") {
-                                files.push(new EJS_FileItem(url.name, bytes));
-                            } else if (!fileName.endsWith("/")) {
-                                files.push(new EJS_FileItem(fileName, bytes));
-                            }
-                        });
+                                if (fileName === "!!notCompressedData") {
+                                    files.push(new EJS_FileItem(url.name, bytes));
+                                } else if (!fileName.endsWith("/")) {
+                                    files.push(new EJS_FileItem(fileName, bytes));
+                                }
+                            });
+                        } catch (e) {
+                            this.startGameError(e && e.name === "EJS_ArchiveError" ? e.message : "Decompression failed");
+                            return;
+                        }
                     } else {
                         // If we shouldn't extract, just treat the whole file as a single item
                         files.push(new EJS_FileItem(url.name, inData));
@@ -1767,7 +1768,6 @@ class EmulatorJS {
                     this.noteStream(f.path, "whole", "loaded whole", { fallback: "server ignored Range" });
                 }
                 const bootArchive = plan.get(f.path).bootArchive;
-                if (bootArchive && /\.rar$/i.test(f.path)) throw new EJS_ArchiveError("RAR archives are not supported, use zip or 7z");
                 const { bytes, rangeOk } = await s.loadWhole(f, onBytes);
                 if (this.debug) console.log("[EJS STREAM] Loaded " + f.path + " (" + f.size + " bytes, " + (rangeOk === false ? "no Range" : "Range") + ")");
                 if (bootArchive) {

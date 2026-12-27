@@ -33,7 +33,7 @@ but whole, and only when they fit in memory.
 | Floppy set (manifest, 2+ disks) | Amiga ADF, Atari ST, X68000 | **on demand**: disk 1 before start, the others when the core first reads them or on a disk swap | zipped disks are unzipped in RAM |
 | Cartridge zip / single ROM | Mega Drive, GBA, N64 | **whole** | small; unpacked in a worker without an extra copy |
 | 7z | Jaguar | **whole** | no random access in 7z |
-| rar | | error "RAR archives are not supported, use zip or 7z" | |
+| rar | | memory-only (whole download, unpacked by `extractlibarchive.js`); multi-part / password protected → error | |
 
 On top of that:
 

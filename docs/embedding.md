@@ -47,7 +47,7 @@ differently:
 - No `cdn.emulatorjs.org` requests: ship every core your page uses, or set `EJS_cdnFallback = true`.
 - Saves go into a per-game folder and the storage you choose (§3.4); old EmulatorJS saves are moved in once.
 - Cores that need threads (PSP, DOSBox Pure, Amiga CD32/CDTV, YabaSanshiro, 3DS) need a cross-origin isolated page (§4.3).
-- Game zips are streamed or mounted member by member instead of being unpacked in JavaScript. RAR is not supported.
+- Game zips are streamed or mounted member by member instead of being unpacked in JavaScript. 7z and RAR/RAR5 are unpacked in memory.
 
 ## 3. Settings
 

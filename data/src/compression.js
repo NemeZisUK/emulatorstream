@@ -1,5 +1,5 @@
 /**
- * Thrown for archives that can't be unpacked (e.g. RAR); the message is meant for the player.
+ * Thrown for archives that can't be unpacked (damaged, password protected, ...); the message is meant for the player.
  */
 class EJS_ArchiveError extends Error {
     constructor(message) {
@@ -8,9 +8,16 @@ class EJS_ArchiveError extends Error {
     }
 }
 
+const WORKERS = {
+    "7z": "compression/extract7z.js",
+    "zip": "compression/extractzip.js",
+    "rar": "compression/extractlibarchive.js",
+    "libarchive": "compression/extractlibarchive.js"
+};
+
 /**
- * Handles decompression of ZIP and 7Z archives for the EmulatorJS system.
- * RAR is detected but not unpacked.
+ * Handles decompression of ZIP, 7Z and RAR archives for the EmulatorJS system.
+ * 7z uses the LZMA SDK worker; RAR, and 7z methods that worker lacks, use the libarchive worker.
  *
  * This class provides functionality to detect compressed file formats and extract
  * their contents using web workers for better performance.
@@ -60,7 +67,7 @@ class EJS_COMPRESSION {
      * Automatically detects the compression format and delegates to the appropriate
      * decompression method. If the data is not compressed, returns it as-is.
      * An archive's buffer is moved to the worker, so `data` is empty afterwards.
-     * RAR rejects with an EJS_ArchiveError.
+     * An archive that can't be unpacked rejects with an EJS_ArchiveError.
      */
     decompress(data, updateMsg, fileCbFunc) {
         const compressed = this.isCompressed(data.slice(0, 10));
@@ -70,23 +77,20 @@ class EJS_COMPRESSION {
             }
             return new Promise(resolve => resolve({ "!!notCompressedData": data }));
         }
-        if (compressed === "rar") {
-            return Promise.reject(new EJS_ArchiveError("RAR archives are not supported, use zip or 7z"));
-        }
         return this.decompressFile(compressed, data, updateMsg, fileCbFunc);
     }
 
     /**
      * Retrieves the appropriate worker script for the specified compression method.
      *
-     * @param {string} method - The compression method ('7z' or 'zip')
+     * @param {string} method - The compression method ('7z', 'zip', 'rar', or 'libarchive' for 7z the LZMA SDK worker can't decode)
      * @returns {Promise<Blob>} Promise that resolves to a Blob containing the worker script
      *
      * @throws {Error} When network errors occur during file downloads
      */
     getWorkerFile(method) {
         return new Promise(async (resolve, reject) => {
-            const path = method === "7z" ? "compression/extract7z.js" : "compression/extractzip.js";
+            const path = WORKERS[method] || WORKERS.zip;
             const res = await this.EJS.downloadFile(path, this.EJS.downloadType.support.name, null, false, { responseType: "text", method: "GET" }, false, this.EJS.downloadType.support.dontCache);
             if (res === -1) {
                 this.EJS.startGameError("Network Error");
@@ -119,10 +123,15 @@ class EJS_COMPRESSION {
      * // t: 1 - Extraction complete
      */
     decompressFile(method, data, updateMsg, fileCbFunc) {
-        return new Promise(async callback => {
+        return new Promise(async (callback, reject) => {
             const file = await this.getWorkerFile(method);
-            const worker = new Worker(URL.createObjectURL(file));
+            const url = URL.createObjectURL(file);
+            const worker = new Worker(url);
             const files = {};
+            worker.onerror = (e) => {
+                URL.revokeObjectURL(url);
+                reject(new EJS_ArchiveError("Couldn't unpack the archive: " + (e.message || "worker failed")));
+            };
             worker.onmessage = (data) => {
                 if (!data.data) return;
                 //data.data.t/ 4=progress, 2 is file, 1 is zip done
@@ -142,12 +151,21 @@ class EJS_COMPRESSION {
                     }
                 }
                 if (data.data.t === 1) {
-                    callback(files);
+                    URL.revokeObjectURL(url);
+                    if (data.data.unsupported && method === "7z") {
+                        console.log("[EJS] 7z uses a method extract7z.js lacks, unpacking with libarchive");
+                        this.decompressFile("libarchive", new Uint8Array(data.data.data), updateMsg, fileCbFunc).then(callback, reject);
+                    } else if (data.data.error) {
+                        reject(new EJS_ArchiveError("Couldn't unpack the " + (method === "rar" ? "RAR" : method === "zip" ? "zip" : "7z") + " archive: " + data.data.error));
+                    } else {
+                        callback(files);
+                    }
                 }
             }
             worker.postMessage(...EJS_COMPRESSION.transferable(data));
         });
     }
+
 
     /**
      * postMessage arguments that move the bytes to the worker instead of copying them.

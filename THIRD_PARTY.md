@@ -17,6 +17,9 @@ This file lists everything we ship or build that was written by someone else. La
 | nipplejs (on-screen joystick) | `data/src/vendor/nipplejs.js`, https://github.com/yoannmoinet/nipplejs | MIT |
 | Socket.IO client 4.8.1 (netplay) | `data/src/vendor/socket.io.min.js` | MIT |
 | LZMA SDK 26.06 7z decoder (Igor Pavlov), inside `data/compression/extract7z.js` | https://github.com/ip7z/7zip `C/` @ `d3296e3`; our wrapper + build: `tools/emulatorstream/compression/` | Public domain (wrapper: GPL-3.0-or-later) |
+| libarchive 3.8.12 (RAR, RAR5 and 7z readers), inside `data/compression/extractlibarchive.js` | https://github.com/libarchive/libarchive @ `68acf70`; our wrapper + build: `tools/emulatorstream/compression/` | BSD-2-Clause (wrapper: GPL-3.0-or-later) |
+| xz 5.8.5 liblzma, inside `data/compression/extractlibarchive.js` | https://github.com/tukaani-project/xz @ `4ff438e` | 0BSD |
+| zlib 1.2.13 + bzip2 1.0.6 (Emscripten ports), inside `data/compression/extractlibarchive.js` | https://github.com/emscripten-ports/zlib, https://github.com/emscripten-ports/bzip2 | Zlib licence; bzip2 licence (BSD-style) |
 | `data/compression/extractzip.js` | our own code (uses the browser's `DecompressionStream`) | GPL-3.0-or-later |
 | rcheevos (RetroAchievements library), linked into every core through RetroArch's `deps/rcheevos` | https://github.com/RetroAchievements/rcheevos | MIT |
 | rahash server tool `tools/emulatorstream/rahash/rahash.cjs`: rcheevos rhash (from the RetroArch tree, with libretro-common `utils/md5.c`) + libchdr, zstd, LZMA 19.00, zlib 1.2.11 from beetle-pce-libretro `deps/` @ `a178f2f` | build: `tools/emulatorstream/rahash/` | rcheevos MIT, md5.c public domain (Solar Designer), libchdr BSD-3-Clause, zstd BSD-3-Clause, LZMA public domain, zlib zlib licence (our `rahash.c`: GPL-3.0-or-later). Server-side only, not in the player. |

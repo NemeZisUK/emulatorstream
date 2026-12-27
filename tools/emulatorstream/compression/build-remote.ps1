@@ -1,14 +1,17 @@
 <#
 .SYNOPSIS
-  EmulatorStream.js: build data/compression/extract7z.js on the remote build host and install it, in one command.
+  EmulatorStream.js: build data/compression/extract7z.js + extractlibarchive.js on the remote build host and
+  install them, in one command.
 .EXAMPLE
   .\build-remote.ps1 -Ssh pve -Pct 128
+  .\build-remote.ps1 -Ssh pve -Pct 128 -Workers extractlibarchive
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Ssh,
     [int] $Pct = 0,
-    [string] $Work = "/work"
+    [string] $Work = "/work",
+    [ValidateSet("extract7z", "extractlibarchive")] [string[]] $Workers = @("extract7z", "extractlibarchive")
 )
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -39,24 +42,27 @@ try {
 set -eu
 W="$Work"
 rm -rf "`$W/es-compression" && mkdir -p "`$W/es-compression" && tar -xf /tmp/es-comp-tools.tar -C "`$W/es-compression" && rm -f /tmp/es-comp-tools.tar
-WORK="`$W" bash "`$W/es-compression/build-extract7z.sh" "`$W/es-compression/out"
-tar -cf /tmp/es-comp-out.tar -C "`$W/es-compression/out" extract7z.js extract7z.js.sha256
+for w in $($Workers -join ' '); do WORK="`$W" bash "`$W/es-compression/build-`$w.sh" "`$W/es-compression/out"; done
+tar -cf /tmp/es-comp-out.tar -C "`$W/es-compression/out" $(($Workers | ForEach-Object { "$_.js $_.js.sha256" }) -join ' ')
 "@
     $sh = Join-Path $tmp "es-comp-run.sh"
     [IO.File]::WriteAllText($sh, $script.Replace("`r`n", "`n"))
     $toolsTar = Join-Path $tmp "es-comp-tools.tar"
-    Invoke-Native tar @("-cf", $toolsTar, "-C", $here, "build-extract7z.sh", "extract7z.c", "extract7z-pre.js")
+    $files = $Workers | ForEach-Object { "build-$_.sh", "$_.c", "$_-pre.js" }
+    Invoke-Native tar (@("-cf", $toolsTar, "-C", $here) + $files)
     Push-File $toolsTar "/tmp/es-comp-tools.tar"
     Push-File $sh "/tmp/es-comp-run.sh"
     Invoke-Remote "bash /tmp/es-comp-run.sh"
     $outTar = Join-Path $tmp "out.tar"
     Pull-File "/tmp/es-comp-out.tar" $outTar
     Invoke-Native tar @("-xf", $outTar, "-C", $tmp)
-    $want = ((Get-Content (Join-Path $tmp "extract7z.js.sha256")) -split '\s+')[0]
-    $got = (Get-FileHash (Join-Path $tmp "extract7z.js") -Algorithm SHA256).Hash.ToLower()
-    if ($want -ne $got) { throw "sha256 mismatch: $got (want $want)" }
-    Copy-Item (Join-Path $tmp "extract7z.js") (Join-Path $repo "data\compression\extract7z.js") -Force
-    Write-Host "== installed data\compression\extract7z.js (sha256 $got)"
+    foreach ($w in $Workers) {
+        $want = ((Get-Content (Join-Path $tmp "$w.js.sha256")) -split '\s+')[0]
+        $got = (Get-FileHash (Join-Path $tmp "$w.js") -Algorithm SHA256).Hash.ToLower()
+        if ($want -ne $got) { throw "$w sha256 mismatch: $got (want $want)" }
+        Copy-Item (Join-Path $tmp "$w.js") (Join-Path $repo "data\compression\$w.js") -Force
+        Write-Host "== installed data\compression\$w.js (sha256 $got)"
+    }
 }
 finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

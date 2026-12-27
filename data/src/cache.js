@@ -256,10 +256,6 @@ class EJS_Download {
                 const byteLength = data ? (data.byteLength || 0) : 0;
                 if (responseType === "arraybuffer") {
                     if (forceExtract === true || (dontExtract === false && ["zip", "7z", "rar"].includes(ext))) {
-                        if (ext === "rar") {
-                            reject(new EJS_ArchiveError("RAR archives are not supported, use zip or 7z"));
-                            return;
-                        }
                         console.log(`Extracting ${filename} because it is a compressed file and forceExtract is ${forceExtract} and dontExtract is ${dontExtract}`);
                         if (onProgress) onProgress("decompressing", 0, 0, 0);
                         try {

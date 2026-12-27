@@ -404,7 +404,7 @@ On `401`/`403` during play the client pauses the core, refreshes once (new token
 | CORS blocked | "The game server doesn't allow this site to read its files (CORS). Host: see docs/streaming-protocol.md 1.5." |
 | No Range support, file too big | "This game is N MB, too big to load into memory on this device (limit N MB). The game server needs Range support to stream it." (shown before any download) |
 | Whole mode, file too big | "This game is N MB, too big to load into memory on this device (limit N MB). Set Streaming mode to Auto in the settings to stream it." |
-| RAR archive | "RAR archives are not supported, use zip or 7z" |
+| Archive that can't be unpacked (password, multi-part RAR, damaged, unsupported method) | "Couldn't unpack the RAR archive: …" (or 7z / zip) with the reason |
 | 404 | "Game file not found: <path>" |
 | File changed | "The game file changed on the server while playing. Reload to start again." |
 | Auth failed after refresh | "Not allowed to read the game files (signed in? link expired?)." |

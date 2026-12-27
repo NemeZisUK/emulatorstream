@@ -39,7 +39,8 @@ on the device when you close the page.
 - **Manifests (optional):** a small JSON file describes a multi-file game (discs, tracks, BIOS, index, launch hint)
   and can carry auto disc-swap rules that change disc when the game reads a given spot. Built with `manifest.mjs`
   ([streaming-protocol.md](docs/streaming-protocol.md)).
-- **Archives:** files inside zips are streamed in place, not unpacked first. RAR isn't supported.
+- **Archives:** files inside zips are streamed in place, not unpacked first. 7z and RAR/RAR5 games are unpacked
+  in memory (any 7z method incl. Deflate/BZip2).
 - **Seek index files (`.esidx`) for ISOs inside zips:** a compressed zip normally has to be read from the start, so
   jumping to the end of a zipped CD image means downloading everything before it. A small `<zip>.esidx` file (about
   6 % of the zip's size) stores restart points, so the emulator can jump straight to any part of the image. The zip
@@ -160,7 +161,8 @@ can throttle bandwidth, add latency or turn Range off, to try slow links (don't 
 - Tested in Edge, Chrome and Firefox on Windows and Chrome on Android. Safari and iOS haven't been tested.
 - Below about 3 Mbit/s, FMV on 2x CD systems stalls, and large zips take 40-50 s to start at 2 Mbit/s.
 - IPF disks are read-only: in-game writes to an IPF disk are lost (save states still work).
-- RAR archives aren't supported.
+- 7z and RAR games are unpacked in memory, not streamed. Password protected archives, multi-part RAR
+  (`.part1.rar`, ...) and Deflate64 inside 7z aren't supported.
 - YabaSanshiro finds RetroAchievements games but can't unlock them (the yabause Saturn core can).
 - More in [testing.md](docs/testing.md) "Known limits".
 
@@ -189,5 +191,6 @@ Built on the work of:
 - **Olivier Galibert / [MAME](https://www.mamedev.org/)** for the IPF disk decoder used inside Hatari.
 - **[EmuTOS](https://emutos.sourceforge.io/)** and **[C-BIOS](https://cbios.sourceforge.net/)**: the free BIOS
   replacements we ship.
-- **Igor Pavlov** (LZMA SDK / 7-Zip decoder), **[nipplejs](https://github.com/yoannmoinet/nipplejs)** (on-screen stick),
+- **Igor Pavlov** (LZMA SDK / 7-Zip decoder), **[libarchive](https://libarchive.org/)** + xz/liblzma, zlib and
+  bzip2 (RAR and other 7z methods), **[nipplejs](https://github.com/yoannmoinet/nipplejs)** (on-screen stick),
   **[Socket.IO](https://socket.io/)** (netplay) and **[Emscripten](https://emscripten.org/)** (the web builds).
