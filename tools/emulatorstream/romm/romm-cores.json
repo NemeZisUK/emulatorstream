@@ -6,5 +6,13 @@
     "saturn": ["yabause", "yabasanshiro"],
     "msx": ["bluemsx"],
     "msx2": ["bluemsx"],
-    "msx2plus": ["bluemsx"]
+    "msx2plus": ["bluemsx"],
+    "intellivision": ["freeintv"],
+    "zx81": ["81"],
+    "snes": ["bsnes"],
+    "sfam": ["bsnes"],
+    "super-nintendo-original-european-version": ["bsnes"],
+    "super-famicom-shvc-001": ["bsnes"],
+    "super-famicom-jr-model-shvc-101": ["bsnes"],
+    "new-style-super-nes-model-sns-101": ["bsnes"]
 }

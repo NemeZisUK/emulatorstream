@@ -89,7 +89,7 @@ const RAHASH_JS = fileURLToPath(new URL("./rahash/rahash.cjs", import.meta.url))
 export const RA_CONSOLES = {
     segaMD: 1, n64: 2, snes: 3, gb: 4, gba: 5, gbc: 6, nes: 7, pce: 8, segaCD: 9, sega32x: 10, segaMS: 11, psx: 12,
     lynx: 13, ngp: 14, segaGG: 15, jaguar: 17, nds: 18, atari2600: 25, arcade: 27, vb: 28, msx: 29, c64: 30, segaSG: 33,
-    vic20: 34, amiga: 35, atarist: 36, segaSaturn: 39, psp: 41, "3do": 43, coleco: 44, pcfx: 49, atari5200: 50,
+    vic20: 34, amiga: 35, atarist: 36, segaSaturn: 39, psp: 41, "3do": 43, coleco: 44, intv: 45, pcfx: 49, atari5200: 50,
     atari7800: 51, x68000: 52, ws: 53, neogeocd: 56
 };
 const RA_DISC_EXT = new Set([".chd", ".cue", ".iso", ".ccd", ".pbp", ".cso", ".gdi", ".bin", ".img"]);

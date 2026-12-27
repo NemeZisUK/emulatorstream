@@ -57,6 +57,10 @@ export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro
 
 export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 
+// Cores whose save states can't be taken from the page (bsnes switches its threads while serializing, which needs
+// the core's own frame loop on emscripten): state buttons are hidden and getState() refuses
+export const noStateCores = ["bsnes"];
+
 // Cores that mount a game zip themselves: a big zip is streamed even without a manifest, and its seek index is used
 export const zipStreamCores = ["dosbox_pure"];
 

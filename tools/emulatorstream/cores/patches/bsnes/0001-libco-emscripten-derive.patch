@@ -1,0 +1,90 @@
+diff --git a/libco/emscripten_fiber.c b/libco/emscripten_fiber.c
+index 5909e01..5918116 100644
+--- a/libco/emscripten_fiber.c
++++ b/libco/emscripten_fiber.c
+@@ -13,6 +13,14 @@
+ 
+ #define ASYNCIFY_STACK_SIZE (131072)
+ 
++typedef struct
++{
++   emscripten_fiber_t fiber;
++   void *c_stack;
++   void *asyncify_stack;
++   unsigned int stacksize;
++} co_fiber_t;
++
+ static emscripten_fiber_t *co_active_;
+ 
+ static void co_thunk(void *coentry)
+@@ -24,11 +32,11 @@ static void co_init(void)
+ {
+    if (!co_active_)
+    {
+-      emscripten_fiber_t *co_primary = calloc(1, sizeof(emscripten_fiber_t));
+-      void *asyncify_stack = malloc(ASYNCIFY_STACK_SIZE);
++      co_fiber_t *co_primary = calloc(1, sizeof(co_fiber_t));
++      co_primary->asyncify_stack = malloc(ASYNCIFY_STACK_SIZE);
+ 
+-      emscripten_fiber_init_from_current_context(co_primary, asyncify_stack, ASYNCIFY_STACK_SIZE);
+-      co_active_ = co_primary;
++      emscripten_fiber_init_from_current_context(&co_primary->fiber, co_primary->asyncify_stack, ASYNCIFY_STACK_SIZE);
++      co_active_ = &co_primary->fiber;
+    }
+ }
+ 
+@@ -42,17 +50,48 @@ cothread_t co_create(unsigned int stacksize, void (*coentry)(void))
+ {
+    co_init();
+ 
+-   emscripten_fiber_t *fiber = calloc(1, sizeof(emscripten_fiber_t));
+-   void *asyncify_stack = malloc(ASYNCIFY_STACK_SIZE);
+-   void *c_stack = memalign(16, stacksize);
+-   emscripten_fiber_init(fiber, co_thunk, coentry, c_stack, stacksize, asyncify_stack, ASYNCIFY_STACK_SIZE);
++   co_fiber_t *co = calloc(1, sizeof(co_fiber_t));
++   co->asyncify_stack = malloc(ASYNCIFY_STACK_SIZE);
++   co->c_stack = memalign(16, stacksize);
++   co->stacksize = stacksize;
++   emscripten_fiber_init(&co->fiber, co_thunk, coentry, co->c_stack, stacksize, co->asyncify_stack, ASYNCIFY_STACK_SIZE);
++
++   return (cothread_t)co;
++}
++
++cothread_t co_derive(void *memory, unsigned int stacksize, void (*coentry)(void))
++{
++   co_fiber_t *co = (co_fiber_t *)memory;
++
++   /* Rebuild the given fiber in place: callers keep using the same handle */
++   if (!co)
++      return co_create(stacksize, coentry);
++   co_init();
++   if (co->stacksize < stacksize)
++   {
++      free(co->c_stack);
++      co->c_stack = memalign(16, stacksize);
++      co->stacksize = stacksize;
++   }
++   emscripten_fiber_init(&co->fiber, co_thunk, coentry, co->c_stack, co->stacksize, co->asyncify_stack, ASYNCIFY_STACK_SIZE);
++
++   return (cothread_t)co;
++}
+ 
+-   return (cothread_t)fiber;
++int co_serializable(void)
++{
++   return 0;
+ }
+ 
+ void co_delete(cothread_t cothread)
+ {
+-   free(cothread);
++   co_fiber_t *co = (co_fiber_t *)cothread;
++
++   if (!co)
++      return;
++   free(co->c_stack);
++   free(co->asyncify_stack);
++   free(co);
+ }
+ 
+ void co_switch(cothread_t cothread)

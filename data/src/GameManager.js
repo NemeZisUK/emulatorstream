@@ -1,6 +1,7 @@
 import { SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
 import { syncPureSave } from "./hostprofile.js";
 import { NEXT_DISC_CONTROL, PREV_DISC_CONTROL } from "./discmenu.js";
+import { noStateCores } from "./consts.js";
 
 class EJS_GameManager {
     constructor(Module, EJS) {
@@ -323,10 +324,12 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         this.functions.restart();
     }
     getState() {
+        if (noStateCores.includes(this.EJS.getCore())) throw new Error("Save states aren't supported with " + this.EJS.getCore());
         return this.Module.EmulatorJSGetState();
     }
     loadState(state) {
         if (this.EJS.hardcoreBlocks("loadState")) return false;
+        if (noStateCores.includes(this.EJS.getCore())) return false;
         try {
             this.FS.unlink("game.state");
         } catch(e) {}
@@ -570,6 +573,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         this.EJS.storeSaves();
     }
     supportsStates() {
+        if (noStateCores.includes(this.EJS.getCore())) return false;
         return !!this.functions.supportsStates();
     }
     setControllerPortDevice(port, device) {

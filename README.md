@@ -92,7 +92,8 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Arcade | Arcade (incl. Neo Geo, CPS1, CPS2) | FBNeo, FB Alpha 2012 CPS1/CPS2, MAME 2003, MAME 2003-Plus |
 | Engine | Doom (your own WAD files) | PrBoom |
 
-¹ Built after 0.1.0: in `main`, and in the next release's core pack.
+¹ Built after 0.1.0: in `main`, and in the next release's core pack. bsnes has no save states (use Snes9x
+if you need them).
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.
