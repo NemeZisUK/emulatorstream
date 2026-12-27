@@ -10,6 +10,7 @@
     "intellivision": ["freeintv"],
     "zx81": ["81"],
     "atari8bit": ["atari800"],
+    "atari800": ["atari800"],
     "atari5200": ["atari800"],
     "pico": ["fake08"],
     "snes": ["bsnes"],

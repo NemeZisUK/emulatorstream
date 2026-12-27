@@ -9,7 +9,7 @@
 that **streams** the game from your server with HTTP `Range`: it fetches only the parts the emulator is reading right
 now. Nothing downloads up front, and **no copy of the game is kept on the device**.
 
-Status: **0.3.0** (57 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
+Status: **0.3.1** (57 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
 
 ## Why it was made
 
