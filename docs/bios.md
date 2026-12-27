@@ -342,6 +342,18 @@ Needed: no. Without a BIOS: built-in BIOS.
 |---|---|
 | `5200.rom` | Atari 5200 BIOS `281f20ea4320404ec820fb7ec0693b38` |
 
+### Atari 800/XL/XE/5200 (`atari800`)
+
+Needed: no. Without a BIOS: AltirraOS + Altirra BASIC (free).
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `ATARIXL.ROM` | Atari XL/XE OS `06daac977823773a3eea3422fd26a703` |
+| `ATARIOSB.ROM` | Atari 400/800 OS B `a3e8d617c95d08031fe1b20d541434b2` |
+| `ATARIOSA.ROM` | Atari 400/800 OS A `eb1f32f5d9f382db1bbfb8d7f9cb343a` |
+| `ATARIBAS.ROM` | Atari BASIC `0bac0c6a50104045d902df4503a4c30b` |
+| `5200.rom` | Atari 5200 BIOS `281f20ea4320404ec820fb7ec0693b38` |
+
 ### Atari 7800 (`prosystem`)
 
 Needed: no. Without a BIOS: no BIOS (skips the boot screen).

@@ -59,6 +59,20 @@
         "branch": "main"
     },
     {
+        "name": "atari800",
+        "extensions": ["xfd", "atr", "dcm", "cas", "bin", "a52", "zip", "atx", "car", "rom", "com", "xex", "m3u"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "atari800/COPYING",
+        "repo": "https://github.com/libretro/libretro-atari800",
+        "branch": "master"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

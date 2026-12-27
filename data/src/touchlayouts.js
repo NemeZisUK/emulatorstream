@@ -82,6 +82,12 @@ export const TOUCH_LAYOUTS = {
     "vic20": commodore,
     // 81 has the same one-fire-button + Select-for-keyboard scheme
     "zx81": commodore,
+    // atari800 computers: B fire, Y space, X return, L option, L3 on-screen keyboard
+    "atari800": [
+        ...twoButtons(["Fire", "fire", 0], ["Space", "space", 1]),
+        DPAD, center("Select", "select", -35, 2), center("Option", "option", 30, 10), center("Start", "start", 95, 3),
+        shoulder("Return", "return", "left", 3, 9, -90), { ...shoulder("Keys", "keys", "right", 3, 14, -90), "label": "KEYBOARD" }
+    ],
     "x68000": [...twoButtons(["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT],
     "msx": [...twoButtons(["1", "button_1", 8], ["2", "button_2", 0]), DPAD, START, SELECT],
     // DOSBox Pure: L3 opens its menu and on-screen keyboard, L/R switch its tabs

@@ -9,7 +9,8 @@ export const streamVersion = "0.2.0";
 export const streamHome = "https://github.com/NemeZisUK/emulatorstream";
 
 export const cores = {
-    "atari5200": ["a5200"],
+    "atari5200": ["a5200", "atari800"],
+    "atari800": ["atari800"],
     "vb": ["beetle_vb"],
     "nds": ["melonds", "desmume", "desmume2015"],
     "arcade": ["fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2", "same_cdi"],

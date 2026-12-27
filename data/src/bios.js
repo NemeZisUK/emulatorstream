@@ -99,6 +99,10 @@ const DUMPS = [
     ["c1c57ce48e8ee4135885cee9e63a68a2", "tos.img", "TOS 1.02 (USA)", "tos"],
     ["f187a26efd62d040b93e468a21b67b61", "etos1024k.img", "EmuTOS 1.4 (free, 1024 KiB)", "tos"],
     ["281f20ea4320404ec820fb7ec0693b38", "5200.rom", "Atari 5200 BIOS"],
+    ["eb1f32f5d9f382db1bbfb8d7f9cb343a", "ATARIOSA.ROM", "Atari 400/800 OS A"],
+    ["a3e8d617c95d08031fe1b20d541434b2", "ATARIOSB.ROM", "Atari 400/800 OS B"],
+    ["06daac977823773a3eea3422fd26a703", "ATARIXL.ROM", "Atari XL/XE OS"],
+    ["0bac0c6a50104045d902df4503a4c30b", "ATARIBAS.ROM", "Atari BASIC"],
     ["0763f1ffb006ddbe32e52d497ee848ae", "7800 BIOS (U).rom", "Atari 7800 BIOS (USA)"],
     ["fcd403db69f54290b51035d82f835e7b", "lynxboot.img", "Atari Lynx boot ROM"],
     // Others
@@ -268,6 +272,11 @@ export const CORES = {
     },
     handy: { system: "Atari Lynx", builtin: "built-in boot code", slots: names(["lynxboot.img"]) },
     a5200: { system: "Atari 5200", builtin: "built-in BIOS", slots: names(["5200.rom"]) },
+    atari800: {
+        system: "Atari 800/XL/XE/5200",
+        builtin: "AltirraOS + Altirra BASIC (free)",
+        slots: names(["ATARIXL.ROM", "ATARIOSB.ROM", "ATARIOSA.ROM", "ATARIBAS.ROM", "5200.rom"])
+    },
     prosystem: { system: "Atari 7800", builtin: "no BIOS (skips the boot screen)", slots: names(["7800 BIOS (U).rom"]) },
     mgba: { system: "Game Boy Advance", builtin: "HLE BIOS", slots: names(["gba_bios.bin", "gb_bios.bin", "gbc_bios.bin"]) },
     gambatte: { system: "Game Boy / Color", builtin: "no boot ROM", slots: names(["gb_bios.bin", "gbc_bios.bin"]) },

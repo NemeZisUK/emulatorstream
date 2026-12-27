@@ -66,6 +66,7 @@ export const FOLDER_SYSTEMS = {
     n64: S("n64"),
     nds: S("nds"),
     atari2600: S("atari2600"), atari5200: S("atari5200"), atari7800: S("atari7800"),
+    atari800: S("atari800"), atari8bit: S("atari800"), xegs: S("atari800"),
     lynx: S("lynx"), jaguar: S("jaguar"),
     ngp: S("ngp"), ngpc: S("ngp"),
     wswan: S("ws"), wswanc: S("ws"), ws: S("ws"), wonderswan: S("ws"), "wonderswan-color": S("ws"),
@@ -85,7 +86,7 @@ const SYSTEM_NAMES = {
     sega32x: "32X", segaSaturn: "Saturn", pce: "PC Engine", pcfx: "PC-FX", "3do": "3DO", neogeocd: "Neo Geo CD",
     psp: "PSP", amiga: "Amiga", x68000: "X68000", atarist: "Atari ST", msx: "MSX", dos: "DOS", arcade: "Arcade",
     nes: "NES", snes: "SNES", gb: "Game Boy", gba: "Game Boy Advance", n64: "Nintendo 64", nds: "Nintendo DS",
-    atari2600: "Atari 2600", atari5200: "Atari 5200", atari7800: "Atari 7800", lynx: "Lynx", jaguar: "Jaguar",
+    atari2600: "Atari 2600", atari5200: "Atari 5200", atari7800: "Atari 7800", atari800: "Atari 800/XE", lynx: "Lynx", jaguar: "Jaguar",
     ngp: "Neo Geo Pocket", ws: "WonderSwan", vb: "Virtual Boy", coleco: "ColecoVision", c64: "C64", c128: "C128",
     vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", zx81: "ZX81", "3ds": "Nintendo 3DS", mame: "MAME"
 };

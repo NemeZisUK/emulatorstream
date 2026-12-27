@@ -192,7 +192,10 @@ export const LAYOUTS = {
     "intv": retropad(),
     // 81: D-pad = cursor keys 5-8, other buttons type 0 unless the core's game database maps them; Select = keyboard
     "zx81": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
-    "atari5200": retropad()
+    "atari5200": retropad(),
+    // atari800 core defaults (computer mode, and its 5200 mode)
+    "atari800": retropad({ 0: "FIRE", 8: "FIRE 2", 1: "SPACE", 9: "RETURN", 2: "SELECT", 3: "START", 10: "OPTION", 12: "ESC", 13: "HELP", 14: "KEYBOARD" }),
+    "atari5200:atari800": retropad({ 0: "FIRE 1", 8: "FIRE 2", 1: "#", 9: "*", 2: "PAUSE", 3: "START", 10: "0", 11: "1", 12: "2", 13: "3", 14: "7", 15: "KEYBOARD" })
 };
 
 /** Layout for a control scheme + core, or null (upstream map stays) */

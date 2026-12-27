@@ -831,3 +831,55 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | R STICK DOWN | `k` | Right stick down |
 | R STICK LEFT | `j` | Right stick left |
 | R STICK RIGHT | `l` | Right stick right |
+
+## atari800
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| FIRE | `x` | A / ✕ (bottom) |
+| FIRE 2 | `c` | B / ○ (right) |
+| SPACE | `z` | X / □ (left) |
+| RETURN | `s` | Y / △ (top) |
+| OPTION | `q` | LB / L1 |
+| R | `e` | RB / R1 |
+| ESC | `tab` | LT / L2 |
+| HELP | `r` | RT / R2 |
+| KEYBOARD |  | L3 |
+| R3 |  | R3 |
+| SELECT | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+| L STICK UP | `t` | Left stick up |
+| L STICK DOWN | `g` | Left stick down |
+| L STICK LEFT | `f` | Left stick left |
+| L STICK RIGHT | `h` | Left stick right |
+| R STICK UP | `i` | Right stick up |
+| R STICK DOWN | `k` | Right stick down |
+| R STICK LEFT | `j` | Right stick left |
+| R STICK RIGHT | `l` | Right stick right |
+
+## atari5200 (atari800 core)
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| FIRE 1 | `x` | A / ✕ (bottom) |
+| FIRE 2 | `c` | B / ○ (right) |
+| # | `z` | X / □ (left) |
+| * | `s` | Y / △ (top) |
+| 0 | `q` | LB / L1 |
+| 1 | `e` | RB / R1 |
+| 2 | `tab` | LT / L2 |
+| 3 | `r` | RT / R2 |
+| 7 |  | L3 |
+| KEYBOARD |  | R3 |
+| PAUSE | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+| L STICK UP | `t` | Left stick up |
+| L STICK DOWN | `g` | Left stick down |
+| L STICK LEFT | `f` | Left stick left |
+| L STICK RIGHT | `h` | Left stick right |
+| R STICK UP | `i` | Right stick up |
+| R STICK DOWN | `k` | Right stick down |
+| R STICK LEFT | `j` | Right stick left |
+| R STICK RIGHT | `l` | Right stick right |
