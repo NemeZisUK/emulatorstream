@@ -26,8 +26,8 @@ on the device when you close the page.
 - **Streams from any plain HTTP server that supports `Range`.** Server helpers are optional.
 - **Drop-in for EmulatorJS sites:** same page API (`EJS_*` settings); swap the `data/` folder and keep your page.
   Games are no longer stored in IndexedDB, and old EmulatorJS saves are moved over once.
-- **CD-based systems:** PlayStation, Saturn, Mega CD, PC Engine CD, PC-FX, 3DO, CD-i, PSP, Neo Geo CD, Amiga CD32 and
-  CDTV. Works with CHD, ISO, BIN/CUE, PBP and CSO, multi-disc sets and in-game disc swaps.
+- **CD-based systems:** PlayStation, Saturn, Mega CD, PC Engine CD, PC-FX, 3DO, CD-i, PSP, Neo Geo CD, Amiga CD32,
+  CDTV and DOS CD images. Works with CHD, ISO, BIN/CUE, PBP and CSO, multi-disc sets and in-game disc swaps.
 - **Systems EmulatorJS doesn't have:** Sharp X68000 (px68k), Atari ST/STE/TT/Falcon (Hatari), Neo Geo CD (NeoCD) and
   a second Saturn core (YabaSanshiro).
 - **Big DOS games** (DOSBox Pure), with a seek index for large zips and per-game **launch hints** that skip the start
@@ -48,7 +48,7 @@ on the device when you close the page.
   the first time a game is played (first play works without one, later plays are fast); zips with nothing to index get
   a tiny `<zip>.esidx.none` marker so they aren't checked again. Example: Full Throttle went from 253 MB downloaded
   (and frozen) to its intro at 28 MB. See [seek-index.md](docs/seek-index.md).
-- **Cartridge systems** from the base emulator (NES, SNES, Mega Drive, GB/GBA, N64, DS and more) load as normal.
+- **Cartridge and home-computer systems** load as normal (see the full list below).
 - **Fallback rules and settings:** each file is streamed, fetched on demand or loaded whole depending on its size and
   type; a RAM budget gives a clear "too big" error instead of a crash, a slow-connection notice warns before a bad
   start, and hosts or players can set the streaming mode (Settings → Streaming) or lock it
@@ -69,6 +69,31 @@ on the device when you close the page.
   settings page, theming, keyboard/gamepad menu navigation, accessibility options and a patch picker (IPS/BPS/UPS).
 - **Safe defaults:** no requests to outside CDNs unless the host turns them on. You host the player and cores yourself.
 - **Ships no games, ROMs or commercial BIOS files.**
+
+## Supported systems
+
+Every system below has its core in the release (`data/cores/`). **Bold** = disc or disk based, where streaming
+matters most. ★ = not in EmulatorJS, added by this project.
+
+| Maker | Systems | Cores |
+|---|---|---|
+| Sony | **PlayStation**, **PSP** | Beetle PSX HW, PCSX ReARMed; PPSSPP |
+| Sega | **Saturn**, **Mega CD / Sega CD**, Mega Drive / Genesis, 32X, Master System, Game Gear | Yabause, YabaSanshiro ★; Genesis Plus GX, PicoDrive, SMS Plus GX |
+| Nintendo | NES / Famicom, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Virtual Boy | FCEUmm, Nestopia; Snes9x; Mupen64Plus-Next, ParaLLEl N64; Gambatte; mGBA; melonDS, DeSmuME, DeSmuME 2015; Beetle VB |
+| NEC | **PC Engine CD / TurboGrafx-CD**, PC Engine / TurboGrafx-16, **PC-FX** | Beetle PCE, Beetle PC-FX |
+| SNK | **Neo Geo CD** ★, Neo Geo Pocket / Color | NeoCD ★; Beetle NeoPop |
+| Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
+| Commodore | **Amiga**, **Amiga CD32**, **CDTV**, C64, C128, VIC-20, Plus/4 and C16, PET | PUAE; VICE (x64, x64sc, x128, xvic, xplus4, xpet) |
+| Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Stella 2014, a5200, ProSystem, Handy, Virtual Jaguar |
+| Sharp | **X68000** ★ | px68k ★ |
+| PC | **DOS** (zipped games and CD images, launch hints, seek index) | DOSBox Pure |
+| Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum | blueMSX; Caprice32, CrocoDS; Fuse |
+| Other consoles | WonderSwan / Color, ColecoVision | Beetle Cygne; Gearcoleco |
+| Arcade | Arcade (incl. Neo Geo, CPS1, CPS2) | FBNeo, FB Alpha 2012 CPS1/CPS2, MAME 2003, MAME 2003-Plus |
+| Engine | Doom (your own WAD files) | PrBoom |
+
+Not in this release: Intellivision, ZX81, Nintendo 3DS and bsnes, whose cores we haven't built yet. A host can set
+`EJS_cdnFallback = true` to fetch EmulatorJS's stock cores for these, without our changes.
 
 ## Quick start
 
