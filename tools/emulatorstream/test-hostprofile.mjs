@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -184,6 +184,39 @@ check("EJS_host unknown -> none", detectHost({ host: "other", gameUrl: ROMM_URL,
     check("pure save http error throws", threw);
     const other = { saves: [{ id: 1, emulator: "dosbox_pure", updatedAt: "x", downloadPath: "https://evil.example/a" }] };
     check("pure save other origin refused", (await rommPureSave(cfg, other, bytes(wrapPureSave(zip)))) === null);
+}
+
+// one reload for cross-origin isolation
+{
+    const fakeWin = (o = {}) => {
+        const data = new Map();
+        const w = {
+            isSecureContext: true, crossOriginIsolated: false, reloads: 0,
+            location: { pathname: "/rom/1191/ejs", search: "", reload() { w.reloads++; } },
+            sessionStorage: { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) },
+            ...o
+        };
+        return w;
+    };
+    check("romm profile reloads for isolation", HOST_PROFILES.romm.reloadForIsolation === true);
+    const w = fakeWin();
+    check("first call reloads", reloadForIsolation(w) === true && w.reloads === 1);
+    check("second call on same page gives up", reloadForIsolation(w) === false && w.reloads === 1);
+    check("guard cleared after giving up", reloadForIsolation(w) === true && w.reloads === 2);
+    const w2 = fakeWin();
+    reloadForIsolation(w2);
+    clearIsolationReload(w2);
+    check("cleared guard allows a later reload", reloadForIsolation(w2) === true && w2.reloads === 2);
+    const w3 = fakeWin();
+    reloadForIsolation(w3);
+    w3.location.pathname = "/rom/6/ejs";
+    check("other page reloads again", reloadForIsolation(w3) === true && w3.reloads === 2);
+    check("insecure page never reloads", reloadForIsolation(fakeWin({ isSecureContext: false })) === false);
+    check("isolated page never reloads", reloadForIsolation(fakeWin({ crossOriginIsolated: true })) === false);
+    const blocked = fakeWin();
+    Object.defineProperty(blocked, "sessionStorage", { get() { throw new Error("blocked"); } });
+    check("blocked storage never reloads", reloadForIsolation(blocked) === false && blocked.reloads === 0);
+    check("no window", reloadForIsolation(null) === false);
 }
 
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);

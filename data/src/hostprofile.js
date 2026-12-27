@@ -4,7 +4,8 @@
  */
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
-    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave }
+    // Its nginx isolates /rom/<id>/ejs only on a full page load, not after in-app navigation from the game page
+    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave }
 };
 
 /**
@@ -179,6 +180,31 @@ export function romHints(rom, config = {}) {
     }
     if (rom.raHash && !config.raHash) hints.raHash = rom.raHash;
     return hints;
+}
+
+const ISOLATION_RELOAD_KEY = "ejs_isolation_reload";
+
+/**
+ * Reloads the page once so the server's COOP/COEP headers apply. Returns true when a reload was started.
+ * The sessionStorage guard stops a loop when the reloaded page still isn't isolated.
+ */
+export function reloadForIsolation(win = typeof window !== "undefined" ? window : null) {
+    if (!win || !win.isSecureContext || win.crossOriginIsolated) return false;
+    let store;
+    try { store = win.sessionStorage; } catch (e) { return false; }
+    if (!store) return false;
+    const page = win.location.pathname + win.location.search;
+    if (store.getItem(ISOLATION_RELOAD_KEY) === page) {
+        store.removeItem(ISOLATION_RELOAD_KEY);
+        return false;
+    }
+    store.setItem(ISOLATION_RELOAD_KEY, page);
+    win.location.reload();
+    return true;
+}
+
+export function clearIsolationReload(win = typeof window !== "undefined" ? window : null) {
+    try { if (win && win.sessionStorage) win.sessionStorage.removeItem(ISOLATION_RELOAD_KEY); } catch (e) { /* storage blocked */ }
 }
 
 export function detectHost(config = {}) {

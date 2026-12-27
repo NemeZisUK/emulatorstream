@@ -23,7 +23,7 @@ import * as BIOS from "./bios.js";
 import { hleSwitch, forceBuiltin, gameRegions, regionCheck, biosSummary } from "./biospanel.js";
 import { buildPatchList, pickPatch, patchSupport, matchState, patchPath, patchSourceCrc, crc32, formatOf, pickerRows, patchSummary, NONE_ID as PATCH_NONE, REASON_TEXT as PATCH_REASON } from "./patches.js";
 import * as CONSTS from "./consts.js";
-import { applyHostProfile, romHints, wrapPureSave } from "./hostprofile.js";
+import { applyHostProfile, romHints, wrapPureSave, reloadForIsolation, clearIsolationReload } from "./hostprofile.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
 import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
@@ -731,6 +731,12 @@ class EmulatorJS {
         if (this.applyControlLayout()) this.frontend.rebuildControlMenu();
         this.frontend.setLoadingText("Download Game Core");
         const coreName = this.getCore();
+        if (this.isCrossOriginIsolated()) {
+            clearIsolationReload();
+        } else if (this.needsThreads(coreName) && this.hostProfile && this.hostProfile.reloadForIsolation && reloadForIsolation()) {
+            this.frontend.setLoadingText("Reloading for threads…");
+            return;
+        }
         let threads = this.chooseThreads(coreName);
         if (this.needsThreads(coreName) && !threads) {
             this.threadsError(coreName, true);
