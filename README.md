@@ -84,16 +84,18 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | SNK | **Neo Geo CD** ★, Neo Geo Pocket / Color | NeoCD ★; Beetle NeoPop |
 | Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
 | Commodore | **Amiga**, **Amiga CD32**, **CDTV**, C64, C128, VIC-20, Plus/4 and C16, PET | PUAE; VICE (x64, x64sc, x128, xvic, xplus4, xpet) |
-| Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Stella 2014, a5200, ProSystem, Handy, Virtual Jaguar |
+| Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), **800 / XL / XE** ★² (disks, carts, tapes; free AltirraOS built in), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Atari800 ★²; Stella 2014, a5200 + Atari800², ProSystem, Handy, Virtual Jaguar |
 | Sharp | **X68000** ★ | px68k ★ |
 | PC | **DOS** (zipped games and CD images, launch hints, seek index) | DOSBox Pure |
 | Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹ | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹ |
 | Other consoles | WonderSwan / Color, ColecoVision, Intellivision¹ (your own `exec.bin` + `grom.bin`) | Beetle Cygne; Gearcoleco; FreeIntv¹ |
 | Arcade | Arcade (incl. Neo Geo, CPS1, CPS2) | FBNeo, FB Alpha 2012 CPS1/CPS2, MAME 2003, MAME 2003-Plus |
-| Engine | Doom (your own WAD files) | PrBoom |
+| Engine | Doom (your own WAD files), PICO-8 carts ★² (`.p8`, `.p8.png`; not affiliated with Lexaloffle) | PrBoom; FAKE-08 ★² |
 
 ¹ New in 0.2.0. bsnes has no save states (use Snes9x
 if you need them).
+
+² On `main`, in the next release.
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.
