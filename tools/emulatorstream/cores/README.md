@@ -36,9 +36,10 @@ bash ct-setup.sh                       # once
 WORK=/work bash build-cores.sh puae     # output: /work/build/output/
 ```
 
-**IPF (Atari ST):** `HATARI_IPF=1 bash build-cores.sh hatari` (or `build-remote.ps1 -HatariIpf hatari`) builds a
-Hatari core that reads IPF images, for private use only (the SPS library's licence is non-commercial and not GPL).
-Never publish that core. Details: [`docs/ipf.md`](../../../docs/ipf.md).
+**IPF (Atari ST):** the standard hatari build reads IPF with Hatari's own decoder. `HATARI_IPF=1 bash
+build-cores.sh hatari` (or `build-remote.ps1 -HatariIpf hatari`) swaps in the SPS library instead, as a fallback for
+private use only (its licence is non-commercial and not GPL). Never publish that core. Details:
+[`docs/ipf.md`](../../../docs/ipf.md).
 
 ## Patches
 

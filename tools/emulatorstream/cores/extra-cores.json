@@ -44,7 +44,7 @@
     },
     {
         "name": "hatari",
-        "extensions": ["st", "msa", "stx", "dim", "m3u", "zip", "hd", "gem", "vhd"],
+        "extensions": ["st", "msa", "stx", "ipf", "dim", "m3u", "zip", "hd", "gem", "vhd"],
         "makeoptions": {
             "arguments": [],
             "buildpath": "./",

@@ -40,7 +40,7 @@ jq '(.[] | select(.makeoptions.build_command? != null) | .makeoptions.build_comm
 if [ "${HATARI_IPF:-0}" = 1 ]; then
   export HATARI_IPF
   echo "HATARI_IPF=1: hatari gets the SPS IPF library (non-commercial licence). Do not redistribute that core."
-  jq '(.[] | select(.name=="hatari")) |= (.extensions += ["ipf"] | .license = "license-ipf.txt")' \
+  jq '(.[] | select(.name=="hatari")) |= (.license = "license-ipf.txt")' \
     cores.json > cores.json.new && mv cores.json.new cores.json || exit 1
 fi
 cores=("$@")
