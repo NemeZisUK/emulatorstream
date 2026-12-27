@@ -9,7 +9,7 @@
 that **streams** the game from your server with HTTP `Range`: it fetches only the parts the emulator is reading right
 now. Nothing downloads up front, and **no copy of the game is kept on the device**.
 
-Status: **0.2.0** (55 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
+Status: **0.3.0** (57 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
 
 ## Why it was made
 
@@ -96,7 +96,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 ¹ New in 0.2.0. bsnes has no save states (use Snes9x
 if you need them).
 
-² On `main`, in the next release.
+² New in 0.3.0.
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.
