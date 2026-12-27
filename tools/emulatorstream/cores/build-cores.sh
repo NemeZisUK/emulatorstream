@@ -7,6 +7,7 @@
 # Environment (all optional):
 #   WORK     work dir with emsdk/ and build/ (default /work)
 #   PATCHES  patch dir (default: the patches/ folder next to this script)
+#   HATARI_IPF=1  build hatari with the SPS IPF library (private use only, never redistribute; see docs/ipf.md)
 #
 # Output: $WORK/build/output/<core>-*wasm.data + reports/<core>.json
 # Per-core log: $WORK/build-<core>.log ; summary: $WORK/build-summary.tsv
@@ -36,6 +37,12 @@ fi
 # current dir; zip "." instead (same entry names) so ppsspp-assets.zip gets the assets.
 jq '(.[] | select(.makeoptions.build_command? != null) | .makeoptions.build_command) |= gsub("(?<z>zip -r [^ ]+) \\*"; "\(.z) .")' \
   cores.json > cores.json.new && mv cores.json.new cores.json || exit 1
+if [ "${HATARI_IPF:-0}" = 1 ]; then
+  export HATARI_IPF
+  echo "HATARI_IPF=1: hatari gets the SPS IPF library (non-commercial licence). Do not redistribute that core."
+  jq '(.[] | select(.name=="hatari")) |= (.extensions += ["ipf"] | .license = "license-ipf.txt")' \
+    cores.json > cores.json.new && mv cores.json.new cores.json || exit 1
+fi
 cores=("$@")
 [ ${#cores[@]} -gt 0 ] || { echo "usage: build-cores.sh core1 [core2 ...] | all"; exit 2; }
 if [ "${cores[0]}" = "all" ]; then
@@ -93,6 +100,7 @@ for c in "${cores[@]}"; do
   fi
   n=$(ls output/"$c"-*wasm.data 2>/dev/null | wc -l)
   [ "$rc" = 0 ] || fail=1
-  printf '%s\trc=%s\tsecs=%s\tvariants=%s\t%s\n' "$c" "$rc" "$(( $(date +%s) - s ))" "$n" "$(date -Is)" | tee -a "$WORK/build-summary.tsv"
+  extra=""; [ "$c" = hatari ] && [ "${HATARI_IPF:-0}" = 1 ] && extra=$'\tIPF-private'
+  printf '%s\trc=%s\tsecs=%s\tvariants=%s\t%s%s\n' "$c" "$rc" "$(( $(date +%s) - s ))" "$n" "$(date -Is)" "$extra" | tee -a "$WORK/build-summary.tsv"
 done
 exit $fail

@@ -36,6 +36,10 @@ bash ct-setup.sh                       # once
 WORK=/work bash build-cores.sh puae     # output: /work/build/output/
 ```
 
+**IPF (Atari ST):** `HATARI_IPF=1 bash build-cores.sh hatari` (or `build-remote.ps1 -HatariIpf hatari`) builds a
+Hatari core that reads IPF images, for private use only (the SPS library's licence is non-commercial and not GPL).
+Never publish that core. Details: [`docs/ipf.md`](../../../docs/ipf.md).
+
 ## Patches
 
 Every build resets the core's tree and RetroArch's tree, then applies the patches, so they never stack.
@@ -51,7 +55,8 @@ needs refreshing.
 | `ppsspp/0001-emscripten-chd.patch` | Builds libchdr and `CHDFileBlockDevice` on emscripten (the fork left both out), with `-U_M_IX86` for libchdr because PPSSPP's wasm flags define it. |
 | `dosbox_pure/0001-zip-seek-index.patch` | Reads the `<zip>.esidx` seek index sidecar, so big Deflate members (CD images in zips) restart inflating near the wanted offset. |
 | `dosbox_pure/0002-wasm-exceptions.patch` + `RetroArch/0002-dosbox-pure-wasm-exceptions.patch` | DOSBox raises guest page faults as C++ exceptions (DOS extenders with paging, e.g. DOS/4GW games); without exception catching the emulation thread aborts on the first one. dosbox_pure and its RetroArch link use native wasm exceptions (`-fwasm-exceptions`, no runtime cost), and since Binaryen's Asyncify can't handle them the core is built without ASYNCIFY (`ASYNC=0`; it is threaded, `retro_sleep` busy-waits). Needs a browser with wasm exception handling (Chrome/Edge 95+, Firefox 100+, Safari 15.2+). |
-| `hatari/0001-emscripten-cmake-wrapper.patch` | libretro/hatari `main` only builds with CMake. `Makefile.emulatorjs` runs the CMake static build for each variant (`LIBRETRO_STATIC`, no capsimage, no zlib, `-pthread` when threaded) and copies the archive to `hatari_libretro_emscripten.bc`. `File_Read`/`File_Close` are renamed with `-D` because RetroArch's 7-Zip code defines them too. |
+| `hatari/0001-emscripten-cmake-wrapper.patch` | libretro/hatari `main` only builds with CMake. `Makefile.emulatorjs` runs the CMake static build for each variant (`LIBRETRO_STATIC`, no capsimage, no zlib, `-pthread` when threaded) and copies the archive to `hatari_libretro_emscripten.bc`. `File_Read`/`File_Close` are renamed with `-D` because RetroArch's 7-Zip code defines them too. With `HATARI_IPF=1` it also builds in the SPS IPF library (fetched by `hatari/deps.sh`). |
+| `hatari/deps.sh` | Only with `HATARI_IPF=1`: fetches capsimg at a pinned commit and writes `license-ipf.txt` (GPL + "do not redistribute" + SPS licence) for the core package. |
 | `dosbox_pure/emsdk` | Builds dosbox_pure with emsdk 5.0.7 (see below). |
 | `RetroArch/0001-core-lists.patch` | `noCHD` additions (puae, mednafen_psx_hw, picodrive, mednafen_pce, mednafen_pcfx, yabause, yabasanshiro, opera, ppsspp) and yabasanshiro's thread/GLES3/heap lists in `emulatorjs/build-emulatorjs.sh`. |
 

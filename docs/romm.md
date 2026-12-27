@@ -146,8 +146,8 @@ them (replaces the whole folder, restarts the container):
 
 ## Limits
 
-- Atari ST IPF images need the SPS capsimage library, which our Hatari doesn't include: the player says so. Use ST,
-  MSA or STX images.
+- Atari ST IPF images need the SPS capsimage library, which the published Hatari core doesn't include: the player
+  says so. Convert them to STX, or build your own IPF core for your server ([ipf.md](ipf.md)).
 - RomM lists an `.m3u` as its own rom, without the disks it names, so m3u sets don't load from RomM; single disks do.
 
 - RetroAchievements needs a proxy for the RA API (`EJS_raProxy`); RomM's page doesn't set one, so achievements are

@@ -18,15 +18,21 @@ index 4645e31..5e7ae21 100644
  		# wii toolchain
 diff --git a/Makefile.emulatorjs b/Makefile.emulatorjs
 new file mode 100644
-index 0000000..776c0fd
+index 0000000..6b030a9
 --- /dev/null
 +++ b/Makefile.emulatorjs
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,34 @@
 +# EmulatorJS build: static libretro core through CMake, one variant per call
 +BUILD_DIR := build-emulatorjs
 +CORE_BC := hatari_libretro_emscripten.bc
++CAPS := OFF
++ifeq ($(HATARI_IPF), 1)
++# Private build with the SPS IPF library (non-commercial licence, see docs/ipf.md); deps.sh fetches it
++CAPS := ON
++CAPS_ARGS := -DFETCHCONTENT_SOURCE_DIR_CAPSIMG=$(CURDIR)/capsimg-src
++endif
 +CMAKE_ARGS := -DENABLE_LIBRETRO=ON -DENABLE_HATARI=OFF -DENABLE_TOOLS=OFF -DLIBRETRO_STATIC=ON \
-+	-DENABLE_STATIC_CAPSIMAGE=OFF -DENABLE_STATIC_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release
++	-DENABLE_STATIC_CAPSIMAGE=$(CAPS) $(CAPS_ARGS) -DENABLE_STATIC_ZLIB=OFF -DCMAKE_BUILD_TYPE=Release
 +
 +# RetroArch's 7-Zip code has File_Read/File_Close too
 +EJS_CFLAGS := -DFile_Read=hatari_File_Read -DFile_Close=hatari_File_Close
@@ -40,6 +46,11 @@ index 0000000..776c0fd
 +	emcmake cmake -S . -B $(BUILD_DIR) $(CMAKE_ARGS) "-DCMAKE_C_FLAGS=$(EJS_CFLAGS)" "-DCMAKE_CXX_FLAGS=$(EJS_CFLAGS)"
 +	$(MAKE) -C $(BUILD_DIR)
 +	cp $(BUILD_DIR)/src/hatari_libretro.a $@
++ifeq ($(HATARI_IPF), 1)
++	rm -rf $(BUILD_DIR)/caps-obj && mkdir $(BUILD_DIR)/caps-obj
++	cd $(BUILD_DIR)/caps-obj && emar x $$(find .. -name libcapsimage.a | head -1)
++	emar rs $@ $(BUILD_DIR)/caps-obj/*.o
++endif
 +
 +clean:
 +	rm -rf $(BUILD_DIR) $(CORE_BC)

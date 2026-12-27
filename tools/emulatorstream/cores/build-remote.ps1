@@ -15,6 +15,8 @@
   .\build-remote.ps1 -Ssh pve -Pct 128 puae pcsx_rearmed
 .EXAMPLE
   .\build-remote.ps1 -Ssh pve -Pct 128 -FetchOnly puae      # no build, just fetch + install existing output
+.EXAMPLE
+  .\build-remote.ps1 -Ssh pve -Pct 128 -HatariIpf hatari    # private IPF build, never redistribute (docs/ipf.md)
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -22,6 +24,7 @@ param(
     [int] $Pct = 0,
     [string] $Work = "/work",
     [switch] $FetchOnly,
+    [switch] $HatariIpf,
     [Parameter(Mandatory, Position = 0, ValueFromRemainingArguments)] [string[]] $Cores
 )
 $ErrorActionPreference = "Stop"
@@ -61,6 +64,7 @@ set -u
 W="$Work"
 rm -rf "`$W/es-cores" && mkdir -p "`$W/es-cores" && tar -xf /tmp/es-cores-tools.tar -C "`$W/es-cores" && rm -f /tmp/es-cores-tools.tar
 export WORK="`$W"
+$(if ($HatariIpf) { "export HATARI_IPF=1" })
 $build
 cd "`$W/build/output" || exit 1
 shopt -s nullglob

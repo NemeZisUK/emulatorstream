@@ -2901,8 +2901,9 @@ class EmulatorJS {
         return true;
     }
     async startGame() {
-        if (this.getCore() === "hatari" && /\.ipf$/i.test(String(this.fileName || ""))) {
-            console.warn("[EmulatorStream] " + this.fileName + ": IPF disk images need the SPS capsimage library, which this build of Hatari doesn't include.");
+        // Only private hatari builds with the SPS IPF library list "ipf" (docs/ipf.md)
+        if (this.getCore() === "hatari" && /\.ipf$/i.test(String(this.fileName || "")) && !(this.extensions || []).includes("ipf")) {
+            console.warn("[EmulatorStream] " + this.fileName + ": IPF disk images need the SPS capsimage library, which this build of Hatari doesn't include (see docs/ipf.md).");
             this.startGameError(["IPF disk images are not supported", "Use ST, MSA or STX images of this game"]);
             return;
         }
