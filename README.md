@@ -9,7 +9,7 @@
 that **streams** the game from your server with HTTP `Range`: it fetches only the parts the emulator is reading right
 now. Nothing downloads up front, and **no copy of the game is kept on the device**.
 
-Status: **0.1.0-alpha** (pre-release, testing in progress). Licence: **GPLv3**.
+Status: **0.1.0**, the first release. Licence: **GPLv3**.
 
 ## Why it was made
 
@@ -152,7 +152,7 @@ can throttle bandwidth, add latency or turn Range off, to try slow links (don't 
 
 ## Known limits
 
-- Safari and iOS haven't been tested yet; Android phone testing is still in progress.
+- Tested in Edge, Chrome and Firefox on Windows and Chrome on Android. Safari and iOS haven't been tested.
 - Below about 3 Mbit/s, FMV on 2x CD systems stalls, and large zips take 40-50 s to start at 2 Mbit/s.
 - IPF disks are read-only: in-game writes to an IPF disk are lost (save states still work).
 - RAR archives aren't supported.

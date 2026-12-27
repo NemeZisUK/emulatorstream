@@ -214,12 +214,14 @@ Results (fill in: ✅ / ❌ + note, start times in seconds):
 
 | Phone + Chrome version | Network | 1 | 2 | 3 | 4 | 5 | Notes |
 |---|---|---|---|---|---|---|---|
-| | Wi-Fi | | | | – | | |
-| | 4G + Tailscale | – | – | – | | | |
+| Android, Chrome | Wi-Fi | ✅ | ✅ | ✅ | – | ✅ | PS1 on RomM ran first time. Fixed after the first run: badge wording ("waited" vs "slow"), PS1 touch pad shapes + D-pad, touch pads for every system |
+| Android, Chrome | 5G + Tailscale | – | – | – | ✅ | ✅ | CD32 (threads) needed the reload-for-isolation fix when Play is pressed inside RomM; passed after it |
+
+Overall: the tester reported the phone checklist as passing on Android on 2026-12-27.
 
 ## Known limits
 
-- Safari and iOS are untested.
+- Safari and iOS are untested (no Apple device). Android Chrome passed the phone checklist (§F).
 - Firefox in the rig is Playwright's Firefox build (162), not the stock release.
 - Firefox starts games about 1.5× slower than Edge and Chrome; Nintendo 64 is the slowest core in every browser (15-19 s).
 - YabaSanshiro: RetroAchievements finds the game, but none of its memory addresses are valid, so its achievements
