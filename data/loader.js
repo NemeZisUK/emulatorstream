@@ -193,6 +193,7 @@ function readConfig() { return {
     padType: window.EJS_padType,
     biosHelpUrl: window.EJS_biosHelpUrl,
     stateBrowser: window.EJS_stateBrowser,
+    mouseControl: window.EJS_mouseControl,
     settingsSearch: window.EJS_settingsSearch,
     onRestart: window.EJS_onRestart,
     gameRegion: window.EJS_gameRegion,

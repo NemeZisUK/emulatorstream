@@ -9,6 +9,8 @@ import { needsRestart, stripRestart, factoryDefault, isChanged, shortInfo, searc
 import { normalizeTheme, themeVars, contrastWarnings, resolveUi, toTriplet, THEME_PRESETS, UI_PREF_IDS, UI_SCALES, DEFAULT_PRIMARY } from "./theme.js";
 import { EJS_MenuNav } from "./menunavui.js";
 import { touchLayoutFor } from "./touchlayouts.js";
+import { mouseSupport, mouseMenuRows } from "./mousemode.js";
+import { touchDevice } from "./mouseui.js";
 
 const UI_PREFS_KEY = "EmulatorStream-ui";
 const PRESET_NAMES = { default: "Default", romm: "RomM", terminal: "Terminal", contrast: "High contrast" };
@@ -770,6 +772,8 @@ class EJS_Frontend {
         this.ejs.addEventListener(this.game, "contextmenu", (e) => {
             e.preventDefault();
             if ((this.ejs.config.buttonOpts && this.ejs.config.buttonOpts.rightClick === false) || !this.ejs.started || this.ejs.lightgunActive) return;
+            // Right button belongs to the game while the mouse is locked
+            if (document.pointerLockElement === this.canvas) return;
             const parentRect = this.elements.parent.getBoundingClientRect();
             this.elements.contextmenu.style.display = "block";
             const rect = this.elements.contextmenu.getBoundingClientRect();
@@ -4991,6 +4995,17 @@ class EJS_Frontend {
         }, "100", inputOptions, true);
 
         checkForEmptyMenu(inputOptions);
+
+        const mouseRows = mouseMenuRows(mouseSupport(this.ejs.coreName), touchDevice(this.ejs));
+        if (mouseRows.length && this.ejs.config.mouseControl !== false) {
+            const mouseOptions = createSettingParent(true, "Mouse", home);
+            for (const r of mouseRows) {
+                const values = {};
+                for (const k in r.values) values[k] = this.localization(r.values[k]);
+                addToMenu(this.localization(r.label), r.id, values, r.def, mouseOptions, true, r.info ? this.localization(r.info) : undefined);
+            }
+            checkForEmptyMenu(mouseOptions);
+        }
 
         let controllerPortInfo;
         try {

@@ -29,6 +29,8 @@ import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.
 import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
 import { detectPad } from "./padinfo.js";
 import { UI_PREF_IDS } from "./theme.js";
+import { mouseSupport } from "./mousemode.js";
+import { EJS_MouseControl } from "./mouseui.js";
 
 import "./vendor/socket.io.min.js";
 
@@ -813,7 +815,7 @@ class EmulatorJS {
                     if (this.config.coreOpts && typeof this.config.coreOpts === "object" && this.defaultCoreOpts) {
                         this.defaultCoreOpts.settings = Object.assign({}, this.defaultCoreOpts.settings, this.config.coreOpts);
                     }
-                    this.enableMouseLock = core.options.supportsMouse;
+                    this.enableMouseLock = core.options.supportsMouse || !!mouseSupport(core.name);
                     const customRetroarchOpts = this.config.retroarchOpts || (typeof window !== "undefined" && window.EJS_retroarchOpts) || [];
                     let extraOpts = [];
                     if (Array.isArray(customRetroarchOpts)) {
@@ -3148,8 +3150,12 @@ class EmulatorJS {
             this.paused = false;
             if (this.touch) {
                 this.frontend.showVirtualGamepad();
-            } else if (this.defaultCoreOpts && this.defaultCoreOpts.supportsMouse) {
+            } else if ((this.defaultCoreOpts && this.defaultCoreOpts.supportsMouse) || mouseSupport(this.coreName)) {
                 this.frontend.canvas.classList.remove("ejs-canvas-no-pointer");
+            }
+            if (mouseSupport(this.coreName) && this.config.mouseControl !== false) {
+                this.mouseControl = new EJS_MouseControl(this);
+                this.mouseControl.start();
             }
             this.frontend.handleResize();
             if (this.config.fullscreenOnLoad) {
@@ -3259,11 +3265,18 @@ class EmulatorJS {
         const onPad = (e) => {
             this.frontend.padPress(e);
             if (this.frontend.menuNav && !this.frontend.isRemapping() && this.frontend.menuNav.handlePad(e)) return;
+            if (this.mouseControl && this.mouseControl.handlePad(e)) return;
             this.gamepadEvent(e);
         };
         this.gamepad.on("axischanged", onPad);
         this.gamepad.on("buttondown", onPad);
         this.gamepad.on("buttonup", onPad);
+    }
+    /** Mouse state for computer systems: { supported, system, settings, padActive, touch, held, stats } */
+    mouseInfo() {
+        if (this.mouseControl) return this.mouseControl.info();
+        const s = mouseSupport(this.coreName);
+        return { supported: !!s, system: s ? s.system : null };
     }
     /** { family, name, vendor, product, standard } for a gamepad (EJS_padType forces the family) */
     padInfo(gamepad) {
@@ -4173,6 +4186,8 @@ class EmulatorJS {
             this.gameManager.setAltKeyEnabled(value === "enabled");
         } else if (option === "lockMouse") {
             this.enableMouseLock = (value === "enabled");
+        } else if (option.startsWith("mouse-")) {
+            if (this.mouseControl) this.mouseControl.settingsChanged();
         } else if (option === "autofireInterval") {
             this.defaultAutoFireInterval = parseInt(value);
         } else if (option.startsWith("controller-port-device-p")) {

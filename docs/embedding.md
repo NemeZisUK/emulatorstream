@@ -121,6 +121,7 @@ Saves and states are the player's data, the one thing that is kept. Details in [
 | `EJS_saveNotice` | `true` | `false` = hide the "Not signed in" notice. |
 | `EJS_autoSaveState` | `false` | `true` = write the `auto` state slot on exit / tab hidden and resume from it. |
 | `EJS_stateBrowser` | `true` | `false` = no save state browser: Load State loads the current slot straight away (§3.16). |
+| `EJS_mouseControl` | `true` | `false` = no gamepad mouse, touch trackpad or Mouse settings page on computer systems (§3.20). |
 | `EJS_settingsSearch` | `true` | `false` = no search box in Settings (§3.17). |
 | `EJS_onRestart` | none | `function ({ settings })` called by **Restart now** after a restart-only setting changed, instead of reloading the page (§3.17). |
 | `EJS_saveDisks` | `true` | `false` = floppy/disk writes stay in memory for the visit. |
@@ -449,6 +450,29 @@ gets "Patch doesn't match this game version". A mismatch still starts with the p
 From the page: `EJS_emulator.patchesInfo()` (`{ offered, locked, selected, defaultId, next, applied, mismatch, error,
 path, summary, rows: [{ id, label, detail, usable, reason, match }] }`), `setPatch(id)` (`"none"` = original; false when
 locked or not usable; used at the next start) and the `patch` event (same object).
+
+### 3.20 Mouse (Amiga, Atari ST, X68000, DOS)
+
+These four cores read a mouse: PUAE, Hatari, px68k and DOSBox Pure. For them:
+
+- **Real mouse.** **Lock Mouse** is on by default: click the game to capture the pointer, Esc lets it go. While it's
+  captured, the right button goes to the game instead of opening the player's right-click menu.
+- **Gamepad as mouse** (Settings → **Mouse**, off by default). Player 1's left stick, right stick or D-pad moves the
+  pointer, with a speed choice. Left and right click default to R2 / RT and L2 / LT. While it's on, that stick or D-pad
+  and the two click buttons don't reach the game; everything else does. An optional on/off button (L3, R3 or Select)
+  swaps between joystick and mouse without the menu. Nothing is taken while a menu or popup is open.
+- **Touch trackpad** (phones and tablets, on by default). Drag on the game to move the pointer, tap to click, tap with two
+  fingers to right click, press and hold then drag to drag. Touches on the on-screen pad buttons stay pad buttons.
+  Settings → **Mouse** turns it off or changes its speed.
+
+Both send ordinary mouse events to the game canvas, so the core sees them as a mouse (relative movement plus a
+pointer position for cores that use one, like DOSBox Pure's menus). px68k also moves its mouse with the D-pad and left
+stick by itself, and Hatari's Select swaps its joystick and mouse; those core features are left as they are.
+
+From the page: `EJS_emulator.mouseInfo()` (`{ supported, system, settings, padActive, touch, held, stats }`).
+Setting ids: `mouse-pad` (`off` / `left` / `right` / `dpad`), `mouse-pad-speed`, `mouse-pad-left`, `mouse-pad-right`,
+`mouse-pad-toggle`, `mouse-touch` (`trackpad` / `off`), `mouse-touch-speed` (`slow` / `normal` / `fast`); hosts can
+preset them with `EJS_defaultOptions`. `EJS_mouseControl = false` turns the whole feature off.
 
 ## 4. Server checklist
 
