@@ -9,7 +9,9 @@ Using RomM? Don't swap files by hand, use the RomM add-on instead: [romm.md](rom
 ## 1. Download
 
 Get `emulatorstream-data-<version>.zip` from the
-[latest release](https://github.com/NemeZisUK/emulatorstream/releases/latest) and unpack it. It has:
+[latest release](https://github.com/NemeZisUK/emulatorstream/releases/latest) and unpack it. Each release zip is the
+complete player, not an update: you don't need an earlier version, and updating later means replacing the folder
+with the new one. It has:
 
 ```
 data/               the player: loader.js, emulator.min.js, cores/, compression/, localization/, bios/, src/
