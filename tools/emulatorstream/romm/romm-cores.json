@@ -18,5 +18,12 @@
     "super-nintendo-original-european-version": ["bsnes"],
     "super-famicom-shvc-001": ["bsnes"],
     "super-famicom-jr-model-shvc-101": ["bsnes"],
-    "new-style-super-nes-model-sns-101": ["bsnes"]
+    "new-style-super-nes-model-sns-101": ["bsnes"],
+    "vectrex": ["vecx"],
+    "odyssey-2": ["o2em"],
+    "fairchild-channel-f": ["freechaf"],
+    "pokemon-mini": ["pokemini"],
+    "supervision": ["potator"],
+    "mega-duck-slash-cougar-boy": ["sameduck"],
+    "uzebox": ["uzem"]
 }
