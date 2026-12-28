@@ -81,7 +81,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Sony | **PlayStation**, **PSP** | Beetle PSX HW, PCSX ReARMed; PPSSPP |
 | Sega | **Saturn**, **Mega CD / Sega CD**, Mega Drive / Genesis, 32X, Master System, Game Gear | Yabause, YabaSanshiro ★; Genesis Plus GX, PicoDrive, SMS Plus GX |
 | Nintendo | NES / Famicom, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Virtual Boy | FCEUmm, Nestopia; Snes9x, bsnes¹; Mupen64Plus-Next, ParaLLEl N64; Gambatte; mGBA; melonDS, DeSmuME, DeSmuME 2015; Beetle VB |
-| NEC | **PC Engine CD / TurboGrafx-CD**, PC Engine / TurboGrafx-16, **PC-FX** | Beetle PCE, Beetle PC-FX |
+| NEC | **PC Engine CD / TurboGrafx-CD**, PC Engine / TurboGrafx-16, SuperGrafx, **PC-FX** | Beetle PCE, Beetle PC-FX |
 | SNK | **Neo Geo CD** ★, Neo Geo Pocket / Color | NeoCD ★; Beetle NeoPop |
 | Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
 | Commodore | **Amiga**, **Amiga CD32**, **CDTV**, C64, C128, VIC-20, Plus/4 and C16, PET | PUAE; VICE (x64, x64sc, x128, xvic, xplus4, xpet) |

@@ -132,5 +132,15 @@ manifest `raHash`, cartridges were hashed by the core.
 | `puae` | Amiga / CD32 | Mortal Kombat II (ADF), Akira (CD32 zip) | runs, unknown game / no hash |
 | `dosbox_pure` | DOS | Commander Keen 4 | runs, unknown game |
 | `same_cdi` | CD-i | Pac-Panic (CHD) | runs, no hash (rcheevos has none for CD-i) |
+| `vecx` | Vectrex | Armor Attack | identified (4465) |
+| `o2em` | Odyssey² | Atlantis | identified (16959) |
+| `freechaf` | Channel F | Dodge It | identified (10303) |
+| `pokemini` | Pokémon Mini | Pokémon Party Mini | identified (11781) |
+| `potator` | Watara Supervision | Alien | identified (17601) |
+| `sameduck` | Mega Duck | Arctic Zone | identified (10786) |
+| `uzem` | Uzebox | Arkanoid | identified (24716) |
+| `mednafen_pce` | SuperGrafx | 1941: Counter Attack, Daimakaimura | identified (6205, 9212) |
+
+The step 20 rows were tested 2026-12-28 in Edge, Chrome and Firefox.
 
 "Runs" means the core starts and signs in with achievements on; the game just isn't matched to an RA set.

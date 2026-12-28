@@ -54,6 +54,21 @@ Run 2026-12-26: Edge 159, Chrome 159, Firefox 162 (Playwright build), headless, 
 | CD-i | same_cdi | ✅ 1.9 s | ✅ 1.9 s | ✅ 2.7 s | – (no hash) |
 | Mega CD | genesis_plus_gx | ✅ 1.3 s | ✅ 1.2 s | ✅ 3.2 s | – (no hash) |
 
+Step 20 cores, run 2026-12-28 (same browsers, same rig, RetroAchievements logged in). SuperGrafx games run on
+`mednafen_pce` (the core spots them by checksum and switches to SuperGrafx mode, so no separate core is needed):
+
+| System | Core | Edge | Chrome | Firefox | RA game id |
+|---|---|---|---|---|---|
+| Vectrex | vecx | ✅ 1.9 s | ✅ 1.5 s | ✅ 2.7 s | 4465 |
+| Odyssey² / Videopac | o2em | ✅ 1.0 s | ✅ 0.9 s | ✅ 1.5 s | 16959 |
+| Channel F | freechaf | ✅ 0.9 s | ✅ 0.9 s | ✅ 2.2 s | 10303 |
+| Pokémon Mini | pokemini | ✅ 0.8 s | ✅ 0.8 s | ✅ 1.5 s | 11781 |
+| Watara Supervision | potator | ✅ 0.8 s | ✅ 1.0 s | ✅ 1.4 s | 17601 |
+| Mega Duck | sameduck | ✅ 0.9 s | ✅ 0.8 s | ✅ 1.5 s | 10786 |
+| Uzebox | uzem | ✅ 1.5 s | ✅ 0.8 s | ✅ 1.6 s | 24716 |
+| SuperGrafx (1941) | mednafen_pce | ✅ 1.3 s | ✅ 1.1 s | ✅ 1.8 s | 6205 |
+| SuperGrafx (Daimakaimura) | mednafen_pce | ✅ 1.2 s | ✅ 1.1 s | ✅ 1.9 s | 9212 |
+
 Times are page load to "started". Matrix E passed for every case: no ROM, BIOS or patch bytes stored. Battery and
 backup-RAM files in the `EmulatorStream-saves` database are allowed (YabaSanshiro keeps an 8 MiB backup cartridge
 per game there).
