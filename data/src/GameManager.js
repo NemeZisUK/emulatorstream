@@ -71,8 +71,20 @@ class EJS_GameManager {
     setupPreLoadSettings() {
         this.Module.callbacks.setupCoreSettingFile = (filePath) => {
             if (this.EJS.debug) console.log("Setting up core settings with path:", filePath);
-            this.writeFile(filePath, this.EJS.getCoreSettings());
+            this.writeFile(filePath, this.withPackageDefaults(this.EJS.getCoreSettings()));
         }
+    }
+    // Hosts may replace getCoreSettings(); core package defaults still apply for keys it leaves out
+    withPackageDefaults(text) {
+        text = text || "";
+        const defaults = (this.EJS.defaultCoreOpts && this.EJS.defaultCoreOpts.settings) || {};
+        const present = new Set(text.split("\n").map((line) => line.split("=")[0].trim()).filter(Boolean));
+        let extra = "";
+        for (const k in defaults) {
+            if (!present.has(k)) extra += k + ' = "' + defaults[k] + '"\n';
+        }
+        if (extra && text && !text.endsWith("\n")) text += "\n";
+        return text + extra;
     }
     // Saves live in memory; savestore.js fills the game's folder before start and stores changes
     mountFileSystems() {
