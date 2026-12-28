@@ -1,0 +1,14 @@
+diff --git a/z80/z80.hpp b/z80/z80.hpp
+index 7286c1d..f18f271 100644
+--- a/z80/z80.hpp
++++ b/z80/z80.hpp
+@@ -57,6 +57,9 @@
+ #      define CPC_LSB_FIRST 1
+ #    endif
+ #  endif
++#  if defined(__wasm__)
++#    define CPC_LSB_FIRST 1
++#  endif
+ #endif
+ 
+ namespace Ep128 {

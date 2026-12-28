@@ -69,6 +69,18 @@ Step 20 cores, run 2026-12-28 (same browsers, same rig, RetroAchievements logged
 | SuperGrafx (1941) | mednafen_pce | ✅ 1.3 s | ✅ 1.1 s | ✅ 1.8 s | 6205 |
 | SuperGrafx (Daimakaimura) | mednafen_pce | ✅ 1.2 s | ✅ 1.1 s | ✅ 1.9 s | 9212 |
 
+Step 21 cores, run 2026-12-28 (same browsers, same rig, RetroAchievements logged in). RetroAchievements has no
+Enterprise, Thomson or SAM Coupé sets, so those rows check boot, sign-in and storage only:
+
+| System | Core | Edge | Chrome | Firefox | RA game id |
+|---|---|---|---|---|---|
+| Game Boy (Super Mario Land) | sameboy | ✅ 1.9 s | ✅ 1.7 s | ✅ 6.3 s | 504 |
+| Game Boy Color (Donkey Kong Country) | sameboy | ✅ 1.4 s | ✅ 1.4 s | ✅ 1.9 s | 5021 |
+| NES (Mega Man) | mesen | ✅ 1.1 s | ✅ 1.1 s | ✅ 1.6 s | 1448 |
+| Enterprise 64/128 (Catacomb) | ep128emu | ✅ 1.0 s | ✅ 1.0 s | ✅ 1.8 s | – |
+| Thomson TO8 (Pulsar II) | theodore | ✅ 1.0 s | ✅ 0.9 s | ✅ 1.6 s | – |
+| SAM Coupé (13 Out, MGT) | simcp | ✅ 1.4 s | ✅ 1.1 s | ✅ 1.8 s | – |
+
 Times are page load to "started". Matrix E passed for every case: no ROM, BIOS or patch bytes stored. Battery and
 backup-RAM files in the `EmulatorStream-saves` database are allowed (YabaSanshiro keeps an 8 MiB backup cartridge
 per game there).

@@ -317,7 +317,8 @@ export const CORES = {
     },
     mesen: FDS,
     ep128emu: { system: "Enterprise 64/128", builtin: "built-in Enterprise ROMs", slots: [] },
-    theodore: { system: "Thomson MO/TO", builtin: "built-in Thomson ROMs", slots: [] }
+    theodore: { system: "Thomson MO/TO", builtin: "built-in Thomson ROMs", slots: [] },
+    simcp: { system: "SAM Coupé", builtin: "built-in SAM ROM", slots: [] }
 };
 
 const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;

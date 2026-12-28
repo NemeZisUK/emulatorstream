@@ -140,7 +140,12 @@ manifest `raHash`, cartridges were hashed by the core.
 | `sameduck` | Mega Duck | Arctic Zone | identified (10786) |
 | `uzem` | Uzebox | Arkanoid | identified (24716) |
 | `mednafen_pce` | SuperGrafx | 1941: Counter Attack, Daimakaimura | identified (6205, 9212) |
+| `sameboy` | Game Boy / Game Boy Color | Super Mario Land, Donkey Kong Country | identified (504, 5021) |
+| `mesen` | NES | Mega Man | identified (1448) |
+| `ep128emu` | Enterprise 64/128 | Catacomb | runs, unknown game (no RA system) |
+| `theodore` | Thomson MO/TO | Pulsar II | runs, no hash (no RA system) |
+| `simcp` | SAM Coupé | 13 Out | runs, unknown game (no RA system) |
 
-The step 20 rows were tested 2026-12-28 in Edge, Chrome and Firefox.
+The step 20 and step 21 rows were tested 2026-12-28 in Edge, Chrome and Firefox.
 
 "Runs" means the core starts and signs in with achievements on; the game just isn't matched to an RA set.

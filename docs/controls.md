@@ -1014,3 +1014,14 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | KEYBOARD | `shift` | Back / View / Share |
 | START PROGRAM | `enter` | Start / Menu |
 | D-pad | arrows | D-pad |
+
+## samcoupe
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| FIRE | `x` | A / ✕ (bottom) |
+| FIRE 2 | `c` | B / ○ (right) |
+| KEYBOARD |  | LB / L1 |
+| DISK MENU |  | Y / △ (top) |
+| RESET |  | RB / R1 |
+| D-pad | arrows | D-pad |

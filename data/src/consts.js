@@ -63,16 +63,17 @@ export const cores = {
     "uzebox": ["uzem"],
     "enterprise": ["ep128emu"],
     "thomson": ["theodore"],
+    "samcoupe": ["simcp"],
     "3ds": ["azahar"]
 };
 
-export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro", "ep128emu"];
+export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro"];
 
 export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 
 // Cores whose save states can't be taken from the page (bsnes switches its threads while serializing, which needs
-// the core's own frame loop on emscripten): state buttons are hidden and getState() refuses
-export const noStateCores = ["bsnes"];
+// the core's own frame loop on emscripten; simcp has no save states): state buttons are hidden and getState() refuses
+export const noStateCores = ["bsnes", "simcp"];
 
 // Cores that mount a game zip themselves: a big zip is streamed even without a manifest, and its seek index is used
 export const zipStreamCores = ["dosbox_pure"];
@@ -86,7 +87,8 @@ export const diskWritebackCores = ["px68k", "hatari"];
 // Disk images whose writes are kept between visits (saved as overlays, see diskoverlay.js)
 export const diskImageExtensions = [
     "adf", "hdf", "st", "msa", "stx", "dim", "xdf", "d88", "88d", "hdm", "dup", "2hd", "hdi", "fdi", "d64", "d71",
-    "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm", "fd", "sap"
+    "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm", "fd", "sap",
+    "sad", "mgt"
 ];
 
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")

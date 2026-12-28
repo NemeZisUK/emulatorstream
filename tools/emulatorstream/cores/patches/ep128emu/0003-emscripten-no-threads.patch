@@ -1,0 +1,196 @@
+diff --git a/core/core.cpp b/core/core.cpp
+index f57fa4d..51425cc 100644
+--- a/core/core.cpp
++++ b/core/core.cpp
+@@ -1297,6 +1297,17 @@ void LibretroCore::run_for(retro_usec_t frameTime, float waitPeriod, void * fb)
+   }
+ 
+   vmThread->allowRunFor(frameTime);
++#ifdef EP128EMU_NO_THREADS
++  (void) waitPeriod;
++  // Cap the slices per frame so a paused VM can't spin forever
++  for (int i = 0; i < 256 && !vmThread->isReady(); i++)
++  {
++    if (!vmThread->processOnce())
++      break;
++    w->wakeDisplay(false);
++  }
++  return;
++#endif
+   do
+   {
+     w->wakeDisplay(false);
+diff --git a/core/libretrodisp.cpp b/core/libretrodisp.cpp
+index a53a2d9..aa20077 100644
+--- a/core/libretrodisp.cpp
++++ b/core/libretrodisp.cpp
+@@ -456,6 +456,21 @@ LibretroDisplay::LibretroDisplay(int xx, int yy, int ww, int hh,
+ // Enable display processing. If sync is required, do not return until all input is processed.
+ void LibretroDisplay::wakeDisplay(bool syncRequired)
+ {
++#ifdef EP128EMU_NO_THREADS
++  (void) syncRequired;
++  bool frameDone;
++  do
++  {
++    frameDone = checkEvents();
++    if (frameDone)
++    {
++      draw(frame_bufActive, scanBorders);
++      scanBorders = false;
++    }
++  }
++  while (frameDone);
++  return;
++#endif
+   threadLock1.notify();
+   if (syncRequired)
+   {
+diff --git a/core/libretrodisp.hpp b/core/libretrodisp.hpp
+index 811eeb4..4dd337c 100644
+--- a/core/libretrodisp.hpp
++++ b/core/libretrodisp.hpp
+@@ -28,6 +28,13 @@
+ namespace Ep128Emu {
+ 
+   class LibretroDisplay : public VideoDisplay, private Thread {
++#ifdef EP128EMU_NO_THREADS
++   protected:
++    virtual bool runsInline() const
++    {
++      return false;
++    }
++#endif
+    private:
+     class Colormap {
+      private:
+diff --git a/src/system.cpp b/src/system.cpp
+index ed63d7e..0c9a92d 100644
+--- a/src/system.cpp
++++ b/src/system.cpp
+@@ -173,7 +173,13 @@ namespace Ep128Emu {
+   Thread::Thread()
+     : threadLock_(false),
+       isJoined_(false)
++#ifdef EP128EMU_NO_THREADS
++      , started_(false)
++#endif
+   {
++#ifdef EP128EMU_NO_THREADS
++    return;
++#endif
+ #ifdef WIN32
+     thread_ = (HANDLE) _beginthreadex(NULL, 0U,
+                                       &Thread::threadRoutine_, this, 0U, NULL);
+@@ -193,6 +199,10 @@ namespace Ep128Emu {
+ 
+   void Thread::join()
+   {
++#ifdef EP128EMU_NO_THREADS
++    isJoined_ = true;
++    return;
++#endif
+     if (!isJoined_) {
+       this->start();
+ #ifdef WIN32
+diff --git a/src/system.hpp b/src/system.hpp
+index 5160b95..969d3ac 100644
+--- a/src/system.hpp
++++ b/src/system.hpp
+@@ -30,6 +30,11 @@
+ #  include <pthread.h>
+ #endif
+ 
++// Browser builds have no threads by default
++#if defined(__EMSCRIPTEN__) && !defined(EP128EMU_NO_THREADS)
++#  define EP128EMU_NO_THREADS 1
++#endif
++
+ namespace Ep128Emu {
+ 
+   class ThreadLock {
+@@ -71,7 +76,20 @@ namespace Ep128Emu {
+ #endif
+     ThreadLock  threadLock_;
+     bool    isJoined_;
++#ifdef EP128EMU_NO_THREADS
++    bool    started_;
++#endif
+    protected:
++#ifdef EP128EMU_NO_THREADS
++    /*!
++     * Browser builds have no threads: start() calls run() directly unless
++     * this returns false (the caller then drives the object itself).
++     */
++    virtual bool runsInline() const
++    {
++      return true;
++    }
++#endif
+     /*!
+      * Thread routine (should be implemented by classes derived from Thread).
+      */
+@@ -101,6 +119,13 @@ namespace Ep128Emu {
+     inline void start()
+     {
+       threadLock_.notify();
++#ifdef EP128EMU_NO_THREADS
++      if (!started_) {
++        started_ = true;
++        if (runsInline())
++          this->run();
++      }
++#endif
+     }
+     /*!
+      * Wait until the child thread finishes (implies calling start() first,
+diff --git a/src/vmthread.cpp b/src/vmthread.cpp
+index 4f028da..700caa6 100644
+--- a/src/vmthread.cpp
++++ b/src/vmthread.cpp
+@@ -262,6 +262,18 @@ namespace Ep128Emu {
+ 
+   int VMThread::lock(size_t t)
+   {
++#ifdef EP128EMU_NO_THREADS
++    (void) t;
++    mutex_.lock();
++    if (exitFlag) {
++      lockCnt = 0UL;
++      mutex_.unlock();
++      return -1;
++    }
++    lockCnt++;
++    mutex_.unlock();
++    return 0;
++#endif
+     mutex_.lock();
+     if (exitFlag) {
+       lockCnt = 0UL;
+diff --git a/src/vmthread.hpp b/src/vmthread.hpp
+index 82471b1..e0feedb 100644
+--- a/src/vmthread.hpp
++++ b/src/vmthread.hpp
+@@ -27,8 +27,22 @@
+ namespace Ep128Emu {
+ 
+   class VMThread : private Thread {
++#ifdef EP128EMU_NO_THREADS
++   protected:
++    virtual bool runsInline() const
++    {
++      return false;
++    }
++#endif
+    public:
+     VirtualMachine& vm;
++#ifdef EP128EMU_NO_THREADS
++    // Run one 2 ms time slice on the calling thread
++    inline bool processOnce()
++    {
++      return this->process();
++    }
++#endif
+     struct VMThreadStatus : public VirtualMachine::VMStatus {
+       // 'threadStatus' is zero if the emulation thread is running,
+       // and non-zero if it has terminated (negative if the termination

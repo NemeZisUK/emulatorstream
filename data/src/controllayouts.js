@@ -228,6 +228,11 @@ export const LAYOUTS = {
     "thomson": [
         [0, "FIRE", "x", BOTTOM], [1, "MOVE KEYBOARD", "z", LEFT], [2, "KEYBOARD", "shift", SELECT],
         [3, "START PROGRAM", "enter", START], ...DPAD
+    ],
+    // simcp: L shows its on-screen keyboard, X its disk menu, R resets
+    "samcoupe": [
+        [0, "FIRE", "x", BOTTOM], [8, "FIRE 2", "c", RIGHT], [10, "KEYBOARD", "", LB], [9, "DISK MENU", "", TOP],
+        [11, "RESET", "", RB], ...DPAD
     ]
 };
 

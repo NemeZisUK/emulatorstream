@@ -212,8 +212,7 @@
             "makescript": "Makefile"
         },
         "options": {
-            "useKeyboard": true,
-            "requireThreads": true
+            "useKeyboard": true
         },
         "save": "srm",
         "license": "COPYING",
@@ -237,6 +236,21 @@
         "save": "srm",
         "license": "LICENSE",
         "repo": "https://github.com/Zlika/theodore"
+    },
+    {
+        "name": "simcp",
+        "extensions": ["dsk", "sad", "mgt"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {
+            "useKeyboard": true
+        },
+        "save": "srm",
+        "license": "SimCoupe/License.txt",
+        "repo": "https://github.com/libretro/libretro-simcoupe"
     },
     {
         "name": "81",

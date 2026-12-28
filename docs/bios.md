@@ -488,3 +488,9 @@ Needed: no. Without a BIOS: built-in Thomson ROMs.
 | File name the core reads | Accepted dumps (md5) |
 |---|---|
 
+### SAM Coupé (`simcp`)
+
+Needed: no. Without a BIOS: built-in SAM ROM.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|

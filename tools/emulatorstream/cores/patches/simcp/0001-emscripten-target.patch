@@ -1,0 +1,137 @@
+diff --git a/Makefile b/Makefile
+index 6799cfe..6657d63 100644
+--- a/Makefile
++++ b/Makefile
+@@ -20,6 +20,10 @@ ifeq ($(platform), unix)
+    TARGET := libretro-simcp.so
+    fpic := -fPIC
+    SHARED := -shared -Wl,--version-script=libretro/link.T -Wl,--no-undefined -fPIC
++else ifeq ($(platform), emscripten)
++   TARGET := $(TARGET_NAME)_libretro_$(platform).bc
++   fpic := -fPIC
++   STATIC_LINKING = 1
+ else ifeq ($(platform), osx)
+    TARGET := libretro.dylib
+    fpic := -fPIC
+@@ -143,7 +147,12 @@ OBJECTS :=  $(SIMCP_SRC_FILES)\
+ 
+ DEFINES += -DUSE_ZLIB -DLSB_FIRST -DNDEBUG -D__LITTLE_ENDIAN__
+ CFLAGS += $(DEFINES) -DRETRO=1 -O3 -funroll-loops  -fsigned-char  \
+-	-ffast-math -fomit-frame-pointer -finline-functions -s -fPIC
++	-ffast-math -fomit-frame-pointer -finline-functions -fPIC
++ifneq ($(platform), emscripten)
++CFLAGS += -s
++else
++CFLAGS += -sUSE_ZLIB=1 -Wno-c++11-narrowing -fno-delete-null-pointer-checks
++endif
+ 
+ CXXFLAGS  +=	$(CFLAGS) 
+ 
+@@ -153,7 +162,11 @@ CPPFLAGS += $(CFLAGS)
+ all: $(TARGET)
+ 
+ $(TARGET): $(OBJECTS)
++ifeq ($(STATIC_LINKING), 1)
++	$(AR) rcs $@ $(OBJECTS)
++else
+ 	$(CXX) $(fpic) $(SHARED) $(INCLUDES) -o $@ $(OBJECTS) -lm -lz -lpthread
++endif
+     	
+ %.o: %.c
+ 	$(CC) $(CFLAGS) $(HINCLUDES) -c -o $@ $<
+diff --git a/SimCoupe/Retro/Input.cpp b/SimCoupe/Retro/Input.cpp
+index 6a86077..9d0df96 100644
+--- a/SimCoupe/Retro/Input.cpp
++++ b/SimCoupe/Retro/Input.cpp
+@@ -188,6 +188,16 @@ GUI::Start(new CInsertFloppy(1));
+ 
+ }
+ 
++extern "C" void retro_insert_disk1(const char *path);
++void retro_insert_disk1(const char *path)
++{
++    if (!path || !*path || !pFloppy1)
++        return;
++    SetOption(disk1, path);
++    if (pFloppy1->Insert(path))
++        g_nAutoLoad = AUTOLOAD_DISK;
++}
++
+ extern "C" void retro_joy0(unsigned char joy0);
+ 
+ void retro_joy0(unsigned char joy0){
+diff --git a/libretro/diskutils.c b/libretro/diskutils.c
+index b62882e..0c30afd 100644
+--- a/libretro/diskutils.c
++++ b/libretro/diskutils.c
+@@ -88,7 +88,7 @@ int scandir(const char *dirp, struct dirent ***namelist,
+ 
+     /* Sort the list if we have a comparison function to sort with.  */
+     if (compar != NULL)
+-        qsort (names, pos, sizeof (struct dirent *), compar);
++        qsort (names, pos, sizeof (struct dirent *), (int (*)(const void *, const void *)) compar);
+     *namelist = names;
+     return pos;
+ }
+diff --git a/libretro/libretro-simcp.c b/libretro/libretro-simcp.c
+index 1aab3ac..c487894 100644
+--- a/libretro/libretro-simcp.c
++++ b/libretro/libretro-simcp.c
+@@ -6,7 +6,7 @@
+ extern void retro_key_down(int key);
+ extern void retro_key_up(int key);
+ extern int InitOSGLU(void);
+-extern int  UnInitOSGLU(void);
++extern void UnInitOSGLU(void);
+ extern void retro_loop();
+ 
+ extern unsigned short int bmp[TEX_WIDTH * TEX_HEIGHT];
+@@ -132,7 +132,7 @@ void retro_run(void)
+    	int x;
+ //printf("in.....\n");
+ 	//load the first selected rom
+-	static rload=1;
++	static int rload=1;
+ 	if(rload==1){
+   		loadfirst();
+   		rload=0;
+diff --git a/libretro/libretro-simcp.h b/libretro/libretro-simcp.h
+index bd70fd1..80e6f94 100644
+--- a/libretro/libretro-simcp.h
++++ b/libretro/libretro-simcp.h
+@@ -43,5 +43,22 @@ typedef struct mres{
+ 	int x,y;
+ }MRES;
+ 
++#ifndef __cplusplus
++void Keyboard_SetKey(int nCode_, bool fPressed_, int nMods_, int nChar_);
++void Screen_SetFullUpdate(void);
++int update_input_gui(void);
++int Smain(int argc_, char *argv_[]);
++void retrostop(void);
++void retro_joy0(unsigned char joy0);
++void retro_audio_cb(short l, short r);
++void mbup(int x, int y);
++void mbdown(int x, int y);
++void loadfirst(void);
++long GetTicks(void);
++void CPU_Run1(void);
++void browsedsk1(void);
++void retro_insert_disk1(const char *path);
++#endif
++
+ 
+ #endif
+diff --git a/libretro/simcp-mapper.c b/libretro/simcp-mapper.c
+index 9860444..e1ccc54 100644
+--- a/libretro/simcp-mapper.c
++++ b/libretro/simcp-mapper.c
+@@ -76,7 +76,7 @@ void Emu_uninit(){
+ int RVSYNC=0;
+ 
+ void retroloop(){}
+-void loadfirst(){}
++void loadfirst(){ retro_insert_disk1(RPATH); }
+ void retrostop(){}
+ void retro_reset_msx(){}
+ void retro_savestate_msx(){}

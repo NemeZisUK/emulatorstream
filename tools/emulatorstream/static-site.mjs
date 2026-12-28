@@ -86,6 +86,7 @@ export const FOLDER_SYSTEMS = {
     uzebox: S("uzebox"),
     enterprise: S("enterprise"), ep128: S("enterprise"), "enterprise-64-128": S("enterprise"),
     thomson: S("thomson"), "thomson-mo5": S("thomson"), "thomson-to8": S("thomson"), mo5: S("thomson"), to8: S("thomson"),
+    samcoupe: S("samcoupe"), "sam-coupe": S("samcoupe"), sam: S("samcoupe"),
     "3ds": S("3ds"),
     fbneo: S("arcade"), arcade: S("arcade"),
     mame: S("mame")
@@ -100,7 +101,7 @@ const SYSTEM_NAMES = {
     ngp: "Neo Geo Pocket", ws: "WonderSwan", vb: "Virtual Boy", coleco: "ColecoVision", c64: "C64", c128: "C128",
     vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", zx81: "ZX81", pico8: "PICO-8", vectrex: "Vectrex", odyssey2: "Odyssey² / Videopac", channelf: "Channel F",
     pokemini: "Pokémon Mini", supervision: "Supervision", megaduck: "Mega Duck", uzebox: "Uzebox", enterprise: "Enterprise 64/128",
-    thomson: "Thomson MO/TO", "3ds": "Nintendo 3DS", mame: "MAME"
+    thomson: "Thomson MO/TO", samcoupe: "SAM Coupé", "3ds": "Nintendo 3DS", mame: "MAME"
 };
 const FOLDER_NAMES = { amigacd32: "Amiga CD32", "amiga-cd32": "Amiga CD32", cd32: "Amiga CD32", amigacdtv: "Amiga CDTV",
     "commodore-cdtv": "Amiga CDTV", cdtv: "Amiga CDTV", cdi: "CD-i", "philips-cd-i": "CD-i", gbc: "Game Boy Color",
