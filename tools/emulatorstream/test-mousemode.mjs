@@ -22,7 +22,8 @@ for (const c of ["snes9x", "melonds", "desmume", "bluemsx", "pcsx_rearmed", "", 
     check("not a mouse core " + String(c), mouseSupport(c) === null);
 }
 check("amiga system", mouseSupport("puae").system === "amiga");
-check("4 mouse cores", Object.keys(MOUSE_CORES).length === 4);
+check("5 mouse cores", Object.keys(MOUSE_CORES).length === 5);
+check("pc98 system", mouseSupport("np2kai").system === "pc98");
 
 // Settings
 const def = readMouseSettings(() => undefined);

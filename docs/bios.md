@@ -532,3 +532,12 @@ Needed: n88.rom + n88n.rom + n88sub.rom.
 | `quasi88/n88jisho.rom` | PC-88 dictionary ROM `2e548679423370262f36cbde38a22789` |
 | `quasi88/font.rom` | PC-88 font ROM `14bc9e267cf0cb56d22d5c470f582d53` |
 
+### Sharp X1 (`xmil`)
+
+Needed: no. Without a BIOS: built-in IPL (real IPLROM.X1 recommended).
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `xmil/IPLROM.X1` | X1 IPL ROM `eeeea1cd29c6e0e8b094790ae969bfa7` |
+| `xmil/IPLROM.X1T` | X1 turbo IPL ROM `851e4a5936f17d13f8c39a980cf00d77`<br>X1 turbo IPL ROM (alt dump) `56c28adcf1f3a2f87cf3d57c378013f5` |
+

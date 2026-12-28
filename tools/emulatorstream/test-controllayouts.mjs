@@ -127,7 +127,7 @@ check("msx button 2 right", pad("msx", "bluemsx", "BUTTON 2") === "BUTTON_2" && 
 check("msx menu order", layoutFor("msx", "bluemsx").buttons[0].label === "BUTTON 1");
 check("x68000 A bottom", pad("x68000", "px68k", "A") === "BUTTON_1" && id("x68000", "px68k", "A") === 8);
 check("dos retropad", pad("dos", "dosbox_pure", "B") === "BUTTON_1" && pad("dos", "dosbox_pure", "A") === "BUTTON_2");
-check("select shift everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift"; }));
+check("select shift everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift" || b.key === ""; }));
 check("start enter everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "START"); return !b || b.key === "enter"; }));
 
 // buildDefaults

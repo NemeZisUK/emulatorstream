@@ -612,6 +612,32 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | R STICK LEFT | `j` | Right stick left |
 | R STICK RIGHT | `l` | Right stick right |
 
+## x1
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| TRIGGER 1 | `x` | A / ✕ (bottom) |
+| TRIGGER 2 | `c` | B / ○ (right) |
+| Y | `z` | X / □ (left) |
+| X | `s` | Y / △ (top) |
+| L | `q` | LB / L1 |
+| R | `e` | RB / R1 |
+| L2 | `tab` | LT / L2 |
+| R2 | `r` | RT / R2 |
+| L3 |  | L3 |
+| R3 |  | R3 |
+| SELECT | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+| L STICK UP | `t` | Left stick up |
+| L STICK DOWN | `g` | Left stick down |
+| L STICK LEFT | `f` | Left stick left |
+| L STICK RIGHT | `h` | Left stick right |
+| R STICK UP | `i` | Right stick up |
+| R STICK DOWN | `k` | Right stick down |
+| R STICK LEFT | `j` | Right stick left |
+| R STICK RIGHT | `l` | Right stick right |
+
 ## dos
 
 | Button | Keyboard | Gamepad |

@@ -95,6 +95,10 @@ const DUMPS = [
     ["f373003710ab4322642f527f567e020a", "iplrom30.dat", "X68030 IPL ROM"],
     ["0617321daa182c3f3d6f41fd02fb3275", "iplromxv.dat", "X68000 XVI IPL ROM", "x68k-ipl-alt"],
     ["cc78d4f4900f622bd6de1aed7f52592f", "iplromco.dat", "X68000 Compact IPL ROM", "x68k-ipl-alt"],
+    // Sharp X1 (xmil)
+    ["eeeea1cd29c6e0e8b094790ae969bfa7", "IPLROM.X1", "X1 IPL ROM"],
+    ["851e4a5936f17d13f8c39a980cf00d77", "IPLROM.X1T", "X1 turbo IPL ROM"],
+    ["56c28adcf1f3a2f87cf3d57c378013f5", "IPLROM.X1T", "X1 turbo IPL ROM (alt dump)"],
     // Atari
     ["c1c57ce48e8ee4135885cee9e63a68a2", "tos.img", "TOS 1.02 (USA)", "tos"],
     ["f187a26efd62d040b93e468a21b67b61", "etos1024k.img", "EmuTOS 1.4 (free, 1024 KiB)", "tos"],
@@ -359,7 +363,9 @@ export const CORES = {
             slot("quasi88/font.rom", "pc88-font.rom")
         ],
         need: [{ all: ["quasi88/n88.rom", "quasi88/n88n.rom", "quasi88/n88sub.rom"] }]
-    }
+    },
+    // xmil boots disks with its built-in IPL; the "ROM type" option picks IPLROM.X1 (X1) or IPLROM.X1T (turbo)
+    xmil: { system: "Sharp X1", builtin: "built-in IPL (real IPLROM.X1 recommended)", slots: names(["IPLROM.X1", "IPLROM.X1T"], "xmil/") }
 };
 
 const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;

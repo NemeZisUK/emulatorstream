@@ -55,6 +55,7 @@ export const FOLDER_SYSTEMS = {
     amigacdtv: S("amiga", { options: { puae_model_cd: "CDTV" } }), "commodore-cdtv": S("amiga", { options: { puae_model_cd: "CDTV" } }),
     cdtv: S("amiga", { options: { puae_model_cd: "CDTV" } }),
     x68000: S("x68000"), "sharp-x68000": S("x68000"),
+    x1: S("x1"), "sharp-x1": S("x1"),
     atarist: S("atarist"), "atari-st": S("atarist"),
     msx: S("msx"), msx1: S("msx"), msx2: S("msx"), "msx2+": S("msx"), msx2plus: S("msx"),
     dos: S("dos"), pc: S("dos"),
@@ -103,7 +104,7 @@ const SYSTEM_NAMES = {
     ngp: "Neo Geo Pocket", ws: "WonderSwan", vb: "Virtual Boy", coleco: "ColecoVision", c64: "C64", c128: "C128",
     vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", zx81: "ZX81", pico8: "PICO-8", vectrex: "Vectrex", odyssey2: "Odyssey² / Videopac", channelf: "Channel F",
     pokemini: "Pokémon Mini", supervision: "Supervision", megaduck: "Mega Duck", uzebox: "Uzebox", enterprise: "Enterprise 64/128",
-    thomson: "Thomson MO/TO", samcoupe: "SAM Coupé", pc98: "PC-98", pc88: "PC-88", "3ds": "Nintendo 3DS", mame: "MAME"
+    thomson: "Thomson MO/TO", samcoupe: "SAM Coupé", pc98: "PC-98", pc88: "PC-88", x1: "Sharp X1", "3ds": "Nintendo 3DS", mame: "MAME"
 };
 const FOLDER_NAMES = { amigacd32: "Amiga CD32", "amiga-cd32": "Amiga CD32", cd32: "Amiga CD32", amigacdtv: "Amiga CDTV",
     "commodore-cdtv": "Amiga CDTV", cdtv: "Amiga CDTV", cdi: "CD-i", "philips-cd-i": "CD-i", gbc: "Game Boy Color",

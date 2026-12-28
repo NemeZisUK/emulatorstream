@@ -66,6 +66,7 @@ export const cores = {
     "samcoupe": ["simcp"],
     "pc98": ["np2kai"],
     "pc88": ["quasi88"],
+    "x1": ["xmil"],
     "3ds": ["azahar"]
 };
 
@@ -96,7 +97,7 @@ export const diskWritebackCores = ["px68k", "hatari"];
 export const diskImageExtensions = [
     "adf", "hdf", "st", "msa", "stx", "dim", "xdf", "d88", "88d", "hdm", "dup", "2hd", "hdi", "fdi", "d64", "d71",
     "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm", "fd", "sap",
-    "sad", "mgt", "d98", "98d", "nfd", "fdd"
+    "sad", "mgt", "d98", "98d", "nfd", "fdd", "2d", "dx1", "tfd"
 ];
 
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")
@@ -104,5 +105,6 @@ export const biosSubdir = {
     "neocd": "neocd",
     "px68k": "keropi",
     "np2kai": "np2kai",
-    "quasi88": "quasi88"
+    "quasi88": "quasi88",
+    "xmil": "xmil"
 };

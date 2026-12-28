@@ -287,6 +287,21 @@
         "repo": "https://github.com/libretro/quasi88-libretro"
     },
     {
+        "name": "xmil",
+        "extensions": ["2d", "2hd", "d88", "88d", "dx1", "tfd", "hdm", "xdf", "dup", "cmd", "m3u", "zip"],
+        "makeoptions": {
+            "arguments": ["TARGET_NAME=xmil"],
+            "buildpath": "./libretro",
+            "makescript": "Makefile.libretro"
+        },
+        "options": {
+            "useKeyboard": true
+        },
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/xmil-libretro"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

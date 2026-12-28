@@ -184,6 +184,8 @@ export const LAYOUTS = {
     // MSX / X68000: trigger 1 (RetroPad A) is the main button → bottom
     "msx": [[8, "BUTTON 1", "x", BOTTOM], [0, "BUTTON 2", "c", RIGHT], ...retropad({ 0: null, 8: null, 1: "3", 9: "4", 10: "5", 11: "6" })],
     "x68000": [[8, "A", "x", BOTTOM], [0, "B", "c", RIGHT], ...retropad({ 0: null, 8: null })],
+    // xmil: RetroPad A/B are the X1 joystick triggers 1/2
+    "x1": [[8, "TRIGGER 1", "x", BOTTOM], [0, "TRIGGER 2", "c", RIGHT], ...retropad({ 0: null, 8: null })],
     // DOSBox Pure: L3 opens its menu / on-screen keyboard
     "dos": retropad({ 14: "L3 / MENU" }),
     "c64": retropad({ 0: "FIRE", 2: "SELECT / KEYBOARD" }),
