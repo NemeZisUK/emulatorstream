@@ -80,7 +80,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 |---|---|---|
 | Sony | **PlayStation**, **PSP** | Beetle PSX HW, PCSX ReARMed; PPSSPP |
 | Sega | **Saturn**, **Mega CD / Sega CD**, Mega Drive / Genesis, 32X, Master System, Game Gear | Yabause, YabaSanshiro ★; Genesis Plus GX, PicoDrive, SMS Plus GX |
-| Nintendo | NES / Famicom, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Virtual Boy, Pokémon Mini ★³ (free BIOS built in) | FCEUmm, Nestopia; Snes9x, bsnes¹; Mupen64Plus-Next, ParaLLEl N64; Gambatte; mGBA; melonDS, DeSmuME, DeSmuME 2015; Beetle VB; PokeMini ★³ |
+| Nintendo | NES / Famicom, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Virtual Boy, Pokémon Mini ★³ (free BIOS built in) | FCEUmm, Nestopia, Mesen ★⁴; Snes9x, bsnes¹; Mupen64Plus-Next, ParaLLEl N64; Gambatte, SameBoy ★⁴; mGBA; melonDS, DeSmuME, DeSmuME 2015; Beetle VB; PokeMini ★³ |
 | NEC | **PC Engine CD / TurboGrafx-CD**, PC Engine / TurboGrafx-16, SuperGrafx, **PC-FX** | Beetle PCE, Beetle PC-FX |
 | SNK | **Neo Geo CD** ★, Neo Geo Pocket / Color | NeoCD ★; Beetle NeoPop |
 | Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
@@ -88,7 +88,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), **800 / XL / XE** ★² (disks, carts, tapes; free AltirraOS built in), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Atari800 ★²; Stella 2014, a5200 + Atari800², ProSystem, Handy, Virtual Jaguar |
 | Sharp | **X68000** ★ | px68k ★ |
 | PC | **DOS** (zipped games and CD images, launch hints, seek index) | DOSBox Pure |
-| Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹ | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹ |
+| Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹, **SAM Coupé** ★⁴ (ROM built in, no save states), **Enterprise 64/128** ★⁴ (ROMs built in), **Thomson MO5 / TO7-TO9** ★⁴ (ROMs built in; add `_mo5` or `_to8` etc. to the file name to pick the model, TO8 otherwise) | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹; SimCoupe ★⁴; ep128emu ★⁴; Theodore ★⁴ |
 | Other consoles | WonderSwan / Color, ColecoVision, Intellivision¹ (your own `exec.bin` + `grom.bin`), Vectrex ★³, Odyssey² / Videopac ★³ (your own `o2rom.bin`), Channel F ★³ (your own `sl31253.bin` + `sl31254.bin`), Watara Supervision ★³, Mega Duck ★³, Uzebox ★³ | Beetle Cygne; Gearcoleco; FreeIntv¹; vecx ★³; O2EM ★³; FreeChaF ★³; Potator ★³; SameDuck ★³; Uzem ★³ |
 | Arcade | Arcade (incl. Neo Geo, CPS1, CPS2) | FBNeo, FB Alpha 2012 CPS1/CPS2, MAME 2003, MAME 2003-Plus |
 | Engine | Doom (your own WAD files), PICO-8 carts ★² (`.p8`, `.p8.png`; not affiliated with Lexaloffle) | PrBoom; FAKE-08 ★² |
@@ -99,6 +99,9 @@ if you need them).
 ² New in 0.3.0.
 
 ³ New in 0.4.0.
+
+⁴ New in 0.5.0. SameBoy and Mesen are accuracy-focused cores for Game Boy / Color and NES / Famicom (Mesen
+needs your own `disksys.rom` for Famicom Disk System games).
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.

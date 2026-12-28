@@ -25,5 +25,14 @@
     "pokemon-mini": ["pokemini"],
     "supervision": ["potator"],
     "mega-duck-slash-cougar-boy": ["sameduck"],
-    "uzebox": ["uzem"]
+    "uzebox": ["uzem"],
+    "gb": ["sameboy"],
+    "gbc": ["sameboy"],
+    "nes": ["mesen"],
+    "famicom": ["mesen"],
+    "fds": ["mesen"],
+    "sam-coupe": ["simcp"],
+    "enterprise": ["ep128emu"],
+    "thomson-mo5": ["theodore"],
+    "thomson-to": ["theodore"]
 }
