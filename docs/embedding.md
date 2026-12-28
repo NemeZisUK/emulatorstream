@@ -39,13 +39,15 @@ EJS_pathtodata = "/emulatorstream/data/";
 
 ## 2. Already running EmulatorJS?
 
-EmulatorStream.js keeps the EmulatorJS page API. To switch an existing EmulatorJS site, replace its `data/` folder with
-ours (loader, `emulator.min.js`, `cores/`, `compression/`, `localization/`, `bios/`) and keep the page as it is. Things that behave
-differently:
+EmulatorStream.js keeps the EmulatorJS page API. To switch an existing EmulatorJS site, serve our `data/` folder
+(loader, `emulator.min.js`, `cores/`, `compression/`, `localization/`, `bios/`) instead of the old one and keep the page
+as it is. [upgrading.md](upgrading.md) walks through it step by step: install next to the old folder, check your pages
+with `check-install.mjs`, switch, and go back if needed. Things that behave differently:
 
 - Games are no longer stored in IndexedDB. `EJS_CacheLimit` / `EJS_cacheConfig` now only apply to cores.
 - No `cdn.emulatorjs.org` requests: ship every core your page uses, or set `EJS_cdnFallback = true`.
-- Saves go into a per-game folder and the storage you choose (§3.4); old EmulatorJS saves are moved in once.
+- Saves go into a per-game folder and the storage you choose (§3.4); old EmulatorJS saves and browser states are
+  copied in once and left in place.
 - Cores that need threads (PSP, DOSBox Pure, Amiga CD32/CDTV, YabaSanshiro, 3DS) need a cross-origin isolated page (§4.3).
 - Game zips are streamed or mounted member by member instead of being unpacked in JavaScript. 7z and RAR/RAR5 are unpacked in memory.
 

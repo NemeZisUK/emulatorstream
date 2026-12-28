@@ -24,7 +24,9 @@ on the device when you close the page.
 ## What it does
 
 - **Streams from any plain HTTP server that supports `Range`.** Server helpers are optional.
-- **Drop-in for EmulatorJS sites:** same page API (`EJS_*` settings); swap the `data/` folder and keep your page.
+- **Drop-in for EmulatorJS sites:** same page API (`EJS_*` settings); serve our `data/` folder and keep your page.
+  Install it next to the old one, check your pages with `check-install.mjs`, and go back with a one-line change
+  ([upgrading.md](docs/upgrading.md)). Old saves are copied, never removed.
   Games are no longer stored in IndexedDB, and old EmulatorJS saves are moved over once.
 - **CD-based systems:** PlayStation, Saturn, Mega CD, PC Engine CD, PC-FX, 3DO, CD-i, PSP, Neo Geo CD, Amiga CD32,
   CDTV and DOS CD images. Works with CHD, ISO, BIN/CUE, PBP and CSO, multi-disc sets and in-game disc swaps.
@@ -124,6 +126,8 @@ Serve the `data/` folder (from the repo or the release zip) next to your games, 
 Threaded cores (Saturn, PSP, CD32 and others) need cross-origin isolation: see
 [cross-origin isolation](docs/cross-origin-isolation.md).
 
+**Already running EmulatorJS?** Follow [Switching from EmulatorJS](docs/upgrading.md).
+
 Other ways to host it:
 
 - **Static folder site:** turn a game folder into list + play pages, no server code:
@@ -136,7 +140,8 @@ Other ways to host it:
 
 ## Documentation
 
-Start with **[embedding.md](docs/embedding.md)** (a minimal page, every `EJS_*` setting, server checklist), then:
+Start with **[embedding.md](docs/embedding.md)** (a minimal page, every `EJS_*` setting, server checklist), or
+**[upgrading.md](docs/upgrading.md)** when switching an EmulatorJS site, then:
 
 | Topic | Guide |
 |---|---|

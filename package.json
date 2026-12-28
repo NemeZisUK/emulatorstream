@@ -12,7 +12,8 @@
         "emulatorstream-manifest": "tools/emulatorstream/manifest.mjs",
         "emulatorstream-seekindex": "tools/emulatorstream/seekindex.mjs",
         "emulatorstream-exo-hints": "tools/emulatorstream/exo-hints.mjs",
-        "emulatorstream-index-server": "tools/emulatorstream/index-server.mjs"
+        "emulatorstream-index-server": "tools/emulatorstream/index-server.mjs",
+        "emulatorstream-check-install": "tools/emulatorstream/check-install.mjs"
     },
     "repository": {
         "type": "git",

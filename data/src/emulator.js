@@ -44,6 +44,16 @@ const STATE_THUMB_H = 240;
 const AUTO_STATE_MIN_MS = 20000;
 const AUTO_THUMB_MS = 30000;
 
+// Per-origin "already copied" flags (localStorage); reads false when storage is blocked
+function adoptedMark(name, set) {
+    try {
+        if (set) localStorage.setItem(name, "1");
+        return localStorage.getItem(name) === "1";
+    } catch (e) {
+        return false;
+    }
+}
+
 class EmulatorJS {
     getCores() {
         let rv = CONSTS.cores;
@@ -893,6 +903,7 @@ class EmulatorJS {
                 if (!this.supportsWebgl2) {
                     this.startGameError("Outdated graphics driver");
                 } else {
+                    console.error("[EmulatorStream] " + this.config.dataPath + "cores/" + filename + " could not be loaded. If this data/ folder doesn't include the " + this.getCore() + " core, copy it in or set EJS_cdnFallback = true. check-install.mjs (in the release zip) lists the cores a site's pages need.");
                     this.startGameError("Error downloading core", " (" + filename + ")");
                 }
                 return;
@@ -2625,7 +2636,8 @@ class EmulatorJS {
             return null;
         }
     }
-    // The single browser state upstream kept per game becomes slot 1 (once, when slot 1 is empty)
+    // The single browser state upstream kept per game is copied to slot 1 (once, when slot 1 is empty). The original
+    // stays, so going back to stock EmulatorJS still finds it.
     adoptBrowserState() {
         if (this.browserStateAdopted) return this.browserStateAdopted;
         this.browserStateAdopted = (async () => {
@@ -2634,6 +2646,8 @@ class EmulatorJS {
             if (!this.stateSlots || !this.storage || !this.storage.states || !this.saveInBrowserSupported()) return false;
             const keys = [this.stateStorageKey(), this.getBaseFileName() + ".state"];
             for (const key of keys) {
+                const mark = "EmulatorStream-adopted-state:" + key;
+                if (adoptedMark(mark)) continue;
                 let old;
                 try {
                     old = await this.storage.states.get(key);
@@ -2643,9 +2657,9 @@ class EmulatorJS {
                 if (!old || !old.length) continue;
                 if (!(await this.stateSlots.load("1"))) {
                     await this.stateSlots.save("1", old instanceof Uint8Array ? old : new Uint8Array(old), null);
-                    if (this.debug) console.log("[EJS STATES] Browser state " + key + " moved to slot 1");
+                    if (this.debug) console.log("[EJS STATES] Browser state " + key + " copied to slot 1");
                 }
-                await this.storage.states.remove(key);
+                adoptedMark(mark, true);
                 return true;
             }
             return false;

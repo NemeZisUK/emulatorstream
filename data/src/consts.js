@@ -71,6 +71,12 @@ export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro
 
 export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 
+// Cores whose licence forbids commercial use (THIRD_PARTY.md)
+export const nonCommercialCores = [
+    "snes9x", "genesis_plus_gx", "genesis_plus_gx_wide", "picodrive", "fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2",
+    "mame2003", "mame2003_plus", "opera", "px68k"
+];
+
 // Cores whose save states can't be taken from the page (bsnes switches its threads while serializing, which needs
 // the core's own frame loop on emscripten; simcp has no save states): state buttons are hidden and getState() refuses
 export const noStateCores = ["bsnes", "simcp"];

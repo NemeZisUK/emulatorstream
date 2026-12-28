@@ -70,10 +70,12 @@ await EJS_emulator.flushSaves();  // RetroArch save + wait until the store has e
 Older versions kept saves in the IDBFS database `/data/saves`, in shared folders (`/data/saves/<file name>.<ext>`
 and `/data/saves/<core folder>/<file name>.<ext>`). With the browser store, when the store has nothing for a game
 yet, that game's files are read from the old database (its own folder, plus matching files `<boot file name>.<ext>`
-/ `<boot file name>.pure.zip` from the shared folders), moved into the game folder and stored. The old database is
+/ `<boot file name>.pure.zip` from the shared folders), copied into the game folder and stored. The old database is
 only read, never changed. The single browser state older versions kept per game (IndexedDB `EmulatorJS-states`,
-key `<name>.state` or the game key) moves into state slot 1 the first time the states are listed or slot 1 is loaded
-(only if slot 1 is empty), then the old record is deleted.
+key `<name>.state` or the game key) is copied into state slot 1 the first time the states are listed or slot 1 is
+loaded (only if slot 1 is empty). The old record stays, and a `localStorage` flag
+(`EmulatorStream-adopted-state:<key>`) stops it being copied again. So going back to stock EmulatorJS still finds
+the old saves and state, but not progress made since the switch (see [upgrading.md](upgrading.md)).
 
 ## Save states
 
@@ -107,7 +109,7 @@ await EJS_emulator.deleteState(3);
 ```
 
 Tested in headless Edge (PS1 Alien Trilogy, Mega Drive Sonic 2): browser/REST/host/none stores, reload, other
-account sees nothing, hotkeys, load really restores the game, auto state resume + exit, old browser state moved,
+account sees nothing, hotkeys, load really restores the game, auto state resume + exit, old browser state copied,
 Download mode.
 
 ## Where each core writes
