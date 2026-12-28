@@ -1,0 +1,25 @@
+diff --git a/Makefile.libretro b/Makefile.libretro
+--- a/Makefile.libretro
++++ b/Makefile.libretro
+@@ -458,7 +458,9 @@
+ else ifeq ($(platform), emscripten)
+ 	EXT    ?= bc
+ 	TARGET := $(TARGET_NAME)_libretro_emscripten.$(EXT)
+ 	STATIC_LINKING=1
++	# RetroArch links its own older memory_stream.c (different memstream_open signature) into the same wasm
++	CFLAGS += -Dmemstream_open=pm_memstream_open -Dmemstream_close=pm_memstream_close -Dmemstream_read=pm_memstream_read -Dmemstream_write=pm_memstream_write -Dmemstream_getc=pm_memstream_getc -Dmemstream_putc=pm_memstream_putc -Dmemstream_gets=pm_memstream_gets -Dmemstream_pos=pm_memstream_pos -Dmemstream_get_size=pm_memstream_get_size -Dmemstream_rewind=pm_memstream_rewind -Dmemstream_seek=pm_memstream_seek -Dmemstream_get_ptr=pm_memstream_get_ptr
+ 
+ # RS90
+ else ifeq ($(platform), rs90)
+diff --git a/build/Makefile.common b/build/Makefile.common
+--- a/build/Makefile.common
++++ b/build/Makefile.common
+@@ -60,3 +60,8 @@
+ 		$(LIBRETRO_COMM_DIR)/time/rtime.c \
+ 		$(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c
+ endif
++
++# The emscripten build keeps its own (renamed) memory_stream.c
++ifeq ($(platform), emscripten)
++	SOURCES_C += $(LIBRETRO_COMM_DIR)/streams/memory_stream.c
++endif

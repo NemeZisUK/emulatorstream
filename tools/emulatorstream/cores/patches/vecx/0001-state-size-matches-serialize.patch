@@ -1,0 +1,15 @@
+diff --git a/vecx.c b/vecx.c
+index 548a8f3..bfb3984 100644
+--- a/vecx.c
++++ b/vecx.c
+@@ -135,8 +135,8 @@ void set_cart(unsigned pos, unsigned char data)
+ 
+ int vecx_statesz(void)
+ {
+-   return 1025 + (sizeof(unsigned) * 37) + (sizeof(long) * 12) +
+-      e6809_statesz() + 58;
++   /* CPU, PSG, RAM, 39 ints (VIA + analog), 10 longs, colour: what vecx_serialize writes */
++   return e6809_statesz() + 70 + 1024 + (sizeof(int) * 39) + (sizeof(long) * 10) + 1;
+ }
+ 
+ /* hide all the ugly at the bottom.
