@@ -9,6 +9,10 @@
 that **streams** the game from your server with HTTP `Range`: it fetches only the parts the emulator is reading right
 now. Nothing downloads up front, and **no copy of the game is kept on the device**.
 
+**Already running EmulatorJS?** EmulatorStream.js is a **drop-in replacement**: same page code, old saves kept. Put it
+next to your current `data/` folder, run `check-install.mjs` to see if your pages need anything, and switch with one
+line. Going back is the same line. See [Switching from EmulatorJS](docs/upgrading.md).
+
 Status: **0.5.0** (69 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
 
 ## Why it was made
@@ -26,8 +30,8 @@ on the device when you close the page.
 - **Streams from any plain HTTP server that supports `Range`.** Server helpers are optional.
 - **Drop-in for EmulatorJS sites:** same page API (`EJS_*` settings); serve our `data/` folder and keep your page.
   Install it next to the old one, check your pages with `check-install.mjs`, and go back with a one-line change
-  ([upgrading.md](docs/upgrading.md)). Old saves are copied, never removed.
-  Games are no longer stored in IndexedDB, and old EmulatorJS saves are moved over once.
+  ([upgrading.md](docs/upgrading.md)). Old EmulatorJS saves and save states are copied over once and never removed.
+  Games are no longer stored in IndexedDB.
 - **CD-based systems:** PlayStation, Saturn, Mega CD, PC Engine CD, PC-FX, 3DO, CD-i, PSP, Neo Geo CD, Amiga CD32,
   CDTV and DOS CD images. Works with CHD, ISO, BIN/CUE, PBP and CSO, multi-disc sets and in-game disc swaps.
 - **Systems EmulatorJS doesn't have:** Sharp X68000 (px68k), Atari ST/STE/TT/Falcon (Hatari), Neo Geo CD (NeoCD) and
