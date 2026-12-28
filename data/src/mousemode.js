@@ -8,7 +8,8 @@ export const MOUSE_CORES = {
     puae: { system: "amiga" },
     hatari: { system: "atarist" },
     px68k: { system: "x68000" },
-    dosbox_pure: { system: "dos" }
+    dosbox_pure: { system: "dos" },
+    np2kai: { system: "pc98" }
 };
 
 /** Mouse info for a core, or null when the core has no mouse to drive */

@@ -1025,3 +1025,31 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | DISK MENU |  | Y / △ (top) |
 | RESET |  | RB / R1 |
 | D-pad | arrows | D-pad |
+
+## pc98
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| Z | `z` | A / ✕ (bottom) |
+| X | `x` | B / ○ (right) |
+| CTRL |  | X / □ (left) |
+| SPACE |  | Y / △ (top) |
+| BACKSPACE |  | LB / L1 |
+| SHIFT |  | RB / R1 |
+| ESC |  | Back / View / Share |
+| RETURN | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+
+## pc88
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| Z | `z` | A / ✕ (bottom) |
+| X | `x` | B / ○ (right) |
+| SPACE |  | X / □ (left) |
+| SHIFT |  | Y / △ (top) |
+| PREV DISK |  | LB / L1 |
+| NEXT DISK |  | RB / R1 |
+| I |  | Back / View / Share |
+| RETURN | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |

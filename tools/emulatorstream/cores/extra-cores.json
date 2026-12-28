@@ -253,6 +253,40 @@
         "repo": "https://github.com/libretro/libretro-simcoupe"
     },
     {
+        "name": "np2kai",
+        "extensions": ["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "tfd", "nfd", "hd4", "hd5", "hd9", "fdd", "h01", "hdb", "ddb", "dd6", "dcp", "dcu", "flp", "img", "ima", "bin", "fim", "thd", "nhd", "hdi", "vhd", "slh", "hdn", "cmd", "m3u", "zip"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./sdl",
+            "makescript": "Makefile.libretro"
+        },
+        "options": {
+            "useKeyboard": true,
+            "file": "Neko Project II kai/Neko Project II kai.opt",
+            "settings": {
+                "np2kai_joymode": "Arrows"
+            }
+        },
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/AZO234/NP2kai"
+    },
+    {
+        "name": "quasi88",
+        "extensions": ["d88", "88d", "t88", "cmt", "m3u", "zip"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {
+            "useKeyboard": true
+        },
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/quasi88-libretro"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

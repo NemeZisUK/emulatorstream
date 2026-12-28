@@ -130,6 +130,31 @@ const DUMPS = [
     ["da98f4bb3242ab80d76629021bb27585", "sl31254.bin", "Channel F BIOS (PSU 2)"],
     ["95d339631d867c8f1d15a5f2ec26069d", "sl90025.bin", "Channel F II BIOS (PSU 1 update)"],
     ["1e4fb124a3a886865acb574f388c803d", "bios.min", "Pokémon Mini BIOS"],
+    // NEC PC-98 (np2kai)
+    ["e246140dec5124c5e404869a84caefce", "bios.rom", "PC-98 BIOS"],
+    ["2af6179d7de4893ea0b705c00e9a98d6", "font.rom", "PC-98 font ROM"],
+    ["7da1e5b7c482d4108d22a5b09631d967", "font.bmp", "PC-98 font (bitmap)"],
+    ["e9fc3890963b12cf15d0a2eea5815b72", "itf.rom", "PC-98 ITF ROM"],
+    ["caf90f22197aed6f14c471c21e64658d", "sound.rom", "PC-98 sound board BIOS"],
+    ["dc8e3222c6cfe24950a162467ad1a608", "d8000.rom", "PC-98 IDE BIOS"],
+    ["d94546e70f17fd899be8df3544ab6cbb", "2608_bd.wav", "YM2608 rhythm: bass drum"],
+    ["d71004351c8bbfdad53b18222c061d49", "2608_sd.wav", "YM2608 rhythm: snare drum"],
+    ["593cff6597ab9380d822b8f824fd2c28", "2608_top.wav", "YM2608 rhythm: top cymbal"],
+    ["08c54a0c1f774a5538a848a6665a34b4", "2608_hh.wav", "YM2608 rhythm: hi-hat"],
+    ["96a4ead13f364734f79b0c58af2f0e1f", "2608_tom.wav", "YM2608 rhythm: tom"],
+    ["465ea0768b27da404aec45dfc501404b", "2608_rim.wav", "YM2608 rhythm: rim shot"],
+    // NEC PC-88 (quasi88)
+    ["4f984e04a99d56c4cfe36115415d6eb8", "n88.rom", "PC-88 N88-BASIC ROM"],
+    ["d675a2ca186c6efcd6277b835de4c7e5", "n88ext0.rom", "PC-88 N88-BASIC extension ROM 0"],
+    ["e844534dfe5744b381444dbe61ef1b66", "n88ext1.rom", "PC-88 N88-BASIC extension ROM 1"],
+    ["6548fa45061274dee1ea8ae1e9e93910", "n88ext2.rom", "PC-88 N88-BASIC extension ROM 2"],
+    ["fc4b76a402ba501e6ba6de4b3e8b4273", "n88ext3.rom", "PC-88 N88-BASIC extension ROM 3"],
+    ["2ff07b8769367321128e03924af668a0", "n88n.rom", "PC-88 N-BASIC ROM"],
+    ["793f86784e5608352a5d7f03f03e0858", "n88sub.rom", "PC-88 disk sub-system ROM"],
+    ["d81c6d5d7ad1a4bbbd6ae22a01257603", "n88knj1.rom", "PC-88 kanji ROM 1"],
+    ["41d2e2c0c0edfccf76fa1c3e38bc1cf2", "n88knj2.rom", "PC-88 kanji ROM 2"],
+    ["2e548679423370262f36cbde38a22789", "n88jisho.rom", "PC-88 dictionary ROM"],
+    ["14bc9e267cf0cb56d22d5c470f582d53", "font.rom", "PC-88 font ROM", "pc88-font.rom"],
     // MSX (blueMSX "Machines/Shared Roms" set)
     ["364a1a579fe5cb8dba54519bcfcdac0d", "MSX.rom", "MSX1 BIOS + BASIC"],
     ["ec3a01c91f24fbddcbcab0ad301bc9ef", "MSX2.rom", "MSX2 BIOS + BASIC"],
@@ -318,7 +343,23 @@ export const CORES = {
     mesen: FDS,
     ep128emu: { system: "Enterprise 64/128", builtin: "built-in Enterprise ROMs", slots: [] },
     theodore: { system: "Thomson MO/TO", builtin: "built-in Thomson ROMs", slots: [] },
-    simcp: { system: "SAM Coupé", builtin: "built-in SAM ROM", slots: [] }
+    simcp: { system: "SAM Coupé", builtin: "built-in SAM ROM", slots: [] },
+    // np2kai runs without bios.rom/font.rom (built-in compatible BIOS + basic font), but most games want the real ones
+    np2kai: {
+        system: "NEC PC-98",
+        builtin: "built-in compatible BIOS (real bios.rom + font.rom recommended)",
+        slots: names(["bios.rom", "font.rom", "font.bmp", "itf.rom", "sound.rom", "d8000.rom",
+            "2608_bd.wav", "2608_sd.wav", "2608_top.wav", "2608_hh.wav", "2608_tom.wav", "2608_rim.wav"], "np2kai/")
+    },
+    quasi88: {
+        system: "NEC PC-88",
+        slots: [
+            ...names(["n88.rom", "n88ext0.rom", "n88ext1.rom", "n88ext2.rom", "n88ext3.rom", "n88n.rom", "n88sub.rom",
+                "n88knj1.rom", "n88knj2.rom", "n88jisho.rom"], "quasi88/"),
+            slot("quasi88/font.rom", "pc88-font.rom")
+        ],
+        need: [{ all: ["quasi88/n88.rom", "quasi88/n88n.rom", "quasi88/n88sub.rom"] }]
+    }
 };
 
 const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;

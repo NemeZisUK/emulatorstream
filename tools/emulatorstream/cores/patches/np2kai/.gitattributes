@@ -1,0 +1,2 @@
+# NP2kai's Makefiles have CRLF line endings, so this patch must keep its CR bytes
+*.patch -text

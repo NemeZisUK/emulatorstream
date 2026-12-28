@@ -124,6 +124,16 @@ export const TOUCH_LAYOUTS = {
         { ...shoulder("Keys", "keys", "left", 3, 10, -90), "label": "KEYBOARD" },
         { ...center("Disk", "disk", 30, 9), "label": "DISK MENU" }
     ],
+    "pc98": [
+        ...diamond(["Space", "space", 9], ["Ctrl", "ctrl", 1], ["X", "x", 8], ["Z", "z", 0])
+            .map(b => ({ ...b, "label": b.id.toUpperCase() })), DPAD,
+        { ...center("Esc", "esc", -5, 2), "label": "ESC" }, { ...center("Return", "return", 60, 3), "label": "RETURN" }
+    ],
+    "pc88": [
+        ...diamond(["Shift", "shift", 9], ["Space", "space", 1], ["X", "x", 8], ["Z", "z", 0])
+            .map(b => ({ ...b, "label": b.id.toUpperCase() })), DPAD,
+        { ...center("I", "i", -5, 2), "label": "I" }, { ...center("Return", "return", 60, 3), "label": "RETURN" }
+    ],
     "x68000": [...twoButtons(["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT],
     "msx": [...twoButtons(["1", "button_1", 8], ["2", "button_2", 0]), DPAD, START, SELECT],
     // DOSBox Pure: L3 opens its menu and on-screen keyboard, L/R switch its tabs

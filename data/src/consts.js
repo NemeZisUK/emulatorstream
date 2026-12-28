@@ -64,6 +64,8 @@ export const cores = {
     "enterprise": ["ep128emu"],
     "thomson": ["theodore"],
     "samcoupe": ["simcp"],
+    "pc98": ["np2kai"],
+    "pc88": ["quasi88"],
     "3ds": ["azahar"]
 };
 
@@ -74,7 +76,7 @@ export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 // Cores whose licence forbids commercial use (THIRD_PARTY.md)
 export const nonCommercialCores = [
     "snes9x", "genesis_plus_gx", "genesis_plus_gx_wide", "picodrive", "fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2",
-    "mame2003", "mame2003_plus", "opera", "px68k"
+    "mame2003", "mame2003_plus", "opera", "px68k", "np2kai", "quasi88"
 ];
 
 // Cores whose save states can't be taken from the page (bsnes switches its threads while serializing, which needs
@@ -94,11 +96,13 @@ export const diskWritebackCores = ["px68k", "hatari"];
 export const diskImageExtensions = [
     "adf", "hdf", "st", "msa", "stx", "dim", "xdf", "d88", "88d", "hdm", "dup", "2hd", "hdi", "fdi", "d64", "d71",
     "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm", "fd", "sap",
-    "sad", "mgt"
+    "sad", "mgt", "d98", "98d", "nfd", "fdd"
 ];
 
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")
 export const biosSubdir = {
     "neocd": "neocd",
-    "px68k": "keropi"
+    "px68k": "keropi",
+    "np2kai": "np2kai",
+    "quasi88": "quasi88"
 };

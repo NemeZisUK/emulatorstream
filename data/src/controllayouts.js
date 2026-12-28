@@ -233,6 +233,16 @@ export const LAYOUTS = {
     "samcoupe": [
         [0, "FIRE", "x", BOTTOM], [8, "FIRE 2", "c", RIGHT], [10, "KEYBOARD", "", LB], [9, "DISK MENU", "", TOP],
         [11, "RESET", "", RB], ...DPAD
+    ],
+    // np2kai "Arrows" pad mode: each button types a PC-98 key, Start = RETURN, Select = ESC
+    "pc98": [
+        [0, "Z", "z", BOTTOM], [8, "X", "x", RIGHT], [1, "CTRL", "", LEFT], [9, "SPACE", "", TOP],
+        [10, "BACKSPACE", "", LB], [11, "SHIFT", "", RB], [2, "ESC", "", SELECT], [3, "RETURN", "enter", START], ...DPAD
+    ],
+    // quasi88: buttons type PC-88 keys, the D-pad is the number pad 8/2/4/6, L/R change disk
+    "pc88": [
+        [0, "Z", "z", BOTTOM], [8, "X", "x", RIGHT], [1, "SPACE", "", LEFT], [9, "SHIFT", "", TOP],
+        [10, "PREV DISK", "", LB], [11, "NEXT DISK", "", RB], [2, "I", "", SELECT], [3, "RETURN", "enter", START], ...DPAD
     ]
 };
 

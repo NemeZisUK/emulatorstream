@@ -494,3 +494,41 @@ Needed: no. Without a BIOS: built-in SAM ROM.
 
 | File name the core reads | Accepted dumps (md5) |
 |---|---|
+
+### NEC PC-98 (`np2kai`)
+
+Needed: no. Without a BIOS: built-in compatible BIOS (real bios.rom + font.rom recommended).
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `np2kai/bios.rom` | PC-98 BIOS `e246140dec5124c5e404869a84caefce` |
+| `np2kai/font.rom` | PC-98 font ROM `2af6179d7de4893ea0b705c00e9a98d6` |
+| `np2kai/font.bmp` | PC-98 font (bitmap) `7da1e5b7c482d4108d22a5b09631d967` |
+| `np2kai/itf.rom` | PC-98 ITF ROM `e9fc3890963b12cf15d0a2eea5815b72` |
+| `np2kai/sound.rom` | PC-98 sound board BIOS `caf90f22197aed6f14c471c21e64658d` |
+| `np2kai/d8000.rom` | PC-98 IDE BIOS `dc8e3222c6cfe24950a162467ad1a608` |
+| `np2kai/2608_bd.wav` | YM2608 rhythm: bass drum `d94546e70f17fd899be8df3544ab6cbb` |
+| `np2kai/2608_sd.wav` | YM2608 rhythm: snare drum `d71004351c8bbfdad53b18222c061d49` |
+| `np2kai/2608_top.wav` | YM2608 rhythm: top cymbal `593cff6597ab9380d822b8f824fd2c28` |
+| `np2kai/2608_hh.wav` | YM2608 rhythm: hi-hat `08c54a0c1f774a5538a848a6665a34b4` |
+| `np2kai/2608_tom.wav` | YM2608 rhythm: tom `96a4ead13f364734f79b0c58af2f0e1f` |
+| `np2kai/2608_rim.wav` | YM2608 rhythm: rim shot `465ea0768b27da404aec45dfc501404b` |
+
+### NEC PC-88 (`quasi88`)
+
+Needed: n88.rom + n88n.rom + n88sub.rom.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `quasi88/n88.rom` | PC-88 N88-BASIC ROM `4f984e04a99d56c4cfe36115415d6eb8` |
+| `quasi88/n88ext0.rom` | PC-88 N88-BASIC extension ROM 0 `d675a2ca186c6efcd6277b835de4c7e5` |
+| `quasi88/n88ext1.rom` | PC-88 N88-BASIC extension ROM 1 `e844534dfe5744b381444dbe61ef1b66` |
+| `quasi88/n88ext2.rom` | PC-88 N88-BASIC extension ROM 2 `6548fa45061274dee1ea8ae1e9e93910` |
+| `quasi88/n88ext3.rom` | PC-88 N88-BASIC extension ROM 3 `fc4b76a402ba501e6ba6de4b3e8b4273` |
+| `quasi88/n88n.rom` | PC-88 N-BASIC ROM `2ff07b8769367321128e03924af668a0` |
+| `quasi88/n88sub.rom` | PC-88 disk sub-system ROM `793f86784e5608352a5d7f03f03e0858` |
+| `quasi88/n88knj1.rom` | PC-88 kanji ROM 1 `d81c6d5d7ad1a4bbbd6ae22a01257603` |
+| `quasi88/n88knj2.rom` | PC-88 kanji ROM 2 `41d2e2c0c0edfccf76fa1c3e38bc1cf2` |
+| `quasi88/n88jisho.rom` | PC-88 dictionary ROM `2e548679423370262f36cbde38a22789` |
+| `quasi88/font.rom` | PC-88 font ROM `14bc9e267cf0cb56d22d5c470f582d53` |
+
