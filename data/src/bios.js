@@ -120,6 +120,14 @@ const DUMPS = [
     ["8d3d9f294b6e174bc7b1d2fd1c727530", "IPL.n64", "64DD IPL ROM", "64dd"],
     ["fed4d8242cfbed61343d53d48432aced", "BS-X.bin", "Satellaview BS-X BIOS"],
     ["d3a44ba7d42a74d3ac58cb9c14c6a5ca", "STBIOS.bin", "Sufami Turbo BIOS"],
+    ["562d5ebf9e030a40d6fabfc2f33139fd", "o2rom.bin", "Odyssey² / Videopac BIOS"],
+    ["f1071cdb0b6b10dde94d3bc8a6146387", "c52.bin", "Videopac+ C52 BIOS (France)"],
+    ["c500ff71236068e0dc0d0603d265ae76", "g7400.bin", "Videopac+ G7400 BIOS"],
+    ["279008e4a0db2dc5f1c048853b033828", "jopac.bin", "Jopac BIOS (France)"],
+    ["ac9804d4c0e9d07e33472e3726ed15c3", "sl31253.bin", "Channel F BIOS (PSU 1)"],
+    ["da98f4bb3242ab80d76629021bb27585", "sl31254.bin", "Channel F BIOS (PSU 2)"],
+    ["95d339631d867c8f1d15a5f2ec26069d", "sl90025.bin", "Channel F II BIOS (PSU 1 update)"],
+    ["1e4fb124a3a886865acb574f388c803d", "bios.min", "Pokémon Mini BIOS"],
     // MSX (blueMSX "Machines/Shared Roms" set)
     ["364a1a579fe5cb8dba54519bcfcdac0d", "MSX.rom", "MSX1 BIOS + BASIC"],
     ["ec3a01c91f24fbddcbcab0ad301bc9ef", "MSX2.rom", "MSX2 BIOS + BASIC"],
@@ -289,7 +297,16 @@ export const CORES = {
     parallel_n64: { system: "Nintendo 64 / 64DD", slots: [slot("64DD_IPL.bin", "64dd")], need: [{ when: "ext:ndd", all: ["64DD_IPL.bin"] }] },
     snes9x: SNES,
     bsnes: SNES,
-    smsplus: { system: "Master System", slots: [slot("bios.sms", "sms")] }
+    smsplus: { system: "Master System", slots: [slot("bios.sms", "sms")] },
+    // o2em reads o2rom.bin unless its BIOS option picks c52/g7400/jopac
+    o2em: { system: "Odyssey² / Videopac", slots: names(["o2rom.bin", "c52.bin", "g7400.bin", "jopac.bin"]), need: [{ all: ["o2rom.bin"] }], unknownAs: "o2rom.bin" },
+    // FreeChaF uses sl90025.bin instead of sl31253.bin when it's there
+    freechaf: {
+        system: "Channel F",
+        slots: [slot("sl31253.bin", "sl31253.bin", { fallback: ["sl90025.bin"] }), slot("sl31254.bin"), slot("sl90025.bin")],
+        need: [{ all: ["sl31253.bin", "sl31254.bin"] }]
+    },
+    pokemini: { system: "Pokémon Mini", builtin: "built-in free BIOS", slots: names(["bios.min"]) }
 };
 
 const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;

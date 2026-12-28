@@ -431,3 +431,35 @@ Needed: no.
 | File name the core reads | Accepted dumps (md5) |
 |---|---|
 | `bios.sms` | Master System BIOS (Europe/USA) `840481177270d5642a14ca71ee72844c`<br>Master System BIOS (Japan) `24a519c53f67b00640d0048ef7089105` |
+
+### Odyssey² / Videopac (`o2em`)
+
+Needed: o2rom.bin.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `o2rom.bin` | Odyssey² / Videopac BIOS `562d5ebf9e030a40d6fabfc2f33139fd` |
+| `c52.bin` | Videopac+ C52 BIOS (France) `f1071cdb0b6b10dde94d3bc8a6146387` |
+| `g7400.bin` | Videopac+ G7400 BIOS `c500ff71236068e0dc0d0603d265ae76` |
+| `jopac.bin` | Jopac BIOS (France) `279008e4a0db2dc5f1c048853b033828` |
+
+A file that matches nothing above is tried as `o2rom.bin`.
+
+### Channel F (`freechaf`)
+
+Needed: sl31253.bin + sl31254.bin.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `sl31253.bin` | Channel F BIOS (PSU 1) `ac9804d4c0e9d07e33472e3726ed15c3`<br>_if none of these: a copy of sl90025.bin_ |
+| `sl31254.bin` | Channel F BIOS (PSU 2) `da98f4bb3242ab80d76629021bb27585` |
+| `sl90025.bin` | Channel F II BIOS (PSU 1 update) `95d339631d867c8f1d15a5f2ec26069d` |
+
+### Pokémon Mini (`pokemini`)
+
+Needed: no. Without a BIOS: built-in free BIOS.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `bios.min` | Pokémon Mini BIOS `1e4fb124a3a886865acb574f388c803d` |
+

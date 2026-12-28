@@ -77,6 +77,13 @@ export const FOLDER_SYSTEMS = {
     intellivision: S("intv"), intv: S("intv"),
     zx81: S("zx81"), "sinclair-zx81": S("zx81"),
     pico8: S("pico8"), "pico-8": S("pico8"), pico: S("pico8"),
+    vectrex: S("vectrex"),
+    odyssey2: S("odyssey2"), "odyssey-2": S("odyssey2"), videopac: S("odyssey2"), "videopac+": S("odyssey2"),
+    channelf: S("channelf"), "channel-f": S("channelf"), "fairchild-channel-f": S("channelf"),
+    pokemini: S("pokemini"), "pokemon-mini": S("pokemini"),
+    supervision: S("supervision"), "watara-supervision": S("supervision"),
+    megaduck: S("megaduck"), "mega-duck": S("megaduck"),
+    uzebox: S("uzebox"),
     "3ds": S("3ds"),
     fbneo: S("arcade"), arcade: S("arcade"),
     mame: S("mame")
@@ -89,7 +96,8 @@ const SYSTEM_NAMES = {
     nes: "NES", snes: "SNES", gb: "Game Boy", gba: "Game Boy Advance", n64: "Nintendo 64", nds: "Nintendo DS",
     atari2600: "Atari 2600", atari5200: "Atari 5200", atari7800: "Atari 7800", atari800: "Atari 800/XE", lynx: "Lynx", jaguar: "Jaguar",
     ngp: "Neo Geo Pocket", ws: "WonderSwan", vb: "Virtual Boy", coleco: "ColecoVision", c64: "C64", c128: "C128",
-    vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", zx81: "ZX81", pico8: "PICO-8", "3ds": "Nintendo 3DS", mame: "MAME"
+    vic20: "VIC-20", plus4: "C16/Plus4", pet: "PET", intv: "Intellivision", zx81: "ZX81", pico8: "PICO-8", vectrex: "Vectrex", odyssey2: "Odyssey² / Videopac", channelf: "Channel F",
+    pokemini: "Pokémon Mini", supervision: "Supervision", megaduck: "Mega Duck", uzebox: "Uzebox", "3ds": "Nintendo 3DS", mame: "MAME"
 };
 const FOLDER_NAMES = { amigacd32: "Amiga CD32", "amiga-cd32": "Amiga CD32", cd32: "Amiga CD32", amigacdtv: "Amiga CDTV",
     "commodore-cdtv": "Amiga CDTV", cdtv: "Amiga CDTV", cdi: "CD-i", "philips-cd-i": "CD-i", gbc: "Game Boy Color",

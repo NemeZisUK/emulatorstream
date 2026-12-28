@@ -89,6 +89,27 @@ export const TOUCH_LAYOUTS = {
         shoulder("Return", "return", "left", 3, 9, -90), { ...shoulder("Keys", "keys", "right", 3, 14, -90), "label": "KEYBOARD" }
     ],
     "pico8": [...twoButtons(["O", "o", 0], ["X", "x", 8]), DPAD, center("Pause", "pause", 30, 3)],
+    // Same RetroPad buttons as controllayouts.js
+    "vectrex": [...diamond(["4", "b4", 1], ["1", "b1", 8], ["3", "b3", 9], ["2", "b2", 0]), DPAD],
+    "odyssey2": [
+        single("Action", "action", 0), DPAD, { ...center("Keys", "keys", -5, 2), "label": "KEYBOARD" },
+        { ...center("Move", "move", 60, 1), "label": "MOVE KEYBOARD" }
+    ],
+    "channelf": [
+        ...diamond(["Pull", "pull", 9], ["◀", "twist_left", 1], ["▶", "twist_right", 8], ["Push", "push", 0])
+            .map(b => ({ ...b, "label": { pull: "PULL", twist_left: "TWIST LEFT", twist_right: "TWIST RIGHT", push: "PUSH" }[b.id] })),
+        DPAD, { ...center("Swap", "swap", -5, 2), "label": "SWAP PLAYERS" }, { ...center("Console", "console", 60, 3), "label": "CONSOLE KEYS" }
+    ],
+    "pokemini": [
+        ...twoButtons(["B", "b", 0], ["A", "a", 8]), DPAD, shoulder("C", "c", "right", 3, 11, -90),
+        { ...shoulder("Shake", "shake", "left", 3, 10, -90), "label": "SHAKE" }, { ...center("Power", "power", 30, 2), "label": "POWER" }
+    ],
+    "supervision": [...twoButtons(["B", "b", 0], ["A", "a", 8]), DPAD, START, SELECT],
+    "megaduck": [...twoButtons(["B", "b", 0], ["A", "a", 8]), DPAD, START, SELECT],
+    "uzebox": [
+        ...diamond(["X", "x", 9], ["Y", "y", 1], ["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT,
+        shoulder("L", "l", "left", 3, 10, -90), shoulder("R", "r", "right", 3, 11, -90)
+    ],
     "x68000": [...twoButtons(["A", "a", 8], ["B", "b", 0]), DPAD, START, SELECT],
     "msx": [...twoButtons(["1", "button_1", 8], ["2", "button_2", 0]), DPAD, START, SELECT],
     // DOSBox Pure: L3 opens its menu and on-screen keyboard, L/R switch its tabs

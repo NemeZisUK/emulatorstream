@@ -86,6 +86,98 @@
         "repo": "https://github.com/EmulatorJS/fake-08"
     },
     {
+        "name": "vecx",
+        "extensions": ["bin", "vec"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile.libretro"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE.md",
+        "repo": "https://github.com/libretro/libretro-vecx"
+    },
+    {
+        "name": "o2em",
+        "extensions": ["bin"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "COPYING",
+        "repo": "https://github.com/libretro/libretro-o2em"
+    },
+    {
+        "name": "freechaf",
+        "extensions": ["bin", "chf"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/FreeChaF"
+    },
+    {
+        "name": "pokemini",
+        "extensions": ["min"],
+        "makeoptions": {
+            "arguments": ["EXT=bc", "STATIC_LINKING_LINK=1"],
+            "buildpath": "./",
+            "makescript": "Makefile.libretro"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/PokeMini"
+    },
+    {
+        "name": "potator",
+        "extensions": ["bin", "sv"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./platform/libretro",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/potator"
+    },
+    {
+        "name": "sameduck",
+        "extensions": ["bin"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./libretro",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/LIJI32/SameBoy",
+        "branch": "SameDuck"
+    },
+    {
+        "name": "uzem",
+        "extensions": ["uze"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile.libretro"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/libretro-uzem"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

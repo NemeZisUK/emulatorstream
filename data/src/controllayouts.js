@@ -197,7 +197,26 @@ export const LAYOUTS = {
     "pico8": [[0, "O", "x", BOTTOM], [8, "X", "c", RIGHT], [3, "PAUSE", "enter", START], ...DPAD],
     // atari800 core defaults (computer mode, and its 5200 mode)
     "atari800": retropad({ 0: "FIRE", 8: "FIRE 2", 1: "SPACE", 9: "RETURN", 2: "SELECT", 3: "START", 10: "OPTION", 12: "ESC", 13: "HELP", 14: "KEYBOARD" }),
-    "atari5200:atari800": retropad({ 0: "FIRE 1", 8: "FIRE 2", 1: "#", 9: "*", 2: "PAUSE", 3: "START", 10: "0", 11: "1", 12: "2", 13: "3", 14: "7", 15: "KEYBOARD" })
+    "atari5200:atari800": retropad({ 0: "FIRE 1", 8: "FIRE 2", 1: "#", 9: "*", 2: "PAUSE", 3: "START", 10: "0", 11: "1", 12: "2", 13: "3", 14: "7", 15: "KEYBOARD" }),
+    // Vectrex: buttons 1-4 in a row on the real pad → left, bottom, right, top; keys z x c v
+    "vectrex": [[8, "1", "z", LEFT], [0, "2", "x", BOTTOM], [9, "3", "c", RIGHT], [1, "4", "v", TOP], ...DPAD],
+    // o2em: Select shows its on-screen keyboard, Y moves it; X and the shoulders type 0-6
+    "odyssey2": [
+        [0, "ACTION", "x", BOTTOM], [1, "MOVE KEYBOARD", "z", LEFT], [2, "KEYBOARD", "shift", SELECT],
+        [9, "KEY 0", "s", TOP], [10, "KEY 1", "q", LB], [11, "KEY 2", "e", RB], [12, "KEY 3", "tab", LT],
+        [13, "KEY 4", "r", RT], [14, "KEY 5", "", L3], [15, "KEY 6", "", R3], ...DPAD
+    ],
+    // FreeChaF: the hand controller's twist, push and pull; Start switches to the console's 1-4 keys
+    "channelf": [
+        [0, "PUSH", "x", BOTTOM], [9, "PULL", "s", TOP], [1, "TWIST LEFT", "z", LEFT], [8, "TWIST RIGHT", "c", RIGHT],
+        [2, "SWAP PLAYERS", "shift", SELECT], [3, "CONSOLE KEYS", "enter", START], ...DPAD
+    ],
+    "pokemini": nin([[8, "A", "c"], [0, "B", "x"], [11, "C", "e"], [10, "SHAKE", "q"], [9, "TURBO A", "s"], [2, "POWER", "shift"], ...DPAD]),
+    "supervision": nin([[8, "A", "c"], [0, "B", "x"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD]),
+    "megaduck": nin([[8, "A", "c"], [0, "B", "x"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD]),
+    // Uzebox uses a SNES pad
+    "uzebox": nin([[8, "A", "c"], [0, "B", "x"], [9, "X", "s"], [1, "Y", "z"], [2, "SELECT", "shift"], [3, "START", "enter"],
+        ...DPAD, [10, "L", "q"], [11, "R", "e"]])
 };
 
 /** Layout for a control scheme + core, or null (upstream map stays) */

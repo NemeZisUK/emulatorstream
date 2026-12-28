@@ -1,0 +1,24 @@
+diff --git a/libretro/Makefile b/libretro/Makefile
+index d7cf150..d1b68cf 100644
+--- a/libretro/Makefile
++++ b/libretro/Makefile
+@@ -176,7 +176,8 @@ else ifneq (,$(findstring qnx,$(platform)))
+ else ifeq ($(platform), emscripten)
+    TARGET := $(TARGET_NAME)_libretro_emscripten.bc
+    fpic := -fPIC
+-   SHARED := -shared -Wl,--version-script=$(CORE_DIR)/libretro/link.T -Wl,--no-undefined
++   STATIC_LINKING = 1
++   AR = emar
+ else ifeq ($(platform), vita)
+    TARGET := $(TARGET_NAME)_libretro_vita.a
+    CC = arm-vita-eabi-gcc
+@@ -285,7 +286,9 @@ else
+    SHARED := -shared -static-libgcc -static-libstdc++ -s -Wl,--version-script=$(CORE_DIR)/libretro/link.T -Wl,--no-undefined
+ endif
+ 
++ifneq ($(platform), emscripten)
+ TARGET := $(CORE_DIR)/build/bin/$(TARGET)
++endif
+ 
+ # To force use of the Unix version instead of the Windows version
+ MKDIR := $(shell which mkdir)

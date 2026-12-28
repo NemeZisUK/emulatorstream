@@ -54,6 +54,13 @@ export const cores = {
     "intv": ["freeintv"],
     "zx81": ["81"],
     "pico8": ["fake08"],
+    "vectrex": ["vecx"],
+    "odyssey2": ["o2em"],
+    "channelf": ["freechaf"],
+    "pokemini": ["pokemini"],
+    "supervision": ["potator"],
+    "megaduck": ["sameduck"],
+    "uzebox": ["uzem"],
     "3ds": ["azahar"]
 };
 

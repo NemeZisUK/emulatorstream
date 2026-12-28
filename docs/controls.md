@@ -892,3 +892,87 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | R STICK DOWN | `k` | Right stick down |
 | R STICK LEFT | `j` | Right stick left |
 | R STICK RIGHT | `l` | Right stick right |
+
+## vectrex
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| 1 | `z` | X / □ (left) |
+| 2 | `x` | A / ✕ (bottom) |
+| 3 | `c` | B / ○ (right) |
+| 4 | `v` | Y / △ (top) |
+| D-pad | arrows | D-pad |
+
+## odyssey2
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| ACTION | `x` | A / ✕ (bottom) |
+| MOVE KEYBOARD | `z` | X / □ (left) |
+| KEYBOARD | `shift` | Back / View / Share |
+| KEY 0 | `s` | Y / △ (top) |
+| KEY 1 | `q` | LB / L1 |
+| KEY 2 | `e` | RB / R1 |
+| KEY 3 | `tab` | LT / L2 |
+| KEY 4 | `r` | RT / R2 |
+| KEY 5 |  | L3 |
+| KEY 6 |  | R3 |
+| D-pad | arrows | D-pad |
+
+## channelf
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| PUSH | `x` | A / ✕ (bottom) |
+| PULL | `s` | Y / △ (top) |
+| TWIST LEFT | `z` | X / □ (left) |
+| TWIST RIGHT | `c` | B / ○ (right) |
+| SWAP PLAYERS | `shift` | Back / View / Share |
+| CONSOLE KEYS | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+
+## pokemini
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| A | `c` | A / ✕ (bottom) |
+| B | `x` | B / ○ (right) |
+| C | `e` | RB / R1 |
+| SHAKE | `q` | LB / L1 |
+| TURBO A | `s` | X / □ (left) |
+| POWER | `shift` | Back / View / Share |
+| D-pad | arrows | D-pad |
+
+## supervision
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| A | `c` | A / ✕ (bottom) |
+| B | `x` | B / ○ (right) |
+| SELECT | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+
+## megaduck
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| A | `c` | A / ✕ (bottom) |
+| B | `x` | B / ○ (right) |
+| SELECT | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+
+## uzebox
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| A | `c` | A / ✕ (bottom) |
+| B | `x` | B / ○ (right) |
+| X | `s` | X / □ (left) |
+| Y | `z` | Y / △ (top) |
+| SELECT | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+| L | `q` | LB / L1 |
+| R | `e` | RB / R1 |
