@@ -15,8 +15,8 @@ export const cores = {
     "vb": ["beetle_vb"],
     "nds": ["melonds", "desmume", "desmume2015"],
     "arcade": ["fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2", "same_cdi"],
-    "nes": ["fceumm", "nestopia"],
-    "gb": ["gambatte"],
+    "nes": ["fceumm", "nestopia", "mesen"],
+    "gb": ["gambatte", "sameboy"],
     "coleco": ["gearcoleco"],
     "segaMS": ["smsplus", "genesis_plus_gx", "genesis_plus_gx_wide", "picodrive"],
     "segaMD": ["genesis_plus_gx", "genesis_plus_gx_wide", "picodrive"],
@@ -61,10 +61,12 @@ export const cores = {
     "supervision": ["potator"],
     "megaduck": ["sameduck"],
     "uzebox": ["uzem"],
+    "enterprise": ["ep128emu"],
+    "thomson": ["theodore"],
     "3ds": ["azahar"]
 };
 
-export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro"];
+export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro", "ep128emu"];
 
 export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
 
@@ -84,7 +86,7 @@ export const diskWritebackCores = ["px68k", "hatari"];
 // Disk images whose writes are kept between visits (saved as overlays, see diskoverlay.js)
 export const diskImageExtensions = [
     "adf", "hdf", "st", "msa", "stx", "dim", "xdf", "d88", "88d", "hdm", "dup", "2hd", "hdi", "fdi", "d64", "d71",
-    "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm"
+    "d81", "g64", "x64", "dsk", "img", "ima", "vfd", "atr", "xfd", "ssd", "dsd", "mfm", "fd", "sap"
 ];
 
 // Cores that only look for BIOS files in a subfolder of the system directory ("/")

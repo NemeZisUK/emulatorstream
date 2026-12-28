@@ -150,6 +150,8 @@ export const LAYOUTS = {
         [10, "SWAP DISKS", "q"], [11, "EJECT/INSERT DISK", "e"]]),
     "nes:nestopia": nin([[8, "A", "c"], [0, "B", "x"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD,
         [10, "SWAP DISKS", "q"]]),
+    "nes:mesen": nin([[8, "A", "c"], [0, "B", "x"], [9, "TURBO A", "s"], [1, "TURBO B", "z"], [2, "SELECT", "shift"],
+        [3, "START", "enter"], ...DPAD, [10, "NEXT DISK", "q"], [11, "SWITCH DISK SIDE", "e"]]),
     "gb": nin([[8, "A", "c"], [0, "B", "x"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD]),
     "gba": nin([[8, "A", "c"], [0, "B", "x"], [10, "L", "q"], [11, "R", "e"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD]),
     "snes": nin([[8, "A", "c"], [0, "B", "x"], [9, "X", "s"], [1, "Y", "z"], [2, "SELECT", "shift"], [3, "START", "enter"],
@@ -216,7 +218,17 @@ export const LAYOUTS = {
     "megaduck": nin([[8, "A", "c"], [0, "B", "x"], [2, "SELECT", "shift"], [3, "START", "enter"], ...DPAD]),
     // Uzebox uses a SNES pad
     "uzebox": nin([[8, "A", "c"], [0, "B", "x"], [9, "X", "s"], [1, "Y", "z"], [2, "SELECT", "shift"], [3, "START", "enter"],
-        ...DPAD, [10, "L", "q"], [11, "R", "e"]])
+        ...DPAD, [10, "L", "q"], [11, "R", "e"]]),
+    // ep128emu: fire is RetroPad X, Y is ENTER, the shoulders type 0-3 (game menus), L3 shows the button map
+    "enterprise": [
+        [9, "FIRE", "x", BOTTOM], [1, "ENTER", "c", RIGHT], [10, "0", "q", LB], [11, "1", "e", RB],
+        [12, "2", "tab", LT], [13, "3", "r", RT], [14, "BUTTON MAP", "", L3], [15, "ZOOM", "", R3], ...DPAD
+    ],
+    // theodore: Select shows its on-screen keyboard, Y moves it, Start runs the program
+    "thomson": [
+        [0, "FIRE", "x", BOTTOM], [1, "MOVE KEYBOARD", "z", LEFT], [2, "KEYBOARD", "shift", SELECT],
+        [3, "START PROGRAM", "enter", START], ...DPAD
+    ]
 };
 
 /** Layout for a control scheme + core, or null (upstream map stays) */

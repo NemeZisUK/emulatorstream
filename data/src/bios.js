@@ -114,6 +114,8 @@ const DUMPS = [
     ["a860e8c0b6d573d191e4ec7db1b1e4f6", "gba_bios.bin", "Game Boy Advance BIOS"],
     ["32fbbd84168d3482956eb3c5051637f5", "gb_bios.bin", "Game Boy boot ROM"],
     ["dbfce9db9deaa2567f6a84fde55f9680", "gbc_bios.bin", "Game Boy Color boot ROM"],
+    ["d574d4f9c12f305074798f54c091a8b4", "sgb_boot.bin", "Super Game Boy boot ROM"],
+    ["e0430bca9925fb9882148fd2dc2418c1", "sgb2_boot.bin", "Super Game Boy 2 boot ROM"],
     ["df692a80a5b1bc90728bc3dfc76cd948", "bios7.bin", "Nintendo DS ARM7 BIOS"],
     ["a392174eb3e572fed6447e956bde4b25", "bios9.bin", "Nintendo DS ARM9 BIOS"],
     ["ca30b50f880eb660a320674ed365ef7a", "disksys.rom", "Famicom Disk System BIOS"],
@@ -306,7 +308,16 @@ export const CORES = {
         slots: [slot("sl31253.bin", "sl31253.bin", { fallback: ["sl90025.bin"] }), slot("sl31254.bin"), slot("sl90025.bin")],
         need: [{ all: ["sl31253.bin", "sl31254.bin"] }]
     },
-    pokemini: { system: "Pokémon Mini", builtin: "built-in free BIOS", slots: names(["bios.min"]) }
+    pokemini: { system: "Pokémon Mini", builtin: "built-in free BIOS", slots: names(["bios.min"]) },
+    // SameBoy uses a real boot ROM from the system folder when there is one
+    sameboy: {
+        system: "Game Boy / Color",
+        builtin: "SameBoy's own free boot ROMs",
+        slots: [slot("dmg_boot.bin", "gb_bios.bin"), slot("cgb_boot.bin", "gbc_bios.bin"), slot("sgb_boot.bin"), slot("sgb2_boot.bin")]
+    },
+    mesen: FDS,
+    ep128emu: { system: "Enterprise 64/128", builtin: "built-in Enterprise ROMs", slots: [] },
+    theodore: { system: "Thomson MO/TO", builtin: "built-in Thomson ROMs", slots: [] }
 };
 
 const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;

@@ -4019,39 +4019,27 @@ class EmulatorJS {
         }
         return null;
     }
+    // Core options file: the core package's defaults, then the page's defaultOptions, then the player's saved settings
     getCoreSettings() {
-        if (!window.localStorage || this.config.disableLocalStorage || !localStorage.getItem(this.getLocalStorageKey())) {
-            if (this.config.defaultOptions) {
-                let rv = "";
-                for (const k in this.config.defaultOptions) {
-                    let value = isNaN(this.config.defaultOptions[k]) ? `"${this.config.defaultOptions[k]}"` : this.config.defaultOptions[k];
-                    rv += `${k} = ${value}\n`;
+        const merged = Object.assign({}, (this.defaultCoreOpts && this.defaultCoreOpts.settings) || {}, this.config.defaultOptions || {});
+        if (window.localStorage && !this.config.disableLocalStorage) {
+            const saved = localStorage.getItem(this.getLocalStorageKey());
+            if (saved) {
+                try {
+                    const coreSpecific = JSON.parse(saved);
+                    if (!(coreSpecific.settings instanceof Object)) throw new Error("Not a JSON object");
+                    Object.assign(merged, coreSpecific.settings);
+                } catch(e) {
+                    console.warn("Could not load previous settings", e);
                 }
-                return rv;
-            }
-            return "";
-        };
-        let coreSpecific = localStorage.getItem(this.getLocalStorageKey());
-        if (coreSpecific) {
-            try {
-                coreSpecific = JSON.parse(coreSpecific);
-                if (!(coreSpecific.settings instanceof Object)) throw new Error("Not a JSON object");
-                let rv = "";
-                for (const k in coreSpecific.settings) {
-                    let value = isNaN(coreSpecific.settings[k]) ? `"${coreSpecific.settings[k]}"` : coreSpecific.settings[k];
-                    rv += `${k} = ${value}\n`;
-                }
-                for (const k in this.config.defaultOptions) {
-                    if (rv.includes(k)) continue;
-                    let value = isNaN(this.config.defaultOptions[k]) ? `"${this.config.defaultOptions[k]}"` : this.config.defaultOptions[k];
-                    rv += `${k} = ${value}\n`;
-                }
-                return rv;
-            } catch(e) {
-                console.warn("Could not load previous settings", e);
             }
         }
-        return "";
+        let rv = "";
+        for (const k in merged) {
+            const value = isNaN(merged[k]) ? `"${merged[k]}"` : merged[k];
+            rv += `${k} = ${value}\n`;
+        }
+        return rv;
     }
     loadSettings() {
         if (!window.localStorage || this.config.disableLocalStorage) return;

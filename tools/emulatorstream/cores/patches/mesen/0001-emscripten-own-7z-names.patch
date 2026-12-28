@@ -1,0 +1,116 @@
+diff --git a/Libretro/Makefile b/Libretro/Makefile
+index 02db726..8327c01 100644
+--- a/Libretro/Makefile
++++ b/Libretro/Makefile
+@@ -197,6 +197,100 @@ else ifeq ($(platform), emscripten)
+    TARGET := $(TARGET_NAME)_libretro_emscripten.bc
+    fpic := -fPIC
+    SHARED := -shared -Wl,--version-script=$(LIBRETRO_DIR)/link.T -Wl,--no-undefined
++   # Mesen's 7-Zip code gets its own names: RetroArch links another copy into the same wasm
++   MESEN_7Z_NAMES := -DARM_Convert=mesen_ARM_Convert \
++      -DARMT_Convert=mesen_ARMT_Convert \
++      -DBcj2Dec_Decode=mesen_Bcj2Dec_Decode \
++      -DBcj2Dec_Init=mesen_Bcj2Dec_Init \
++      -DBuf_Create=mesen_Buf_Create \
++      -DBuf_Free=mesen_Buf_Free \
++      -DBuf_Init=mesen_Buf_Init \
++      -DCrcCalc=mesen_CrcCalc \
++      -DCrcGenerateTable=mesen_CrcGenerateTable \
++      -DCrcUpdate=mesen_CrcUpdate \
++      -DCrcUpdateT1=mesen_CrcUpdateT1 \
++      -DCrcUpdateT4=mesen_CrcUpdateT4 \
++      -DCrcUpdateT8=mesen_CrcUpdateT8 \
++      -DDelta_Decode=mesen_Delta_Decode \
++      -DDelta_Encode=mesen_Delta_Encode \
++      -DDelta_Init=mesen_Delta_Init \
++      -DFile_Close=mesen_File_Close \
++      -DFile_Construct=mesen_File_Construct \
++      -DFile_GetLength=mesen_File_GetLength \
++      -DFileInStream_CreateVTable=mesen_FileInStream_CreateVTable \
++      -DFileOutStream_CreateVTable=mesen_FileOutStream_CreateVTable \
++      -DFile_Read=mesen_File_Read \
++      -DFile_Seek=mesen_File_Seek \
++      -DFileSeqInStream_CreateVTable=mesen_FileSeqInStream_CreateVTable \
++      -DFile_Write=mesen_File_Write \
++      -Dg_CrcTable=mesen_g_CrcTable \
++      -Dg_CrcUpdate=mesen_g_CrcUpdate \
++      -Dg_CrcUpdateT4=mesen_g_CrcUpdateT4 \
++      -Dg_CrcUpdateT8=mesen_g_CrcUpdateT8 \
++      -DIA64_Convert=mesen_IA64_Convert \
++      -DInFile_Open=mesen_InFile_Open \
++      -Dk7zSignature=mesen_k7zSignature \
++      -DLookInStream_LookRead=mesen_LookInStream_LookRead \
++      -DLookInStream_Read=mesen_LookInStream_Read \
++      -DLookInStream_Read2=mesen_LookInStream_Read2 \
++      -DLookInStream_SeekTo=mesen_LookInStream_SeekTo \
++      -DLookToRead_CreateVTable=mesen_LookToRead_CreateVTable \
++      -DLookToRead_Init=mesen_LookToRead_Init \
++      -DLzma2Dec_Allocate=mesen_Lzma2Dec_Allocate \
++      -DLzma2Dec_AllocateProbs=mesen_Lzma2Dec_AllocateProbs \
++      -DLzma2Dec_DecodeToBuf=mesen_Lzma2Dec_DecodeToBuf \
++      -DLzma2Dec_DecodeToDic=mesen_Lzma2Dec_DecodeToDic \
++      -DLzma2Dec_Init=mesen_Lzma2Dec_Init \
++      -DLzma2Decode=mesen_Lzma2Decode \
++      -DLzmaDec_Allocate=mesen_LzmaDec_Allocate \
++      -DLzmaDec_AllocateProbs=mesen_LzmaDec_AllocateProbs \
++      -DLzmaDec_DecodeToBuf=mesen_LzmaDec_DecodeToBuf \
++      -DLzmaDec_DecodeToDic=mesen_LzmaDec_DecodeToDic \
++      -DLzmaDec_Free=mesen_LzmaDec_Free \
++      -DLzmaDec_FreeProbs=mesen_LzmaDec_FreeProbs \
++      -DLzmaDec_Init=mesen_LzmaDec_Init \
++      -DLzmaDec_InitDicAndState=mesen_LzmaDec_InitDicAndState \
++      -DLzmaDecode=mesen_LzmaDecode \
++      -DLzmaProps_Decode=mesen_LzmaProps_Decode \
++      -DMemBufferInit=mesen_MemBufferInit \
++      -DMemBuffer_Read=mesen_MemBuffer_Read \
++      -DMemBuffer_Seek=mesen_MemBuffer_Seek \
++      -DOutFile_Open=mesen_OutFile_Open \
++      -DPPC_Convert=mesen_PPC_Convert \
++      -DPpmd7_Alloc=mesen_Ppmd7_Alloc \
++      -DPpmd7_Construct=mesen_Ppmd7_Construct \
++      -DPpmd7_DecodeSymbol=mesen_Ppmd7_DecodeSymbol \
++      -DPpmd7_Free=mesen_Ppmd7_Free \
++      -DPpmd7_Init=mesen_Ppmd7_Init \
++      -DPPMD7_kExpEscape=mesen_PPMD7_kExpEscape \
++      -DPpmd7_MakeEscFreq=mesen_Ppmd7_MakeEscFreq \
++      -DPpmd7_Update1=mesen_Ppmd7_Update1 \
++      -DPpmd7_Update1_0=mesen_Ppmd7_Update1_0 \
++      -DPpmd7_Update2=mesen_Ppmd7_Update2 \
++      -DPpmd7_UpdateBin=mesen_Ppmd7_UpdateBin \
++      -DPpmd7z_RangeDec_CreateVTable=mesen_Ppmd7z_RangeDec_CreateVTable \
++      -DPpmd7z_RangeDec_Init=mesen_Ppmd7z_RangeDec_Init \
++      -DSecToLook_CreateVTable=mesen_SecToLook_CreateVTable \
++      -DSecToRead_CreateVTable=mesen_SecToRead_CreateVTable \
++      -DSeqInStream_Read=mesen_SeqInStream_Read \
++      -DSeqInStream_Read2=mesen_SeqInStream_Read2 \
++      -DSeqInStream_ReadByte=mesen_SeqInStream_ReadByte \
++      -DSPARC_Convert=mesen_SPARC_Convert \
++      -DSzAlloc=mesen_SzAlloc \
++      -DSzAllocTemp=mesen_SzAllocTemp \
++      -DSzAr_DecodeFolder=mesen_SzAr_DecodeFolder \
++      -DSzArEx_Extract=mesen_SzArEx_Extract \
++      -DSzArEx_Free=mesen_SzArEx_Free \
++      -DSzArEx_GetFileNameUtf16=mesen_SzArEx_GetFileNameUtf16 \
++      -DSzArEx_Init=mesen_SzArEx_Init \
++      -DSzArEx_Open=mesen_SzArEx_Open \
++      -DSzAr_GetFolderUnpackSize=mesen_SzAr_GetFolderUnpackSize \
++      -DSzBitUi32s_Free=mesen_SzBitUi32s_Free \
++      -DSzBitUi64s_Free=mesen_SzBitUi64s_Free \
++      -DSzFree=mesen_SzFree \
++      -DSzFreeTemp=mesen_SzFreeTemp \
++      -DSzGetNextFolderItem=mesen_SzGetNextFolderItem \
++      -Dx86_Convert=mesen_x86_Convert
+ else ifeq ($(platform), vita)
+    TARGET := $(TARGET_NAME)_libretro_vita.a
+    CC = arm-vita-eabi-gcc
+@@ -368,8 +462,8 @@ ifeq (,$(findstring windows_msvc2017,$(platform)))
+   CXXFLAGS += -Wall
+ endif
+ 
+-CFLAGS   += -D LIBRETRO $(fpic) $(LTO)
+-CXXFLAGS += -D LIBRETRO $(fpic) -std=c++11 $(LTO)
++CFLAGS   += -D LIBRETRO $(fpic) $(LTO) $(MESEN_7Z_NAMES)
++CXXFLAGS += -D LIBRETRO $(fpic) -std=c++11 $(LTO) $(MESEN_7Z_NAMES)
+ LDFLAGS  += $(LTO)
+ 
+ all: $(TARGET)

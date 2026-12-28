@@ -178,6 +178,67 @@
         "repo": "https://github.com/libretro/libretro-uzem"
     },
     {
+        "name": "sameboy",
+        "extensions": ["gb", "gbc", "dmg", "cgb", "sgb"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./libretro",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/SameBoy"
+    },
+    {
+        "name": "mesen",
+        "extensions": ["nes", "fds", "unf", "unif"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./Libretro",
+            "makescript": "Makefile"
+        },
+        "options": {},
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/libretro/Mesen"
+    },
+    {
+        "name": "ep128emu",
+        "extensions": ["img", "dsk", "tap", "dtf", "com", "trn", "128", "bas", "cas", "cdt", "tzx", "wav"],
+        "makeoptions": {
+            "arguments": ["TARGET_NAME=ep128emu"],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {
+            "useKeyboard": true,
+            "requireThreads": true
+        },
+        "save": "srm",
+        "license": "COPYING",
+        "repo": "https://github.com/libretro/ep128emu-core"
+    },
+    {
+        "name": "theodore",
+        "extensions": ["fd", "sap", "k7", "m7", "m5", "rom"],
+        "makeoptions": {
+            "arguments": [],
+            "buildpath": "./",
+            "makescript": "Makefile"
+        },
+        "options": {
+            "useKeyboard": true,
+            "file": "theodore/theodore.opt",
+            "settings": {
+                "theodore_autorun": "enabled"
+            }
+        },
+        "save": "srm",
+        "license": "LICENSE",
+        "repo": "https://github.com/Zlika/theodore"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

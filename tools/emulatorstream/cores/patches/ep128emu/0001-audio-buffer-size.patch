@@ -1,0 +1,47 @@
+diff --git a/core/core.hpp b/core/core.hpp
+index 3739447..4717a69 100644
+--- a/core/core.hpp
++++ b/core/core.hpp
+@@ -275,7 +275,7 @@ private:
+   unsigned int autofireFrameCycle;
+ 
+ public:
+-  uint16_t audioBuffer[EP128EMU_SAMPLE_RATE*1000*2];
++  uint16_t audioBuffer[EP128EMU_AUDIO_BUFFER_FRAMES*2];
+   int inputJoyMap[256][EP128EMU_MAX_USERS];
+   bool inputStateMap[256][EP128EMU_MAX_USERS];
+   bool useHalfFrame;
+diff --git a/core/libretro-funcs.hpp b/core/libretro-funcs.hpp
+index 061aec9..614972a 100644
+--- a/core/libretro-funcs.hpp
++++ b/core/libretro-funcs.hpp
+@@ -24,6 +24,8 @@
+ 
+ #define EP128EMU_SAMPLE_RATE 44100
+ #define EP128EMU_SAMPLE_RATE_FLOAT 44100.0
++// Room for 10 seconds of stereo audio per frame
++#define EP128EMU_AUDIO_BUFFER_FRAMES (EP128EMU_SAMPLE_RATE*10)
+ //#define EP128EMU_USE_XRGB8888 1
+ #define EP128EMU_SNAPSHOT_SIZE 262144
+ 
+diff --git a/core/main.cpp b/core/main.cpp
+index b6d418d..49fddd1 100644
+--- a/core/main.cpp
++++ b/core/main.cpp
+@@ -94,7 +94,7 @@ char retro_system_data_directory[512];
+ char retro_system_bios_directory[512];
+ char retro_system_save_directory[512];
+ char retro_content_filepath[512];
+-uint16_t audioBuffer[EP128EMU_SAMPLE_RATE*1000*2];
++uint16_t audioBuffer[EP128EMU_AUDIO_BUFFER_FRAMES*2];
+ 
+ std::string contentFileName="";
+ 
+@@ -765,6 +765,7 @@ static void audio_callback_batch(void)
+ {
+   size_t nFrames=0;
+   int exp = int(float(curr_frame_time*EP128EMU_SAMPLE_RATE)/1000000.0f+0.5f);
++  if (exp > EP128EMU_AUDIO_BUFFER_FRAMES) exp = EP128EMU_AUDIO_BUFFER_FRAMES;
+ 
+   core->audioOutput->forwardAudioData((int16_t*)audioBuffer,&nFrames,exp);
+   //printf("sending frames: %d exp %d frame_time: %d\n",nFrames,exp, curr_frame_time);

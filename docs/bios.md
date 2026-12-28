@@ -391,7 +391,7 @@ Needed: no. Without a BIOS: built-in free BIOS.
 | `bios9.bin` | Nintendo DS ARM9 BIOS `a392174eb3e572fed6447e956bde4b25` |
 | `firmware.bin` | any (no hash listed) |
 
-### NES / Famicom Disk System (`fceumm`, `nestopia`)
+### NES / Famicom Disk System (`fceumm`, `nestopia`, `mesen`)
 
 Needed: .fds games: disksys.rom.
 
@@ -462,4 +462,29 @@ Needed: no. Without a BIOS: built-in free BIOS.
 | File name the core reads | Accepted dumps (md5) |
 |---|---|
 | `bios.min` | Pokémon Mini BIOS `1e4fb124a3a886865acb574f388c803d` |
+
+### Game Boy / Color (`sameboy`)
+
+Needed: no. Without a BIOS: SameBoy's own free boot ROMs.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `dmg_boot.bin` | Game Boy boot ROM `32fbbd84168d3482956eb3c5051637f5` |
+| `cgb_boot.bin` | Game Boy Color boot ROM `dbfce9db9deaa2567f6a84fde55f9680` |
+| `sgb_boot.bin` | Super Game Boy boot ROM `d574d4f9c12f305074798f54c091a8b4` |
+| `sgb2_boot.bin` | Super Game Boy 2 boot ROM `e0430bca9925fb9882148fd2dc2418c1` |
+
+### Enterprise 64/128 (`ep128emu`)
+
+Needed: no. Without a BIOS: built-in Enterprise ROMs.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+
+### Thomson MO/TO (`theodore`)
+
+Needed: no. Without a BIOS: built-in Thomson ROMs.
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
 

@@ -377,6 +377,20 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | D-pad | arrows | D-pad |
 | SWAP DISKS | `q` | LB / L1 |
 
+## nes (mesen core)
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| A | `c` | A / ✕ (bottom) |
+| B | `x` | B / ○ (right) |
+| TURBO A | `s` | X / □ (left) |
+| TURBO B | `z` | Y / △ (top) |
+| SELECT | `shift` | Back / View / Share |
+| START | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |
+| NEXT DISK | `q` | LB / L1 |
+| SWITCH DISK SIDE | `e` | RB / R1 |
+
 ## gb
 
 | Button | Keyboard | Gamepad |
@@ -976,3 +990,27 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | D-pad | arrows | D-pad |
 | L | `q` | LB / L1 |
 | R | `e` | RB / R1 |
+
+## enterprise
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| FIRE | `x` | A / ✕ (bottom) |
+| ENTER | `c` | B / ○ (right) |
+| 0 | `q` | LB / L1 |
+| 1 | `e` | RB / R1 |
+| 2 | `tab` | LT / L2 |
+| 3 | `r` | RT / R2 |
+| BUTTON MAP |  | L3 |
+| ZOOM |  | R3 |
+| D-pad | arrows | D-pad |
+
+## thomson
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| FIRE | `x` | A / ✕ (bottom) |
+| MOVE KEYBOARD | `z` | X / □ (left) |
+| KEYBOARD | `shift` | Back / View / Share |
+| START PROGRAM | `enter` | Start / Menu |
+| D-pad | arrows | D-pad |

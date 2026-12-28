@@ -77,6 +77,10 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | potator | Watara Supervision | *libretro/potator* (not an EmulatorJS fork) | Unlicense (public domain) | licence at `LICENSE` |
 | sameduck | Mega Duck | *LIJI32/SameBoy*, branch `SameDuck` (not an EmulatorJS fork) | MIT | licence at `LICENSE` |
 | uzem | Uzebox | *libretro/libretro-uzem* (not an EmulatorJS fork) | MIT (the files the libretro build compiles; the unused `gdbserver.*` are GPL-2.0) | no licence file upstream: `patches/uzem/deps.sh` writes the MIT notice from `avr8.cpp` to `LICENSE` |
+| sameboy | Game Boy / Color (second core) | *libretro/SameBoy* (not an EmulatorJS fork) | MIT (Expat); its own free boot ROMs are built into the core | licence at `LICENSE`; our build patch in `tools/emulatorstream/cores/patches/sameboy/` |
+| mesen | NES / Famicom Disk System (third core) | *libretro/Mesen* (not an EmulatorJS fork) | GPL-3.0; bundled 7-Zip/LZMA SDK is public domain | licence at `LICENSE`; FDS games need the player's `disksys.rom`; our build patch in `tools/emulatorstream/cores/patches/mesen/` |
+| ep128emu | Enterprise 64/128 | *libretro/ep128emu-core* (not an EmulatorJS fork) | GPL-2.0-or-later (+ dotconf, Lua, libsndfile notices in `licenses/`). The Enterprise, CPC and ZX Spectrum ROMs are built into the core as upstream ships them; Amstrad allows redistribution of its CPC/ZX ROMs | licence at `COPYING`; our build patch in `tools/emulatorstream/cores/patches/ep128emu/` |
+| theodore | Thomson MO5/MO6/TO7/TO8/TO9 | *Zlika/theodore* (not an EmulatorJS fork) | GPL-3.0. The Thomson system ROMs are built into the core (`src/rom/`) as upstream and libretro ship them; the repository has no separate notice for them | licence at `LICENSE` |
 | same_cdi | **CD-i** | same_cdi | GPL-2.0-or-later (MAME-based; BSD-3 parts) | |
 | ppsspp | **PSP** | ppsspp | GPL-2.0-or-later (+ BSD PSPSDK parts) | |
 | puae | Amiga, **CD32**, **CDTV** | libretro-uae | GPL-2.0 | **built + patched** (see below) |
