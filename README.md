@@ -18,7 +18,7 @@ now. Nothing downloads up front, and **no copy of the game is kept on the device
 next to your current `data/` folder, run `check-install.mjs` to see if your pages need anything, and switch with one
 line. Going back is the same line. See [Switching from EmulatorJS](docs/upgrading.md).
 
-Status: **0.7.0** (72 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
+Status: **0.7.1** (72 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
 
 **Community:** questions, setups and ideas on the [EmulatorStream.js Discord](https://discord.gg/9PCazb7r4u). Bugs
 that need a code change are best opened as [GitHub issues](https://github.com/NemeZisUK/emulatorstream/issues) too.
