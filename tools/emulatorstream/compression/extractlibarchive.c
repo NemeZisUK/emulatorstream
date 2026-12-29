@@ -153,6 +153,12 @@ static int read_entry(struct archive *a, struct archive_entry *e, unsigned char 
     int r;
 
     if (cap && !out) return ARCHIVE_FATAL;
+    /* Don't read empty entries: libarchive's solid RAR5 reader fails on them */
+    if (archive_entry_size_is_set(e) && archive_entry_size(e) == 0) {
+        *outData = NULL;
+        *outSize = 0;
+        return ARCHIVE_OK;
+    }
     while ((r = archive_read_data_block(a, &blk, &len, &off)) == ARCHIVE_OK || r == ARCHIVE_WARN) {
         size_t end = (size_t)off + len;
         if (!len) continue;
