@@ -163,6 +163,11 @@ export function isZip(path) {
     return ZIP_RE.test(path || "");
 }
 
+// Archives whose member directory can be read by Range (zip, 7z, RAR5)
+export function isMemberArchive(path) {
+    return ARCHIVE_RE.test(path || "");
+}
+
 // Manifest files without a `stream` flag
 export function defaultStreamFlag(size) {
     return size >= WHOLE_FILE_LIMIT;
@@ -197,7 +202,7 @@ export function zipIndexUsable(zip) {
 
 // Boot zip whose members are mounted one by one (streaming-protocol.md §2.5.3)
 export function zipMembersMode(f, bootArchive, config = {}) {
-    return !!(bootArchive && config.zipMembers !== false && f.stream && f.size > 0 && isZip(f.path) && zipIndexUsable(f.zip));
+    return !!(bootArchive && config.zipMembers !== false && f.stream && f.size > 0 && isMemberArchive(f.path) && zipIndexUsable(f.zip));
 }
 
 // Members mode only looks up a seek index when a big Deflate member would need one

@@ -98,8 +98,13 @@ Pool
   history bytes in output order, compressed per 64 KiB block with raw LZMA (the player already has that decoder)
 ```
 
-Member → stream mapping is NOT duplicated: the player reads the 7z end header / RAR5 file headers by Range (cp2), like
-`readZipIndex` does for zips today.
+Member → stream mapping is NOT duplicated: the player reads the 7z end header / RAR5 file headers by Range
+(`data/src/archive7z.js`, `data/src/archiverar.js`, built), like `readZipIndex` does for zips. Each 7z entry carries
+its folder and offset in the folder's output; each RAR5 entry its data offset, solid flag and dictionary size.
+Stored members already stream without an index (streaming-protocol.md §2.5.4).
+
+Measured on the step 27 test set (CT 128): every 7z took 2 requests (256 KiB); RAR5 took 3-5 requests for 8-16
+members, and 11-13 for 45-102 members because `rar` leaves very small files out of the quick open record.
 
 ## Restarting at a checkpoint (player)
 

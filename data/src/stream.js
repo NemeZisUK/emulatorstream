@@ -1,6 +1,8 @@
 // EmulatorStream.js streaming client: manifest loading, probe and auth (docs/streaming-protocol.md).
 // Whole-file loads live here; block-by-block reads are in streamfs.js.
-import { defaultStreamFlag, urlWorthStreaming } from "./streampolicy.js";
+import { defaultStreamFlag, urlWorthStreaming, isMemberArchive, zipIndexUsable } from "./streampolicy.js";
+import { read7zIndex } from "./archive7z.js";
+import { readRar5Index } from "./archiverar.js";
 
 const PROTOCOL_VERSION = 1;
 const DEFAULT_BLOCK = 256 * 1024;
@@ -105,18 +107,39 @@ class EJS_Stream {
         const file = { path: name, size: r.size, url: abs.href, stream: true };
         if (r.etag && !r.etag.startsWith("W/")) file.etag = r.etag;
         s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: name });
-        if (opts.zipIndex && /\.zip$/i.test(name)) {
+        if (opts.zipIndex && isMemberArchive(name)) {
             const t0 = Date.now();
-            const zip = await s.readZipIndex(s.files[0]);
+            const zip = await s.readArchiveIndex(s.files[0]);
             if (!zip) {
-                if (debug) console.log("[EJS STREAM] " + name + " has no usable zip directory");
+                if (debug) console.log("[EJS STREAM] " + name + " has no usable member directory");
+                return null;
+            }
+            // 7z/RAR members that need a decoder load the archive whole for now (step 25 workers)
+            if (zip.kind !== "zip" && !zipIndexUsable(zip)) {
+                if (debug) console.log("[EJS STREAM] " + name + " has compressed members (" + [...new Set(zip.entries.map((e) => e.method))].join(", ") + "), loading it whole");
+                if (opts.result) opts.result.archive = zip;
                 return null;
             }
             file.zip = zip;
             s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: name });
-            if (debug) console.log("[EJS STREAM] Zip directory of " + name + " read by Range: " + zip.entries.length + " members, " + zip.requests + " requests, " + (Date.now() - t0) + " ms");
+            if (debug) console.log("[EJS STREAM] " + zip.kind + " directory of " + name + " read by Range: " + zip.entries.length + " members, " + zip.requests + " requests, " + (Date.now() - t0) + " ms");
         }
         return s;
+    }
+
+    /**
+     * Member index of a zip, 7z or RAR5 archive read by Range: { kind, entries, requests, … } or null.
+     * Entries share the zip shape (name, method, dataOffset, csize, size, crc32); method 0 = stored, read by Range.
+     */
+    async readArchiveIndex(file) {
+        if (/\.zip$/i.test(file.path)) {
+            const zip = await this.readZipIndex(file);
+            return zip ? Object.assign({ kind: "zip" }, zip) : null;
+        }
+        const read = (start, length) => this.readRange(file, start, length);
+        if (/\.7z$/i.test(file.path)) return read7zIndex(read, file.size);
+        if (/\.rar$/i.test(file.path)) return readRar5Index(read, file.size);
+        return null;
     }
 
     /**

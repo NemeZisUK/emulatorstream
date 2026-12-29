@@ -604,7 +604,7 @@ class EmulatorJS {
         if (typeof url === "string" && !/^(blob|data):/i.test(url)) {
             try {
                 const path = new URL(url, document.baseURI).pathname;
-                zipUrl = POLICY.isZip(path);
+                zipUrl = POLICY.isMemberArchive(path);
                 discUrl = POLICY.isDiscUrlPath(path);
                 archive = POLICY.isArchive(path);
             } catch (e) {
@@ -632,6 +632,7 @@ class EmulatorJS {
             const result = {};
             const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug, { zipIndex: plan.zipIndex, result });
             if (plan.sizeOnly) return fits(s ? { status: 206, size: s.files[0].size } : result.probe, plan.reason);
+            if (!s && result.archive) return fits(result.probe, result.archive.kind + " with compressed members (" + [...new Set(result.archive.entries.map((e) => e.method))].filter((m) => m !== 0).join(", ") + "), loaded whole");
             if (!s) return fits(result.probe, "server has no Range, the file is small (< " + (POLICY.WHOLE_FILE_LIMIT / 1048576) + " MiB) or its zip directory can't be read");
             if (plan.zipIndex && cfg.streamGameUrl !== true && !this.zipWorthMembers(s.files[0].zip)) {
                 if (this.debug) console.log("[EJS STREAM] " + s.boot + " holds one cartridge image; loading it whole");

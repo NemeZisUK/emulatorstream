@@ -369,6 +369,20 @@ Each member is given to the core as its own file at the member's path:
   Range, or when the host sets `EJS_zipMembers = false` (or `EJS_streamGameUrl = false` for plain URLs).
 - Only stored and Deflate members; a zip with any other method loads whole as before.
 
+#### 2.5.4 7z and RAR5 by URL
+A plain `EJS_gameUrl` ending in `.7z` or `.rar` gets the same treatment when every member can be read without a
+decoder. The player reads the member list by Range (no manifest or server help needed):
+
+- **7z:** the 32-byte signature header, then the end header in one more request (LZMA-packed headers are unpacked in
+  the player). A member alone in a Copy folder, or several members in one Copy folder, is read by Range like a stored
+  zip member; a member alone in a Deflate folder is handled like a Deflate zip member.
+- **RAR5:** the file headers come from the quick open record that `rar` writes near the end by default (2-4 requests);
+  headers it lacks, or archives without one, are found by walking the block headers. Stored (`-m0`) members that
+  aren't encrypted are read by Range.
+- A 7z or RAR with compressed members (LZMA, LZMA2, PPMd, BZip2, RAR5 compression), encrypted headers or members,
+  several volumes, or RAR4 loads whole and is unpacked as before. Seek indexes for those are designed in
+  [seek-index-v2.md](seek-index-v2.md) and not built yet.
+
 ### 2.6 Auth
 The protocol carries no passwords. Three options, chosen by the host:
 

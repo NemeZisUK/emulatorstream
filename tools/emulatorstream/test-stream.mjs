@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
+import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -245,6 +246,40 @@ await withServer(8794, [], async (gbase) => {
     eq(c && c.files[0].zip.entries.map((e) => e.name), ["Game.z64"], "fromUrl: cartridge zip directory");
     const nz = await EJS_Stream.fromUrl(base + "Big.zip", null, false);
     eq(nz && nz.files[0].zip, null, "fromUrl without zipIndex: no directory read");
+    // 7z / RAR5 by URL: stored members → members mode, compressed → null (load whole) with the index in result
+    const sevenZip = ["C:\\Program Files\\7-Zip\\7z.exe", "/usr/bin/7z"].find((p) => fs.existsSync(p));
+    const rar = ["C:\\Program Files\\WinRAR\\Rar.exe", "/usr/local/bin/rar"].find((p) => fs.existsSync(p));
+    const arcSrc = path.join(tmp, "arc-src");
+    fs.mkdirSync(arcSrc, { recursive: true });
+    fs.writeFileSync(path.join(arcSrc, "Game.iso"), bytes(9 * 1024 * 1024, 31));
+    fs.writeFileSync(path.join(arcSrc, "Game.cue"), cue);
+    const zdir = path.join(tmp, "z");
+    const make = (exe, args) => spawnSync(exe, args, { cwd: arcSrc, stdio: "ignore" }).status === 0;
+    const noiseSrc = path.join(tmp, "noise-src");
+    fs.mkdirSync(noiseSrc, { recursive: true });
+    fs.writeFileSync(path.join(noiseSrc, "Game.iso"), crypto.randomBytes(9 * 1024 * 1024));
+    fs.writeFileSync(path.join(noiseSrc, "Game.cue"), cue);
+    const packedOk = sevenZip && spawnSync(sevenZip, ["a", "-t7z", "-mx1", path.join(zdir, "Packed.7z"), "."], { cwd: noiseSrc, stdio: "ignore" }).status === 0;
+    if (sevenZip && packedOk && make(sevenZip, ["a", "-t7z", "-m0=Copy", "-mf=off", path.join(zdir, "Stored.7z"), "."])) {
+        const st = await EJS_Stream.fromUrl(base + "Stored.7z", null, false, { zipIndex: true });
+        ok(st && st.files[0].zip && st.files[0].zip.kind === "7z" && st.files[0].zip.entries.every((e) => e.method === 0), "fromUrl: stored 7z → member index");
+        if (st) {
+            const raw = fs.readFileSync(path.join(zdir, "Stored.7z"));
+            const iso = st.files[0].zip.entries.find((e) => e.name === "Game.iso");
+            ok(raw.subarray(iso.dataOffset, iso.dataOffset + iso.csize).equals(fs.readFileSync(path.join(arcSrc, "Game.iso"))), "fromUrl: stored 7z iso bytes at dataOffset");
+        }
+        const result = {};
+        eq(await EJS_Stream.fromUrl(base + "Packed.7z", null, false, { zipIndex: true, result }), null, "fromUrl: compressed 7z → null (load whole)");
+        ok(result.archive && result.archive.kind === "7z" && result.archive.entries.length === 2, "fromUrl: compressed 7z index kept in result");
+    } else {
+        console.log("SKIP 7z fromUrl cases (7-Zip not found)");
+    }
+    if (rar && make(rar, ["a", "-idq", "-ma5", "-m0", path.join(zdir, "Stored.rar"), "*"])) {
+        const sr = await EJS_Stream.fromUrl(base + "Stored.rar", null, false, { zipIndex: true });
+        ok(sr && sr.files[0].zip && sr.files[0].zip.kind === "rar5" && sr.files[0].zip.entries.length === 2 && sr.files[0].zip.entries.every((e) => e.method === 0), "fromUrl: stored RAR5 → member index");
+    } else {
+        console.log("SKIP RAR fromUrl cases (rar not found)");
+    }
 });
 await withServer(8795, ["--no-range"], async (gbase) => {
     eq(await EJS_Stream.fromUrl(gbase.replace(/g\/$/, "z/") + "Big.zip", null, false, { zipIndex: true }), null, "no-range server → null (load whole)");

@@ -23,6 +23,13 @@ eq([P.defaultStreamFlag(8 * MiB - 1), P.defaultStreamFlag(8 * MiB)], [false, tru
 eq([P.urlWorthStreaming(206, 8 * MiB), P.urlWorthStreaming(200, 100 * MiB), P.urlWorthStreaming(206, 8 * MiB - 1), P.urlWorthStreaming(206, undefined)],
     [true, false, false, false], "plain URL streamed only with 206 and >= 8 MiB");
 eq([P.isArchive("a/b.ZIP"), P.isArchive("x.7z"), P.isArchive("x.rar"), P.isArchive("x.chd"), P.isZip("x.7z")], [true, true, true, false, false], "archive names");
+eq([P.isMemberArchive("a.ZIP"), P.isMemberArchive("b.7z"), P.isMemberArchive("c.RAR"), P.isMemberArchive("d.iso")], [true, true, true, false], "member archive names");
+{
+    const stored = { entries: [{ name: "Game.iso", method: 0, dataOffset: 32, csize: 9e6, size: 9e6 }] };
+    const packed = { entries: [{ name: "Game.iso", method: "lzma2", dataOffset: null, csize: null, size: 9e6 }] };
+    const f = (p, zip) => ({ path: p, size: 9e6 + 100, stream: true, zip });
+    eq([P.zipMembersMode(f("g.7z", stored), true), P.zipMembersMode(f("g.rar", stored), true), P.zipMembersMode(f("g.7z", packed), true)], [true, true, false], "members mode: stored 7z/RAR yes, compressed 7z no");
+}
 
 // ---- core lists ----
 eq([P.coreMountsZip("dosbox_pure"), P.coreMountsZip("puae")], [true, false], "only dosbox_pure mounts zips");
