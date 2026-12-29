@@ -1,7 +1,7 @@
 // Restartable LZMA / LZMA2 decoder over a ring dictionary: 7z folders read through a seek index v2 (docs/seek-index-v2.md)
 import { LzmaError } from "./lzma.js";
 
-const TOP = 16777216;
+const SIGN = -2147483648;
 const STATES = 12;
 const POS_STATES_MAX = 16;
 const END_POS_MODEL = 14;
@@ -125,77 +125,6 @@ class LzmaStream {
         this.coderReady = true;
     }
 
-    bit(probs, i) {
-        const p = probs[i];
-        const bound = (this.range >>> 11) * p;
-        let b;
-        if (this.code < bound) {
-            this.range = bound;
-            probs[i] = p + ((2048 - p) >>> 5);
-            b = 0;
-        } else {
-            this.range -= bound;
-            this.code -= bound;
-            probs[i] = p - (p >>> 5);
-            b = 1;
-        }
-        if (this.range < TOP) {
-            this.range = this.range * 256;
-            this.code = this.code * 256 + this.nextByte();
-        }
-        return b;
-    }
-
-    direct(count) {
-        let res = 0;
-        for (let i = 0; i < count; i++) {
-            this.range = this.range >>> 1;
-            let b = 0;
-            if (this.code >= this.range) {
-                this.code -= this.range;
-                b = 1;
-            }
-            res = res * 2 + b;
-            if (this.range < TOP) {
-                this.range = this.range * 256;
-                this.code = this.code * 256 + this.nextByte();
-            }
-        }
-        return res;
-    }
-
-    tree(probs, base, bits) {
-        let m = 1;
-        for (let i = 0; i < bits; i++) m = (m << 1) | this.bit(probs, base + m);
-        return m - (1 << bits);
-    }
-
-    reverseTree(probs, base, bits) {
-        let m = 1, res = 0;
-        for (let i = 0; i < bits; i++) {
-            const b = this.bit(probs, base + m);
-            m = (m << 1) | b;
-            res |= b << i;
-        }
-        return res;
-    }
-
-    length(c, posState) {
-        if (!this.bit(c.choice, 0)) return this.tree(c.low, posState * 8, 3);
-        if (!this.bit(c.choice, 1)) return 8 + this.tree(c.mid, posState * 8, 3);
-        return 16 + this.tree(c.high, 0, 8);
-    }
-
-    distance(len) {
-        const slot = this.tree(this.posSlot, (len < 3 ? len : 3) * 64, 6);
-        if (slot < 4) return slot;
-        const numDirect = (slot >>> 1) - 1;
-        let dist = (2 | (slot & 1)) * 2 ** numDirect;
-        if (slot < END_POS_MODEL) return dist + this.reverseTree(this.posSpecial, dist - slot - 1, numDirect);
-        dist += this.direct(numDirect - ALIGN_BITS) * 16;
-        return dist + this.reverseTree(this.align, 0, ALIGN_BITS);
-    }
-
     noteRead(start, len) {
         const end = Math.min(start + len, this.trackBelow);
         if (end > start) this.track.push(start, end - start);
@@ -207,103 +136,231 @@ class LzmaStream {
      */
     symbols(limit, hardEnd) {
         const ring = this.ring, rs = this.rs;
-        const pbMask = (1 << this.pb) - 1, lpMask = (1 << this.lp) - 1, lc = this.lc;
+        const pbMask = (1 << this.pb) - 1, lpMask = (1 << this.lp) - 1, lc = this.lc, lcShift = 8 - lc;
         const tb = this.trackBelow;
-        while (this.total < limit) {
-            const pos = this.total - this.dictStart;
+        const input = this.input, inBase = this.inBase, inLen = this.inEnd - inBase;
+        let ib = this.ip - inBase;
+        if (ib < 0) throw new LzmaError("LZMA input ended early");
+        const isMatch = this.isMatch, isRep = this.isRep, isRepG0 = this.isRepG0, isRepG1 = this.isRepG1, isRepG2 = this.isRepG2;
+        const isRep0Long = this.isRep0Long, posSlot = this.posSlot, posSpecial = this.posSpecial, align = this.align, literal = this.literal;
+        const ld = this.lenDec, rd = this.repLenDec;
+        const dictStart = this.dictStart;
+        // range/code stay int32; unsigned compares flip the sign bit
+        let range = this.range | 0, code = this.code | 0;
+        let total = this.total, dp = this.dp, state = this.state;
+        let rep0 = this.rep0, rep1 = this.rep1, rep2 = this.rep2, rep3 = this.rep3;
+        let ended = false;
+        let p = 0, bound = 0, m = 0, k = 0;
+        // Each "bit" below is the range decoder's probability bit, inlined; normalisation pulls the next input byte
+        while (total < limit) {
+            const pos = total - dictStart;
             const posState = pos & pbMask;
-            const st = this.state;
-            if (!this.bit(this.isMatch, (st << 4) + posState)) {
+            const st = state;
+            k = (st << 4) + posState;
+            p = isMatch[k]; bound = Math.imul(range >>> 11, p);
+            if ((code ^ SIGN) < (bound ^ SIGN)) {
+                range = bound; isMatch[k] = p + ((2048 - p) >>> 5);
+                if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
                 let prev = 0;
                 if (pos > 0) {
-                    prev = ring[this.dp === 0 ? rs - 1 : this.dp - 1];
-                    if (this.total - 1 < tb) this.noteRead(this.total - 1, 1);
+                    prev = ring[dp === 0 ? rs - 1 : dp - 1];
+                    if (total - 1 < tb) this.noteRead(total - 1, 1);
                 }
-                const base = 0x300 * (((pos & lpMask) << lc) + (prev >>> (8 - lc)));
+                const base = 0x300 * (((pos & lpMask) << lc) + (prev >>> lcShift));
                 let sym = 1;
                 if (st >= 7) {
-                    if (this.rep0 >= pos || this.rep0 >= rs) throw new LzmaError("LZMA distance before the dictionary start");
-                    let si = this.dp - this.rep0 - 1;
+                    if (rep0 >= pos || rep0 >= rs) throw new LzmaError("LZMA distance before the dictionary start");
+                    let si = dp - rep0 - 1;
                     if (si < 0) si += rs;
-                    if (this.total - this.rep0 - 1 < tb) this.noteRead(this.total - this.rep0 - 1, 1);
+                    if (total - rep0 - 1 < tb) this.noteRead(total - rep0 - 1, 1);
                     let matchByte = ring[si];
                     while (sym < 0x100) {
                         const mb = (matchByte >>> 7) & 1;
                         matchByte <<= 1;
-                        const b = this.bit(this.literal, base + ((1 + mb) << 8) + sym);
+                        k = base + ((1 + mb) << 8) + sym;
+                        p = literal[k]; bound = Math.imul(range >>> 11, p);
+                        let b;
+                        if ((code ^ SIGN) < (bound ^ SIGN)) { range = bound; literal[k] = p + ((2048 - p) >>> 5); b = 0; } else { range = (range - bound) | 0; code = (code - bound) | 0; literal[k] = p - (p >>> 5); b = 1; }
+                        if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
                         sym = (sym << 1) | b;
                         if (mb !== b) break;
                     }
                 }
-                while (sym < 0x100) sym = (sym << 1) | this.bit(this.literal, base + sym);
-                ring[this.dp] = sym & 0xFF;
-                if (++this.dp === rs) this.dp = 0;
-                this.total++;
-                this.state = st < 4 ? 0 : st < 10 ? st - 3 : st - 6;
+                while (sym < 0x100) {
+                    k = base + sym;
+                    p = literal[k]; bound = Math.imul(range >>> 11, p);
+                    if ((code ^ SIGN) < (bound ^ SIGN)) { range = bound; literal[k] = p + ((2048 - p) >>> 5); sym <<= 1; } else { range = (range - bound) | 0; code = (code - bound) | 0; literal[k] = p - (p >>> 5); sym = (sym << 1) | 1; }
+                    if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                }
+                ring[dp] = sym & 0xFF;
+                if (++dp === rs) dp = 0;
+                total++;
+                state = st < 4 ? 0 : st < 10 ? st - 3 : st - 6;
                 continue;
             }
-            let len;
-            if (!this.bit(this.isRep, st)) {
-                this.rep3 = this.rep2; this.rep2 = this.rep1; this.rep1 = this.rep0;
-                len = this.length(this.lenDec, posState);
-                this.state = st < 7 ? 7 : 10;
-                const dist = this.distance(len);
-                if (dist === 0xFFFFFFFF) {
-                    this.ended = true;
-                    return true;
-                }
-                this.rep0 = dist;
+            range = (range - bound) | 0; code = (code - bound) | 0; isMatch[k] = p - (p >>> 5);
+            if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+            let lc0 = null;
+            let isMatchSym = false;
+            p = isRep[st]; bound = Math.imul(range >>> 11, p);
+            if ((code ^ SIGN) < (bound ^ SIGN)) {
+                range = bound; isRep[st] = p + ((2048 - p) >>> 5);
+                if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                rep3 = rep2; rep2 = rep1; rep1 = rep0;
+                state = st < 7 ? 7 : 10;
+                lc0 = ld;
+                isMatchSym = true;
             } else {
+                range = (range - bound) | 0; code = (code - bound) | 0; isRep[st] = p - (p >>> 5);
+                if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
                 if (pos === 0) throw new LzmaError("LZMA repeat at the dictionary start");
-                if (!this.bit(this.isRepG0, st)) {
-                    if (!this.bit(this.isRep0Long, (st << 4) + posState)) {
-                        this.state = st < 7 ? 9 : 11;
-                        if (this.rep0 >= pos || this.rep0 >= rs) throw new LzmaError("LZMA distance before the dictionary start");
-                        if (this.total + 1 > hardEnd) throw new LzmaError("LZMA match runs past the output size");
-                        let si = this.dp - this.rep0 - 1;
+                p = isRepG0[st]; bound = Math.imul(range >>> 11, p);
+                if ((code ^ SIGN) < (bound ^ SIGN)) {
+                    range = bound; isRepG0[st] = p + ((2048 - p) >>> 5);
+                    if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                    k = (st << 4) + posState;
+                    p = isRep0Long[k]; bound = Math.imul(range >>> 11, p);
+                    if ((code ^ SIGN) < (bound ^ SIGN)) {
+                        range = bound; isRep0Long[k] = p + ((2048 - p) >>> 5);
+                        if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                        state = st < 7 ? 9 : 11;
+                        if (rep0 >= pos || rep0 >= rs) throw new LzmaError("LZMA distance before the dictionary start");
+                        if (total + 1 > hardEnd) throw new LzmaError("LZMA match runs past the output size");
+                        let si = dp - rep0 - 1;
                         if (si < 0) si += rs;
-                        if (this.total - this.rep0 - 1 < tb) this.noteRead(this.total - this.rep0 - 1, 1);
-                        ring[this.dp] = ring[si];
-                        if (++this.dp === rs) this.dp = 0;
-                        this.total++;
+                        if (total - rep0 - 1 < tb) this.noteRead(total - rep0 - 1, 1);
+                        ring[dp] = ring[si];
+                        if (++dp === rs) dp = 0;
+                        total++;
                         continue;
                     }
+                    range = (range - bound) | 0; code = (code - bound) | 0; isRep0Long[k] = p - (p >>> 5);
+                    if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
                 } else {
+                    range = (range - bound) | 0; code = (code - bound) | 0; isRepG0[st] = p - (p >>> 5);
+                    if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
                     let dist;
-                    if (!this.bit(this.isRepG1, st)) {
-                        dist = this.rep1;
+                    p = isRepG1[st]; bound = Math.imul(range >>> 11, p);
+                    if ((code ^ SIGN) < (bound ^ SIGN)) {
+                        range = bound; isRepG1[st] = p + ((2048 - p) >>> 5);
+                        if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                        dist = rep1;
                     } else {
-                        if (!this.bit(this.isRepG2, st)) {
-                            dist = this.rep2;
+                        range = (range - bound) | 0; code = (code - bound) | 0; isRepG1[st] = p - (p >>> 5);
+                        if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                        p = isRepG2[st]; bound = Math.imul(range >>> 11, p);
+                        if ((code ^ SIGN) < (bound ^ SIGN)) {
+                            range = bound; isRepG2[st] = p + ((2048 - p) >>> 5);
+                            if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                            dist = rep2;
                         } else {
-                            dist = this.rep3;
-                            this.rep3 = this.rep2;
+                            range = (range - bound) | 0; code = (code - bound) | 0; isRepG2[st] = p - (p >>> 5);
+                            if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                            dist = rep3;
+                            rep3 = rep2;
                         }
-                        this.rep2 = this.rep1;
+                        rep2 = rep1;
                     }
-                    this.rep1 = this.rep0;
-                    this.rep0 = dist;
+                    rep1 = rep0;
+                    rep0 = dist;
                 }
-                len = this.length(this.repLenDec, posState);
-                this.state = st < 7 ? 8 : 11;
+                state = st < 7 ? 8 : 11;
+                lc0 = rd;
+            }
+            // Match length: choice bits, then a 3-bit low/mid tree or an 8-bit high tree
+            let probs, tbase, bits, len;
+            const choice = lc0.choice;
+            p = choice[0]; bound = Math.imul(range >>> 11, p);
+            if ((code ^ SIGN) < (bound ^ SIGN)) {
+                range = bound; choice[0] = p + ((2048 - p) >>> 5);
+                probs = lc0.low; tbase = posState << 3; bits = 3; len = 0;
+            } else {
+                range = (range - bound) | 0; code = (code - bound) | 0; choice[0] = p - (p >>> 5);
+                if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                p = choice[1]; bound = Math.imul(range >>> 11, p);
+                if ((code ^ SIGN) < (bound ^ SIGN)) { range = bound; choice[1] = p + ((2048 - p) >>> 5); probs = lc0.mid; tbase = posState << 3; bits = 3; len = 8; } else { range = (range - bound) | 0; code = (code - bound) | 0; choice[1] = p - (p >>> 5); probs = lc0.high; tbase = 0; bits = 8; len = 16; }
+            }
+            if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+            m = 1;
+            for (let i = 0; i < bits; i++) {
+                k = tbase + m;
+                p = probs[k]; bound = Math.imul(range >>> 11, p);
+                if ((code ^ SIGN) < (bound ^ SIGN)) { range = bound; probs[k] = p + ((2048 - p) >>> 5); m <<= 1; } else { range = (range - bound) | 0; code = (code - bound) | 0; probs[k] = p - (p >>> 5); m = (m << 1) | 1; }
+                if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+            }
+            len += m - (1 << bits);
+            if (isMatchSym) {
+                // Distance: 6-bit slot tree, then reverse-tree or direct + align bits
+                const sbase = (len < 3 ? len : 3) << 6;
+                m = 1;
+                for (let i = 0; i < 6; i++) {
+                    k = sbase + m;
+                    p = posSlot[k]; bound = Math.imul(range >>> 11, p);
+                    if ((code ^ SIGN) < (bound ^ SIGN)) { range = bound; posSlot[k] = p + ((2048 - p) >>> 5); m <<= 1; } else { range = (range - bound) | 0; code = (code - bound) | 0; posSlot[k] = p - (p >>> 5); m = (m << 1) | 1; }
+                    if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                }
+                const slot = m - 64;
+                let dist = slot;
+                if (slot >= 4) {
+                    const numDirect = (slot >>> 1) - 1;
+                    dist = (2 | (slot & 1)) << numDirect;
+                    let rprobs, rbase, rbits;
+                    if (slot < END_POS_MODEL) {
+                        rprobs = posSpecial; rbase = dist - slot - 1; rbits = numDirect;
+                    } else {
+                        let res = 0;
+                        for (let i = numDirect - ALIGN_BITS; i > 0; i--) {
+                            range = range >>> 1;
+                            if ((code ^ SIGN) >= (range ^ SIGN)) { code = (code - range) | 0; res = (res << 1) | 1; } else res <<= 1;
+                            if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                        }
+                        dist = (dist + (res << 4)) | 0;
+                        rprobs = align; rbase = 0; rbits = ALIGN_BITS;
+                    }
+                    m = 1;
+                    let res = 0;
+                    for (let i = 0; i < rbits; i++) {
+                        k = rbase + m;
+                        p = rprobs[k]; bound = Math.imul(range >>> 11, p);
+                        if ((code ^ SIGN) < (bound ^ SIGN)) { range = bound; rprobs[k] = p + ((2048 - p) >>> 5); m <<= 1; } else { range = (range - bound) | 0; code = (code - bound) | 0; rprobs[k] = p - (p >>> 5); m = (m << 1) | 1; res |= 1 << i; }
+                        if ((range >>> 24) === 0) { if (ib >= inLen) throw new LzmaError("LZMA input ended early"); range <<= 8; code = (code << 8) | input[ib++]; }
+                    }
+                    dist = (dist + res) | 0;
+                }
+                if (dist < 0) {
+                    if (dist !== -1) throw new LzmaError("LZMA distance before the dictionary start");
+                    ended = true;
+                    break;
+                }
+                rep0 = dist;
             }
             len += 2;
-            if (this.rep0 >= pos || this.rep0 >= rs) throw new LzmaError("LZMA distance before the dictionary start");
-            if (this.total + len > hardEnd) throw new LzmaError("LZMA match runs past the output size");
-            const srcAbs = this.total - this.rep0 - 1;
+            if (rep0 >= pos || rep0 >= rs) throw new LzmaError("LZMA distance before the dictionary start");
+            if (total + len > hardEnd) throw new LzmaError("LZMA match runs past the output size");
+            const srcAbs = total - rep0 - 1;
             if (srcAbs < tb) this.noteRead(srcAbs, len);
-            let si = this.dp - this.rep0 - 1;
+            let si = dp - rep0 - 1;
             if (si < 0) si += rs;
-            let dp = this.dp;
-            for (let i = 0; i < len; i++) {
-                ring[dp] = ring[si];
-                if (++dp === rs) dp = 0;
-                if (++si === rs) si = 0;
+            if (si + len <= rs && dp + len <= rs) {
+                if (rep0 + 1 >= len) ring.copyWithin(dp, si, si + len);
+                else for (let i = 0; i < len; i++) ring[dp + i] = ring[si + i];
+                dp += len;
+                if (dp === rs) dp = 0;
+            } else {
+                for (let i = 0; i < len; i++) {
+                    ring[dp] = ring[si];
+                    if (++dp === rs) dp = 0;
+                    if (++si === rs) si = 0;
+                }
             }
-            this.dp = dp;
-            this.total += len;
+            total += len;
         }
-        return false;
+        this.ip = ib + inBase;
+        this.range = range >>> 0; this.code = code >>> 0;
+        this.total = total; this.dp = dp; this.state = state;
+        this.rep0 = rep0; this.rep1 = rep1; this.rep2 = rep2; this.rep3 = rep3;
+        if (ended) this.ended = true;
+        return ended;
     }
 
     /**

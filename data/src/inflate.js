@@ -9,7 +9,7 @@ const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 25
 const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 const CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 const MAX_BITS = 15;
-const FAST = 9;
+const FAST = 10;
 const WINDOW = 32768;
 
 function huffman(lengths) {
@@ -113,31 +113,105 @@ function inflateRaw(src, outSize, opts = {}) {
         throw new InflateError("bad Huffman code");
     };
     const longer = () => new InflateError("deflate data longer than expected");
-    // Returns true when partial output is complete
+    // Returns true when partial output is complete. The bit reader runs on locals here (the hot loop)
     const codes = (lit, dist) => {
+        let bb = bitBuf, bc = bitCnt, ip = inPos, op = outPos, pd = pad;
+        const srcLen = src.length, FMASK = (1 << FAST) - 1;
+        let done = false;
         for (;;) {
-            if (partial && outPos >= end) return true;
-            let sym = decode(lit);
-            if (sym < 256) {
-                if (outPos >= end) throw longer();
-                buf[outPos++] = sym;
-            } else if (sym === 256) {
-                return false;
-            } else {
-                sym -= 257;
-                if (sym >= 29) throw new InflateError("bad length code");
-                let len = LEN_BASE[sym] + bits(LEN_EXTRA[sym]);
-                const ds = decode(dist);
-                if (ds >= 30) throw new InflateError("bad distance code");
-                const d = DIST_BASE[ds] + bits(DIST_EXTRA[ds]);
-                if (d > outPos) throw new InflateError("distance too far back");
-                if (outPos + len > end) {
-                    if (!partial) throw longer();
-                    len = end - outPos;
+            if (partial && op >= end) { done = true; break; }
+            let sym = -1;
+            for (let h = lit; ;) {
+                while (bc < MAX_BITS) {
+                    if (ip < srcLen) bb |= src[ip++] << bc;
+                    else pd++;
+                    bc += 8;
                 }
-                for (let i = 0; i < len; i++, outPos++) buf[outPos] = buf[outPos - d];
+                const e = h.fast[bb & FMASK];
+                let s;
+                if (e) {
+                    const n = e & 15;
+                    bb >>>= n;
+                    bc -= n;
+                    s = e >> 4;
+                } else {
+                    let code = 0, first = 0, index = 0, len = 1;
+                    const count = h.count;
+                    for (; len <= MAX_BITS; len++) {
+                        code |= (bb >>> (len - 1)) & 1;
+                        const c = count[len];
+                        if (code - c < first) break;
+                        index += c;
+                        first = (first + c) << 1;
+                        code <<= 1;
+                    }
+                    if (len > MAX_BITS) throw new InflateError("bad Huffman code");
+                    bb >>>= len;
+                    bc -= len;
+                    s = h.symbol[index + (code - first)];
+                }
+                if (pd > 0 && pd * 8 > bc) throw new InflateError("deflate data ends early");
+                if (h === dist || s < 257) {
+                    if (h === lit) { sym = s; break; }
+                    // Distance code: s is the distance symbol, sym holds the length
+                    if (s >= 30) throw new InflateError("bad distance code");
+                    const x = DIST_EXTRA[s];
+                    let d = DIST_BASE[s];
+                    if (x) {
+                        while (bc < x) {
+                            if (ip < srcLen) bb |= src[ip++] << bc;
+                            else pd++;
+                            bc += 8;
+                        }
+                        d += bb & ((1 << x) - 1);
+                        bb >>>= x;
+                        bc -= x;
+                        if (pd > 0 && pd * 8 > bc) throw new InflateError("deflate data ends early");
+                    }
+                    if (d > op) throw new InflateError("distance too far back");
+                    let len = sym;
+                    if (op + len > end) {
+                        if (!partial) throw longer();
+                        len = end - op;
+                    }
+                    if (d >= len) {
+                        buf.copyWithin(op, op - d, op - d + len);
+                        op += len;
+                    } else {
+                        for (let i = 0; i < len; i++, op++) buf[op] = buf[op - d];
+                    }
+                    sym = -2;
+                    break;
+                }
+                // Length code: read its extra bits, then decode the distance with the distance table
+                s -= 257;
+                if (s >= 29) throw new InflateError("bad length code");
+                const x = LEN_EXTRA[s];
+                let len = LEN_BASE[s];
+                if (x) {
+                    while (bc < x) {
+                        if (ip < srcLen) bb |= src[ip++] << bc;
+                        else pd++;
+                        bc += 8;
+                    }
+                    len += bb & ((1 << x) - 1);
+                    bb >>>= x;
+                    bc -= x;
+                    if (pd > 0 && pd * 8 > bc) throw new InflateError("deflate data ends early");
+                }
+                sym = len;
+                h = dist;
+            }
+            if (sym === -2) continue;
+            if (sym < 256) {
+                if (op >= end) throw longer();
+                buf[op++] = sym;
+            } else {
+                break;
             }
         }
+        bitBuf = bb; bitCnt = bc; inPos = ip; outPos = op; pad = pd;
+        return done;
     };
     let last = 0;
     do {

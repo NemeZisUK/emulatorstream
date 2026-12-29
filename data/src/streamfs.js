@@ -6,7 +6,7 @@ import { EJS_StreamError, parseContentRange, ifRangeValue } from "./stream.js";
 import { inflateRaw, crc32 } from "./inflate.js";
 import { HEAD_MIN_SIZE } from "./streampolicy.js";
 import { LzmaStream } from "./lzmastream.js";
-import { HEADER2, STREAM2, POINT2, BLOCK2, ARCHIVE_7Z, parseHeader2, parseStreams2, parsePoints2, parseBlocks2, parseBlockList, forEachRun, streamProps } from "./seekindex2.js";
+import { HEADER2, STREAM2, POINT2, BLOCK2, ARCHIVE_7Z, parseHeader2, parseStreams2, parsePoints2, parseBlocks2, parseBlockList, poolBlockToRing, streamProps } from "./seekindex2.js";
 
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 const DEFAULT_PAGE = 32 * 1024;
@@ -1120,7 +1120,7 @@ class EJS_SeekIndex2 {
         }
         for (const k of list) {
             const raw = raws.get(k);
-            forEachRun(raw, (at, len, off) => d.putHistory(at, raw, off, len));
+            poolBlockToRing(raw, d.ring, d.rs, d.total - d.rs, d.total);
         }
     }
 }

@@ -159,6 +159,87 @@ export function forEachRun(raw, fn) {
     }
 }
 
+/**
+ * Copies the runs of an unpacked pool block into a ring buffer of size rs (output offset `at` → ring[at % rs]),
+ * keeping only the part inside the output window [lo, hi)
+ */
+export function poolBlockToRing(raw, ring, rs, lo, hi) {
+    const rl = raw.length;
+    let p = 0;
+    let n = 0;
+    for (let mul = 1; ; mul *= 128) {
+        if (p >= rl) throw new Error("seek index pool block ends early");
+        const x = raw[p++];
+        n += (x & 127) * mul;
+        if (x < 128) break;
+    }
+    // Directory first, data after it: one pass to find where the data starts
+    const dirStart = p;
+    let total = 0;
+    for (let i = 0; i < 2 * n; i++) {
+        let v = 0;
+        for (let mul = 1; ; mul *= 128) {
+            if (p >= rl) throw new Error("seek index pool block ends early");
+            const x = raw[p++];
+            v += (x & 127) * mul;
+            if (x < 128) break;
+        }
+        if (i & 1) total += v;
+    }
+    let data = p;
+    if (data + total > rl) throw new Error("seek index pool block ends early");
+    p = dirStart;
+    let prevEnd = 0;
+    // Ring index of prevEnd, kept incrementally (gaps are small) to avoid a modulo per run
+    let endRi = 0;
+    for (let i = 0; i < n; i++) {
+        let v = raw[p++], len = 0, x = 0;
+        if (v >= 128) {
+            v &= 127;
+            for (let mul = 128; ; mul *= 128) {
+                x = raw[p++];
+                v += (x & 127) * mul;
+                if (x < 128) break;
+            }
+        }
+        len = raw[p++];
+        if (len >= 128) {
+            len &= 127;
+            for (let mul = 128; ; mul *= 128) {
+                x = raw[p++];
+                len += (x & 127) * mul;
+                if (x < 128) break;
+            }
+        }
+        let at, ri;
+        if (i === 0) {
+            at = v;
+            ri = at % rs;
+        } else {
+            const gap = v < 0x80000000 ? (v & 1 ? -((v + 1) >>> 1) : v >>> 1) : unzig(v);
+            at = prevEnd + gap;
+            ri = endRi + gap;
+            if (ri < 0 || ri >= rs) ri = ((ri % rs) + rs) % rs;
+        }
+        prevEnd = at + len;
+        endRi = ri + len;
+        if (endRi >= rs) endRi -= rs;
+        let off = data;
+        data += len;
+        if (at < lo) { const c = lo - at; off += c; len -= c; at = lo; ri = (ri + c) % rs; }
+        if (at + len > hi) len = hi - at;
+        if (len <= 0) continue;
+        if (ri + len <= rs) {
+            if (len < 32) for (let j = 0; j < len; j++) ring[ri + j] = raw[off + j];
+            else ring.set(raw.subarray(off, off + len), ri);
+        } else {
+            const k = rs - ri;
+            ring.set(raw.subarray(off, off + k), ri);
+            ring.set(raw.subarray(off + k, off + len), 0);
+        }
+    }
+}
+
 // [{ at, len, bytes }] of an unpacked pool block
 export function parsePoolBlock(raw) {
     const r = varintReader(raw);
