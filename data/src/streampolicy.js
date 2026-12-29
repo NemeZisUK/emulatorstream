@@ -1,6 +1,7 @@
 // How each game file is loaded: streamed by Range, loaded whole, fetched on demand, or mounted as zip members.
 // Pure rules (no DOM, no network) so they can be unit tested and listed by emulator.streamDecisions().
 import * as CONSTS from "./consts.js";
+import { rarGroups } from "./archiverar.js";
 
 const MiB = 1024 * 1024;
 
@@ -163,9 +164,24 @@ export function isZip(path) {
     return ZIP_RE.test(path || "");
 }
 
-// Archives whose member directory can be read by Range (zip, 7z, RAR5)
+// Archives whose member directory can be read by Range (zip, 7z, RAR5; split 7z by its first part)
 export function isMemberArchive(path) {
-    return ARCHIVE_RE.test(path || "");
+    return ARCHIVE_RE.test(path || "") || SPLIT_7Z_RE.test(path || "");
+}
+
+const SPLIT_7Z_RE = /^(.*\.7z)\.(0*1)$/i;
+const SPLIT_RAR_RE = /^(.*\.part)(0*1)(\.rar)$/i;
+
+/**
+ * First part of a split archive (name.7z.001, name.part1.rar): { logical, part(n) } where logical is the name the
+ * joined archive goes by and part(n) the file name of part n (1-based); null for any other name.
+ */
+export function splitArchiveParts(name) {
+    let m = SPLIT_7Z_RE.exec(name || "");
+    if (m) return { logical: m[1], part: (n) => m[1] + "." + String(n).padStart(m[2].length, "0") };
+    m = SPLIT_RAR_RE.exec(name || "");
+    if (m) return { logical: name, part: (n) => m[1] + String(n).padStart(m[2].length, "0") + m[3] };
+    return null;
 }
 
 // Manifest files without a `stream` flag
@@ -204,12 +220,40 @@ function sevenZipMemberUsable(zip, e) {
     return !!(f && SEVENZ_WHOLE.has(e.method) && (SEVENZ_INDEXED.has(e.method) || f.unpackSize < BIG_MEMBER));
 }
 
-// Every member of the zip index is stored or Deflate with known offsets (7z: or in a folder the player decodes)
+// RAR5 groups (one file, or a solid run of files) the player decodes, by member: Map entry → group
+const rarGroupCache = new WeakMap();
+export function rarGroupsOf(zip) {
+    if (!zip || zip.kind !== "rar5" || !Array.isArray(zip.entries)) return [];
+    let g = rarGroupCache.get(zip);
+    if (!g) {
+        g = rarGroups(zip.entries).map((x) => ({ ...x, size: x.entries.reduce((n, e) => n + e.size, 0) }));
+        rarGroupCache.set(zip, g);
+    }
+    return g;
+}
+
+function rarMemberUsable(zip, e) {
+    return e.method === "rar5" && Number.isInteger(e.dataOffset) && Number.isInteger(e.csize) && Number.isInteger(e.size) &&
+        rarGroupsOf(zip).some((g) => g.entries.includes(e));
+}
+
+// Every member of the zip index is stored or Deflate with known offsets (7z/RAR5: or in a folder/group the player decodes)
 export function zipIndexUsable(zip) {
     return !!(zip && Array.isArray(zip.entries) && zip.entries.length &&
         zip.entries.every((e) => typeof e.name === "string" && (e.name.endsWith("/") ||
             ((e.method === 0 || e.method === 8) && Number.isInteger(e.dataOffset) && Number.isInteger(e.csize) && Number.isInteger(e.size)) ||
-            (zip.kind === "7z" && sevenZipMemberUsable(zip, e)))));
+            (zip.kind === "7z" && sevenZipMemberUsable(zip, e)) ||
+            (zip.kind === "rar5" && rarMemberUsable(zip, e)))));
+}
+
+// Big RAR5 groups that need seek index checkpoints to stream (first member numbers)
+export function rarBigGroups(zip) {
+    return rarGroupsOf(zip).filter((g) => g.size >= BIG_MEMBER).map((g) => g.first);
+}
+
+// Big compressed 7z folders or RAR5 groups: they stream only through a seek index
+export function archiveBigStreams(zip) {
+    return sevenZipBigFolders(zip).length + rarBigGroups(zip).length;
 }
 
 // Big 7z folders that need seek index checkpoints to stream (folder numbers)
@@ -226,7 +270,7 @@ export function zipMembersMode(f, bootArchive, config = {}) {
 
 // Members mode only looks up a seek index when a big Deflate member (or big 7z folder) would need one
 export function needsSeekIndex(zip) {
-    return !!(zip && Array.isArray(zip.entries) && (zip.entries.some((e) => e.method === 8 && e.size >= BIG_MEMBER) || sevenZipBigFolders(zip).length));
+    return !!(zip && Array.isArray(zip.entries) && (zip.entries.some((e) => e.method === 8 && e.size >= BIG_MEMBER) || archiveBigStreams(zip)));
 }
 
 /**
@@ -235,6 +279,10 @@ export function needsSeekIndex(zip) {
  */
 export function memberMode(e, hasPoints) {
     if (e.method === 0) return { mode: "stream", reason: "stored member, read by Range inside the zip" };
+    if (e.method === "rar5") {
+        if (hasPoints) return { mode: "stream", reason: "RAR5 member, decoded from seek index checkpoints" };
+        return { mode: "ondemand", reason: "RAR5 member in a small file group, unpacked before start" };
+    }
     if (typeof e.method === "string") {
         if (hasPoints) return { mode: "stream", reason: "7z " + e.method + " member, decoded from seek index checkpoints" };
         return { mode: "ondemand", reason: "7z " + e.method + " member in a small folder, unpacked before start" };

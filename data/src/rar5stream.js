@@ -10,6 +10,7 @@ const NC = 306, DCB = 64, DCX = 80, LDC = 16, RC = 44, BC = 20;
 const MAX_FILTER_BLOCK = 0x400000;
 const QUICK = 10;
 const STATE_HEADER = 64;
+const FILTER_REC = 22;
 // Most input one symbol or filter record can use, in bytes
 const SYMBOL_BYTES = 12;
 // Input a block header plus its tables can use
@@ -466,6 +467,21 @@ class Rar5Stream {
         this.od0 = od0; this.od1 = od1; this.od2 = od2; this.od3 = od3; this.lastLength = lastLength;
     }
 
+    // End of a known filter block that the current position is strictly inside, else 0
+    insideFilter() {
+        const fl = this.filters, t = this.total;
+        for (let k = 0; k < fl.length; k++) {
+            const f = fl[k];
+            if (f.start < t && f.start + f.len > t) return f.start + f.len;
+        }
+        return 0;
+    }
+
+    // Forgets filters that end at or before output offset `at`
+    dropFilters(at) {
+        if (this.filters.length && this.filters[0].start + this.filters[0].len <= at) this.filters = this.filters.filter((f) => f.start + f.len > at);
+    }
+
     // Output bytes [from, to) still in the ring (unfiltered)
     copyOut(from, to, out = new Uint8Array(to - from), at = 0) {
         if (from > to || to > this.total || this.total - from > this.rs) throw new Rar5Error("output no longer in the dictionary");
@@ -482,11 +498,22 @@ class Rar5Stream {
         return out;
     }
 
-    // Decoder state at the current position (a symbol boundary), without the dictionary
+    // Decoder state at the current position (a symbol boundary), without the dictionary; filters that end after it go along
     exportState() {
         const tl = NC + this.dc + LDC + RC;
-        const out = new Uint8Array(STATE_HEADER + (this.tablesRead ? tl : 0));
+        const pending = this.filters.filter((f) => f.start + f.len > this.total);
+        const fofs = STATE_HEADER + (this.tablesRead ? tl : 0);
+        const out = new Uint8Array(fofs + pending.length * FILTER_REC);
         const v = new DataView(out.buffer);
+        v.setUint32(56, pending.length, true);
+        pending.forEach((f, i) => {
+            const o = fofs + i * FILTER_REC;
+            v.setFloat64(o, f.start, true);
+            v.setUint32(o + 8, f.len, true);
+            out[o + 12] = f.type;
+            out[o + 13] = f.channels;
+            v.setFloat64(o + 14, f.fileOfs, true);
+        });
         out[0] = 1;
         out[1] = KIND_RAR5;
         out[2] = (this.fileReady ? 1 : 0) | (this.inBlock ? 2 : 0) | (this.lastBlock ? 4 : 0) | (this.tablesRead ? 8 : 0);
@@ -520,11 +547,18 @@ class Rar5Stream {
         this.blockEnd = v.getFloat64(16, true);
         this.od0 = v.getFloat64(24, true); this.od1 = v.getFloat64(32, true); this.od2 = v.getFloat64(40, true); this.od3 = v.getFloat64(48, true);
         if (this.fi > this.files.length) throw new Rar5Error("bad RAR checkpoint");
+        const tl = this.tablesRead ? NC + this.dc + LDC + RC : 0;
         if (this.tablesRead) {
-            const tl = NC + this.dc + LDC + RC;
             if (blob.length < STATE_HEADER + tl) throw new Rar5Error("bad RAR checkpoint");
             this.lengths.set(blob.subarray(STATE_HEADER, STATE_HEADER + tl));
             this.buildTables();
+        }
+        const nf = v.getUint32(56, true), fofs = STATE_HEADER + tl;
+        if (blob.length < fofs + nf * FILTER_REC) throw new Rar5Error("bad RAR checkpoint");
+        this.filters = [];
+        for (let i = 0; i < nf; i++) {
+            const o = fofs + i * FILTER_REC;
+            this.filters.push({ start: v.getFloat64(o, true), len: v.getUint32(o + 8, true), type: blob[o + 12], channels: blob[o + 13], fileOfs: v.getFloat64(o + 14, true) });
         }
         this.total = out;
         this.dp = out % this.rs;

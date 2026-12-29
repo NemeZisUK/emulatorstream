@@ -2,7 +2,7 @@
 
 export const MAGIC2 = [0x45, 0x53, 0x49, 0x44, 0x58, 0, 2, 0];
 export const HEADER2 = 64, STREAM2 = 64, POINT2 = 56, BLOCK2 = 16;
-export const ARCHIVE_7Z = 2;
+export const ARCHIVE_7Z = 2, ARCHIVE_RAR5 = 3;
 export const POOL_BLOCK = 65536;
 
 const view = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);

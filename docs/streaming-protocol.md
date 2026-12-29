@@ -203,6 +203,7 @@ JSON, UTF-8. Schema: [`streaming-manifest.schema.json`](streaming-manifest.schem
 | `etag` | no | Expected `ETag`; mismatch on the first reply = "file changed" (1.2). |
 | `stream` | no | `true` (default for files ≥ 8 MiB) = read by range; `false` = fetch whole into memory at start (cue, small files). |
 | `zip` | no | Index of a zip file (2.5). |
+| `parts` | no | Split archive (`name.7z.001…`, `name.part1.rar…`): `[{ "url", "size", "etag"? }, …]` in order, read as one file; the sizes must add up to `size`. `url` is absolute or relative to `base`. The file's own `url` is then the first part's, and its seek index is `<first part URL>.esidx`. |
 
 ### 2.4 Multi-disc sets
 ```json
@@ -383,9 +384,17 @@ with the player's own decoders. The player reads the member list by Range (no ma
 - **RAR5:** the file headers come from the quick open record that `rar` writes near the end by default (2-4 requests);
   headers it lacks, or archives without one, are found by walking the block headers. Stored (`-m0`) members that
   aren't encrypted are read by Range.
-- A 7z with other coders (PPMd, BZip2, Deflate64, BCJ2, big BCJ folders), a RAR with compressed members, encrypted
-  headers or members, several volumes, or RAR4 loads whole and is unpacked as before. Their seek indexes are designed
-  in [seek-index-v2.md](seek-index-v2.md) and not built yet.
+- **RAR5 compressed:** the player's own RAR5 decoder (`data/src/rar5stream.js`) reads each non-solid file, or each
+  solid run of files, as one group. Groups under 8 MiB are fetched and unpacked before the start; bigger ones stream
+  through a v2 seek index like 7z folders, and without one the archive loads whole.
+- **Split archives:** a game URL naming the first part (`name.7z.001`, `name.part1.rar`, any zero padding) makes the
+  player probe part 2, 3, … next to it (one 1-byte Range request each, until one is missing) and read all parts as
+  one file. 7z parts are a plain byte split; RAR volumes are walked one after another and a member split across them
+  is read piece by piece. The seek index is `<first part URL>.esidx`. Without one, big compressed members are unpacked
+  in the page before the start (the whole-archive unpacker only takes one URL).
+- A 7z with other coders (PPMd, BZip2, Deflate64, BCJ2, big BCJ folders), encrypted headers or members, or RAR4 loads
+  whole and is unpacked as before. Their seek indexes are designed in
+  [seek-index-v2.md](seek-index-v2.md) and not built yet.
 
 ### 2.6 Auth
 The protocol carries no passwords. Three options, chosen by the host:

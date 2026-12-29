@@ -2,7 +2,8 @@
 
 Status (step 27): **7z LZMA / LZMA2 built** (builder `tools/emulatorstream/seekindex7z.mjs`, decoder
 `data/src/lzmastream.js`, layout `data/src/seekindex2.js`, player `EJS_SeekIndex2` + `EJS_LzmaFolder` in
-`data/src/streamfs.js`). RAR5, PPMd and BCJ filter checkpoints are still to come. Zip indexes (format v1,
+`data/src/streamfs.js`). **RAR5 built** (builder `tools/emulatorstream/seekindexrar.mjs`, decoder
+`data/src/rar5stream.js`, player `EJS_RarGroup`). PPMd and BCJ filter checkpoints are still to come. Zip indexes (format v1,
 [seek-index.md](seek-index.md)) are unchanged. When v2 is complete, this file is merged into seek-index.md.
 
 ## Why v1 doesn't carry over
@@ -72,15 +73,21 @@ Stored members never need one.
 | LZMA | output offset, input byte offset, range coder (range, code), state, rep0-3, probability tables (zlib/xz-packed; ~10 KB per point measured), lc/lp/pb |
 | LZMA2 | as LZMA + chunk position: offset of the current chunk header, packed/unpacked bytes left in the chunk, whether the next chunk may reset state/props |
 | BCJ x86 / ARM / … (7z filter chains) | filter state (x86: prevMask + position), and the unfiltered bytes held back between coders |
-| RAR5 | input bit offset, block header position and bytes left, current Huffman tables (or the offset of the block header that defines them), last distances + last length, filters queued but not yet applied, solid stream position |
+| RAR5 (built) | input byte offset + bit, end of the current block (byte + bits in its last byte, last-block flag), file number in the solid group, the 430 Huffman code lengths, last 4 distances + last length, filters declared but not finished |
 | PPMd (7z PPMd7 / RAR PPMd) | the model memory and context pointers (compressed), range coder, escape/order state |
 | Stored (7z Copy, RAR `-m0`) | no checkpoints: members are read by Range directly |
 
 Checkpoints sit where the state is small and well defined: LZMA/LZMA2 between two symbols (an LZMA2 checkpoint
 inside a chunk also stores the chunk's remaining output and input sizes; one between chunks needs no probability
-tables when the next chunk resets the state), RAR5 at a block start (a block header carries the table flag, so no
-Huffman tables are stored when the block defines new ones), and never in the middle of a RAR5 filter's range. Like
-v1, every checkpoint has a CRC-32 of the first 4 KiB it produces, so `verify` can test each one.
+tables when the next chunk resets the state), RAR5 between two symbols and never inside a filter block (the builder
+decodes on to the first symbol boundary outside every declared filter, so each stretch can be filtered on its own;
+filter blocks are at most 4 MiB). Like v1, every checkpoint has a CRC-32 of the first 4 KiB it produces, so `verify`
+can test each one.
+
+RAR5 streams: one stream per non-solid file or per solid run of files. The members' data areas are joined into one
+packed input and their outputs into one output; the decoder starts each file at its own data area (fresh bit input,
+block header, filters) and keeps the dictionary, tables and distances across a solid run. Filters (delta, E8, E8E9,
+ARM) are applied to the output; the dictionary keeps the unfiltered bytes, which is what matches read.
 
 ### History pool (built)
 
@@ -105,7 +112,8 @@ Header (64 bytes)
   0  8  magic "ESIDX\0\2\0"
   8  8  archive size in bytes
   16 4  archive kind: 1 = zip (v1 points), 2 = 7z, 3 = RAR5, 4 = RAR4
-  20 4  CRC-32 of the archive's own header block (7z: the end header CRC from the signature header)
+  20 4  CRC-32 of the archive's own header block (7z: the end header CRC from the signature header; RAR5: CRC-32 of
+        the member list: name, sizes, data offset, CRC and solid flag of every member, `rarListCrc`)
   24 4  step in bytes (informational)
   28 4  stream count
   32 8  pool block table offset (per block, 16 bytes: offset u64, packed size u32, unpacked size u32)
@@ -114,9 +122,11 @@ Header (64 bytes)
   48 8  stream table offset (64)
   56 8  reserved
 Stream (64 bytes, one per 7z folder / RAR solid group / RAR non-solid file)
-  0 packed offset u64 (in the archive), 8 packed size u64, 16 unpacked size u64, 24 folder number u32,
-  28 kind u32 (1 = LZMA, 2 = LZMA2), 32 dictionary size u32, 36 props byte u32 (LZMA lc/lp/pb, LZMA2 dictionary
-  byte), 40 checkpoint count u32, 44 reserved, 48 checkpoint table offset u64, 56 longest stretch between
+  0 packed offset u64 (in the archive; RAR5: the first member's data), 8 packed size u64, 16 unpacked size u64,
+  24 folder number u32 (RAR5: number of the group's first member), 28 kind u32 (1 = LZMA, 2 = LZMA2, 3 = RAR5),
+  32 dictionary size u32, 36 props byte u32 (LZMA lc/lp/pb, LZMA2 dictionary byte, RAR5 format version: 0 = RAR5,
+  1 = RAR7), 40 checkpoint count u32, 44 extra blob length u32 (the blob follows the checkpoint table; RAR5:
+  deflate-raw JSON `{"files": [[packed size, size], …]}`), 48 checkpoint table offset u64, 56 longest stretch between
   checkpoints u64 (the player's ring is dictionary + this)
 Checkpoint (56 bytes)
   0 output offset u64, 8 input offset u64 (in the stream's packed data), 16 state offset u64, 24 state packed
@@ -126,6 +136,9 @@ State blob (deflate-raw)
   56-byte header: version, kind, flags (probabilities / needs props / needs dictionary reset / range coder live),
   lc, lp, pb, LZMA state, LZMA2 chunk type; rep0-3; range, code; dictionary start (f64); chunk input end (f64);
   chunk bytes left (u32); then the probability tables as u16 (left out when the next LZMA2 chunk resets them)
+  RAR5: 64-byte header (version, kind 3, flags, bit, block bits, format version; file number, last length, block end
+  f64, 4 distances f64, pending filter count), the Huffman code lengths when tables were read, then 22 bytes per
+  pending filter (start f64, length u32, type, channels, offset in its file f64)
 Block list (varints)
   count, first block, then gaps to the next block
 Pool block (deflate-raw, or stored when packed size = unpacked size)
@@ -150,26 +163,35 @@ members, and 11-13 for 45-102 members because `rar` leaves very small files out 
    checkpoint's, decode that stretch (kept in the block cache), and keep decoding forward while reads stay
    sequential.
 
-Decoders: our own restartable LZMA/LZMA2 (built), RAR5 and PPMd in the player (JS, like `inflate.js` for zip).
+Decoders: our own restartable LZMA/LZMA2 and RAR5 (built), PPMd next, in the player (JS, like `inflate.js` for zip).
+RAR5 restarts read packed input up to 2 KiB past the next checkpoint (block header and table look-ahead).
 libarchive and the 7-Zip SDK can't restore a saved state. The step 25 extract workers stay as the whole-archive path
 for archives without an index.
 
 Player rules (built): a 7z URL whose folders are all Copy, LZMA, LZMA2 or (when small) BCJ + LZMA/LZMA2 opens in
 members mode. Folders under 8 MiB are unpacked before the start (`decodeFolderWhole`, with our BCJ x86 decoder).
 Bigger folders need the seek index: the player looks it up at once and loads the archive whole (step 25 worker)
-when there is none. Other coders (PPMd, BZip2, Deflate64, AES, BCJ2…) load whole.
+when there is none. Other coders (PPMd, BZip2, Deflate64, AES, BCJ2…) load whole. RAR5 works the same way per
+group (non-solid file or solid run): small groups are unpacked before the start (`decodeRar5`), big ones need the
+index.
 
 ## Building
 
-- Server: `seekindex.mjs build` / `verify` / `info` take 7z files (built: `--step KIB`, default 1024, `--min-size
-  MIB`, default 8). `build-all` and esindex `--auto-index` learn 7z and RAR next (same files and folders as zip:
+- Server: `seekindex.mjs build` / `verify` / `info` take 7z and RAR5 files (built: `--step KIB`, default 1024,
+  `--min-size MIB`, default 8, tested per 7z folder / RAR5 group). `build-all` and esindex `--auto-index` learn 7z and RAR next (same files and folders as zip:
   `<archive>.esidx`, `.esidx.none`, never written into the ROM library).
 - `verify` decodes each stream straight through once, then restarts from every Nth checkpoint and decodes to the next
   one: the output must match and end exactly at the next checkpoint's input offset.
+- RAR5 built, 1 MiB step (CT 128, Node 20, every checkpoint verified, 0 failures): Full Throttle 615 MB → index
+  118 MB (37 % of the archive, also solid and 100 MB volumes), Tomb Raider Gold 59 MB (18 %; solid 71 MB, 23 %),
+  Wing Commander III 197 MB (9.7 %), Red Alert 220 MB (11 %); 24-98 s per archive, 0.7-1.7 GB peak memory. Edge:
+  ~85 ms per random jump on a PCE CD bin/cue (7z LZMA2: 173 ms). The decoder runs at ~45-50 MB/s.
 - Browser: first play without a server index decodes the archive once and builds the index ("Preparing game for first
   play"), as it does for zip.
-- Split archives (`.7z.001…`, `.partN.rar`): the volumes are one logical file for the index; Range reads are mapped to
-  the right volume (cp4).
+- Split archives (built): give the first part (`name.7z.001`, `name.part1.rar`); all parts are one logical file for
+  the index (archive size = their total, offsets across the joined parts, `tools/emulatorstream/volumes.mjs`) and the
+  index is `<first part>.esidx`. RAR5 members split across volumes carry `segments` ([offset, length] per piece);
+  the member-list fingerprint then includes them. In the player, Range reads are mapped to the right part.
 
 ## Not covered / open
 

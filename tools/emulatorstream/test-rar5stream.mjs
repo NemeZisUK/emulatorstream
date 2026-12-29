@@ -169,6 +169,154 @@ if (!rar) {
         try { decodeRar5([{ csize: e.csize, size: e.size }], packed.subarray(0, 0), e.dictSize); } catch (err) { msg2 = err.message; }
         ok(msg2 !== "", "missing packed data is an error");
     }
+    // ---------- seek index v2: builder, verify, player ----------
+    {
+        globalThis.document = globalThis.document || { baseURI: "http://127.0.0.1/" };
+        const { buildRarIndex, verifyRarIndex, infoRar, readRarFile } = await import("./seekindexrar.mjs");
+        const { EJS_BlockCache, EJS_SeekIndex2, EJS_RarGroup, EJS_FolderMemberFile } = await import("../../data/src/streamfs.js");
+        const { rarListCrc, rarGroups } = await import("../../data/src/archiverar.js");
+        const { ARCHIVE_RAR5, ARCHIVE_7Z } = await import("../../data/src/seekindex2.js");
+        const memFile = (buf) => ({ size: buf.length, error: null, reads: 0, read(pos, out, len) { this.reads++; const n = Math.min(len, buf.length - pos); out.set(buf.subarray(pos, pos + n)); return n; } });
+        for (const [label, args] of [["solid", ["-s", "-m3"]], ["non-solid", ["-s-", "-m3"]]]) {
+            const arcBuf = make("idx_" + label.replace(/\W/g, ""), args);
+            const arcPath = path.join(tmp, "idx_" + label.replace(/\W/g, "") + ".rar");
+            const out = arcPath + ".esidx";
+            ok((await buildRarIndex(arcPath, out, { minSizeMiB: 256, quiet: true })) === null, label + ": nothing at least 256 MiB, no index");
+            const r = await buildRarIndex(arcPath, out, { stepKiB: 128, minSizeMiB: 0.5, quiet: true });
+            ok(!!r && r.members.length > 0, label + ": index built", JSON.stringify(r && r.members));
+            const v = await verifyRarIndex(arcPath, out, 1, { quiet: true });
+            ok(v.checked > 4 && v.failed === 0, label + ": every checkpoint restarts to the same output", JSON.stringify(v));
+            const info = infoRar(out);
+            ok(info.kind === "rar5" && info.streams.length === r.members.length, label + ": info");
+            const arc = await readRarFile(arcPath);
+            const isf = memFile(fs.readFileSync(out));
+            const crc = rarListCrc(arc.entries);
+            const index = EJS_SeekIndex2.load(isf, arcBuf.length, crc, ARCHIVE_RAR5);
+            ok(!!index, label + ": player loads the RAR index");
+            ok(EJS_SeekIndex2.load(isf, arcBuf.length, crc) === null, label + ": a RAR index isn't taken for a 7z");
+            ok(EJS_SeekIndex2.load(isf, arcBuf.length, (crc ^ 1) >>> 0, ARCHIVE_RAR5) === null, label + ": index for another member list rejected");
+            if (!index) continue;
+            const zipFile = memFile(arcBuf);
+            const cache = new EJS_BlockCache(64 * 1024 * 1024);
+            let checkedMembers = 0;
+            for (const g of rarGroups(arc.entries)) {
+                const st = index.stream(g.first);
+                if (!st) continue;
+                const group = new EJS_RarGroup(zipFile, index, st, g.entries, cache);
+                let at = 0;
+                for (const e of g.entries) {
+                    const data = content[e.name];
+                    const mf = new EJS_FolderMemberFile(group, e.name, { folderOffset: at, size: e.size }, at === 0);
+                    at += e.size;
+                    if (!data || data.length < 100000) continue;
+                    // Random reads (jumps restart from checkpoints), then a straight read
+                    let good = true;
+                    for (let t = 0; t < 16; t++) {
+                        const pos = (rnd() * 7919 + t * 104729) % (e.size - 1);
+                        const len = 1 + ((rnd() * 31) % 70000);
+                        const buf = new Uint8Array(Math.min(len, e.size - pos));
+                        mf.read(pos, buf, buf.length);
+                        if (!Buffer.from(buf).equals(data.subarray(pos, pos + buf.length))) { good = false; break; }
+                    }
+                    ok(good, label + ": random reads of " + e.name + " = original bytes");
+                    const whole = Buffer.alloc(e.size);
+                    for (let p = 0; p < e.size;) p += mf.read(p, whole.subarray(p), Math.min(1 << 20, e.size - p));
+                    ok(whole.equals(data), label + ": straight read of " + e.name + " = original");
+                    checkedMembers++;
+                }
+                if (g.entries.length > 1) ok(group.stats.restarts > 1, label + ": jumps restarted from checkpoints", JSON.stringify(group.stats));
+            }
+            ok(checkedMembers >= 3, label + ": members read through the index", String(checkedMembers));
+            ok(ARCHIVE_7Z !== ARCHIVE_RAR5, "archive kinds differ");
+        }
+    }
+    // ---------- split archives (volumes) ----------
+    {
+        const { buildRarIndex, verifyRarIndex, readRarFile } = await import("./seekindexrar.mjs");
+        const { volumeParts, ArchiveFile, archiveKind } = await import("./volumes.mjs");
+        const { EJS_BlockCache, EJS_SeekIndex2, EJS_RarGroup, EJS_FolderMemberFile, EJS_SliceFile } = await import("../../data/src/streamfs.js");
+        const { rarListCrc, rarGroups, rarSegments } = await import("../../data/src/archiverar.js");
+        const { ARCHIVE_RAR5 } = await import("../../data/src/seekindex2.js");
+        const { splitArchiveParts } = await import("../../data/src/streampolicy.js");
+        eq([splitArchiveParts("G.7z.001").logical, splitArchiveParts("G.7z.001").part(12), splitArchiveParts("G.part01.rar").part(3), splitArchiveParts("G.part2.rar"), splitArchiveParts("G.7z")], ["G.7z", "G.7z.012", "G.part03.rar", null, null], "split archive names");
+        eq([archiveKind("a.7z.001"), archiveKind("a.part1.rar"), archiveKind("a.zip")], ["7z", "rar", null], "archive kind by name");
+        const memFile = (buf) => ({ size: buf.length, error: null, read(pos, out, len) { const n = Math.min(len, buf.length - pos); out.set(buf.subarray(pos, pos + n)); return n; } });
+        const vdir = path.join(tmp, "vol");
+        fs.mkdirSync(vdir);
+        const mk = (name, args) => {
+            const r = spawnSync(rar, ["a", "-idq", "-ep1", ...args, path.join(vdir, name), ...names.map((n) => path.join(src, n))], { encoding: "utf8" });
+            if (r.status !== 0) throw new Error("rar failed: " + r.stdout + r.stderr);
+        };
+        for (const [label, name, args] of [["rar volumes solid", "vs.rar", ["-s", "-m3", "-v700k"]], ["rar volumes stored", "st.rar", ["-m0", "-v700k"]]]) {
+            mk(name, args);
+            const stem = name.replace(".rar", "");
+            const first = path.join(vdir, fs.readdirSync(vdir).find((f) => f.startsWith(stem + ".part") && /\.part0*1\.rar$/.test(f)) || stem + ".part1.rar");
+            const parts = volumeParts(first);
+            ok(parts && parts.length > 2, label + ": several parts", String(parts && parts.length));
+            const arc = await readRarFile(first);
+            ok(!!arc && arc.volumes === parts.length, label + ": member list read across volumes");
+            if (!arc) continue;
+            const spanning = arc.entries.filter((e) => e.segments && e.segments.length > 1);
+            ok(spanning.length > 0, label + ": members split across volumes", String(spanning.length));
+            eq(arc.entries.map((e) => e.name).sort(), names.slice().sort(), label + ": every member once");
+            const af = new ArchiveFile(first);
+            const whole = Buffer.from(af.bytes(0, af.size));
+            af.close();
+            for (const e of arc.entries) {
+                const data = content[e.name];
+                if (e.method === 0) {
+                    const sf = new EJS_SliceFile(memFile(whole), e.name, e);
+                    const out = new Uint8Array(e.size);
+                    sf.read(0, out, e.size);
+                    ok(Buffer.from(out).equals(data), label + ": stored " + e.name + " read through its pieces");
+                    if (e.size > 10) {
+                        const mid = new Uint8Array(Math.min(300000, e.size - 5));
+                        sf.read(5, mid, mid.length);
+                        ok(Buffer.from(mid).equals(data.subarray(5, 5 + mid.length)), label + ": stored " + e.name + " read from the middle");
+                    }
+                }
+            }
+            for (const g of rarGroups(arc.entries)) {
+                const packed = Buffer.concat(g.entries.flatMap((e) => rarSegments(e).map(([o, l]) => whole.subarray(o, o + l))));
+                checkCrcs(label, g.entries, decodeRar5(g.entries.map((e) => ({ csize: e.csize, size: e.size })), packed, g.entries[0].dictSize));
+            }
+            if (label.includes("solid")) {
+                const out = first + ".esidx";
+                const r = await buildRarIndex(first, out, { stepKiB: 128, minSizeMiB: 0.5, quiet: true });
+                ok(!!r, label + ": index built from the first part");
+                const v = await verifyRarIndex(first, out, 1, { quiet: true });
+                ok(v.checked > 4 && v.failed === 0, label + ": index verifies", JSON.stringify(v));
+                const index = EJS_SeekIndex2.load(memFile(fs.readFileSync(out)), whole.length, rarListCrc(arc.entries), ARCHIVE_RAR5);
+                ok(!!index, label + ": player loads it");
+                const g = rarGroups(arc.entries)[0];
+                const group = new EJS_RarGroup(memFile(whole), index, index.stream(g.first), g.entries, new EJS_BlockCache(32 << 20));
+                let at = 0, good = true;
+                for (const e of g.entries) {
+                    const mf = new EJS_FolderMemberFile(group, e.name, { folderOffset: at, size: e.size }, at === 0);
+                    at += e.size;
+                    const buf = Buffer.alloc(e.size);
+                    for (let p = e.size; p > 0;) { const s = Math.max(0, p - 200000); mf.read(s, buf.subarray(s, p), p - s); p = s; }
+                    if (!buf.equals(content[e.name])) { good = false; console.log("  mismatch", e.name); }
+                }
+                ok(good, label + ": every member read backwards through the player");
+            }
+        }
+        const sevenZip = ["C:\\Program Files\\7-Zip\\7z.exe", "/usr/bin/7z", "/usr/bin/7zz"].find((p) => fs.existsSync(p));
+        if (sevenZip) {
+            const { build7zIndex, verify7zIndex, read7zFile } = await import("./seekindex7z.mjs");
+            const r = spawnSync(sevenZip, ["a", "-t7z", "-mx5", "-v600k", path.join(vdir, "s.7z"), ...names.map((n) => path.join(src, n))], { encoding: "utf8" });
+            ok(r.status === 0, "7z split archive made");
+            const first = path.join(vdir, "s.7z.001");
+            const arc = await read7zFile(first);
+            ok(!!arc && arc.entries.length === names.length, "7z split: member list read across parts");
+            const b = await build7zIndex(first, first + ".esidx", { stepKiB: 128, minSizeMiB: 0.5, quiet: true });
+            ok(!!b, "7z split: index built");
+            const v = await verify7zIndex(first, first + ".esidx", 1, { quiet: true });
+            ok(v.checked > 4 && v.failed === 0, "7z split: index verifies", JSON.stringify(v));
+        } else {
+            skipped++;
+        }
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
 }
 

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { read7zIndex } from "../../data/src/archive7z.js";
+import { ArchiveFile } from "./volumes.mjs";
 import { LzmaStream, KIND_LZMA, KIND_LZMA2, dictSizeOf } from "../../data/src/lzmastream.js";
 import {
     MAGIC2, HEADER2, STREAM2, POINT2, BLOCK2, ARCHIVE_7Z, POOL_BLOCK,
@@ -18,23 +19,17 @@ const WINDOW = 16 << 20;
 const hexBytes = (h) => Uint8Array.from(h.match(/../g) || [], (x) => parseInt(x, 16));
 const crcHex = (v) => (v >>> 0).toString(16).padStart(8, "0");
 
-// Member index of a 7z file plus the CRC of its end header (from the signature header)
+// Member index of a 7z file (or all parts of a split one) plus the CRC of its end header (from the signature header)
 export async function read7zFile(file) {
-    const fd = fs.openSync(file, "r");
+    const af = new ArchiveFile(file);
     try {
-        const size = fs.fstatSync(fd).size;
-        const read = async (start, len) => {
-            const b = Buffer.alloc(len);
-            fs.readSync(fd, b, 0, len, start);
-            return new Uint8Array(b.buffer, b.byteOffset, len);
-        };
-        const idx = await read7zIndex(read, size);
+        const size = af.size;
+        const idx = await read7zIndex(async (start, len) => af.bytes(start, len), size);
         if (!idx) return null;
-        const sig = Buffer.alloc(32);
-        fs.readSync(fd, sig, 0, 32, 0);
+        const sig = Buffer.from(af.bytes(0, 32));
         return { ...idx, size, headerCrc: sig.readUInt32LE(28) };
     } finally {
-        fs.closeSync(fd);
+        af.close();
     }
 }
 
@@ -46,7 +41,7 @@ export function indexableFolders(idx, minSizeMiB) {
     return idx.folders.map((f, i) => ({ f, i })).filter(({ f }) => kindOf(f) && f.unpackSize >= min);
 }
 
-class PoolFile {
+export class PoolFile {
     constructor(file) {
         this.file = file;
         this.fd = fs.openSync(file, "w+");
@@ -126,7 +121,7 @@ class PoolFile {
 export const GRANULE = 4;
 
 // Which granules of the last ring's worth of output are already in the pool, and where (pool offset / GRANULE)
-class GranuleMap {
+export class GranuleMap {
     constructor(windowBytes) {
         this.n = Math.ceil(windowBytes / GRANULE) + 2;
         this.owner = new Int32Array(this.n).fill(-1);
@@ -159,7 +154,7 @@ class GranuleMap {
 }
 
 // Sorted, merged read ranges from the decoder's flat (start, length) list
-function mergeReads(track, gap) {
+export function mergeReads(track, gap) {
     const n = track.length / 2;
     const order = new Uint32Array(n);
     for (let i = 0; i < n; i++) order[i] = i;
@@ -173,7 +168,7 @@ function mergeReads(track, gap) {
     return out;
 }
 
-function buildStream(fd, f, folderIndex, entries, step, pool, mergeGap, onBytes) {
+function buildStream(af, f, folderIndex, entries, step, pool, mergeGap, onBytes) {
     const kind = kindOf(f);
     const props = hexBytes(f.coders[0].props);
     const size = f.unpackSize, packSize = f.packSizes[0], packOffset = f.packOffset;
@@ -181,7 +176,7 @@ function buildStream(fd, f, folderIndex, entries, step, pool, mergeGap, onBytes)
     const readWin = (from, need = 0) => {
         const len = Math.min(packSize - from, Math.max(WINDOW, need));
         const b = Buffer.alloc(len);
-        if (len) fs.readSync(fd, b, 0, len, packOffset + from);
+        if (len) af.read(b, 0, len, packOffset + from);
         dec.setInput(new Uint8Array(b.buffer, b.byteOffset, len), from);
     };
     const ensure = (need) => { if (dec.ip + need > dec.inEnd && dec.inEnd < packSize) readWin(dec.ip, need); };
@@ -257,6 +252,96 @@ function buildStream(fd, f, folderIndex, entries, step, pool, mergeGap, onBytes)
 }
 
 /**
+ * Writes a v2 index file. Layout: header, stream table, checkpoint tables (each followed by its stream's extra blob,
+ * length in the stream's crc field), state + block list blobs, pool block table, pool blocks.
+ * head = { archiveSize, kind, headerCrc, step }; streams = { packOffset, packSize, unpackSize, folder, kind, dictSize,
+ * propsByte, maxSegment, points, extra? }
+ */
+export function writeIndex2(file, head, streams, pool) {
+    let pos = HEADER2 + streams.length * STREAM2;
+    for (const s of streams) {
+        s.pointsOfs = pos;
+        pos += s.points.length * POINT2 + (s.extra ? s.extra.length : 0);
+    }
+    for (const s of streams) for (const p of s.points) {
+        p.stateOfs = pos; pos += p.state.length;
+        p.blocksOfs = pos; pos += p.blocks.length;
+    }
+    const blockCount = Math.ceil(pool.size / POOL_BLOCK);
+    const blockTableOfs = pos;
+    pos += blockCount * BLOCK2;
+    const wfd = fs.openSync(file, "w");
+    try {
+        const h = Buffer.alloc(HEADER2 + streams.length * STREAM2);
+        Buffer.from(MAGIC2).copy(h, 0);
+        h.writeBigUInt64LE(BigInt(head.archiveSize), 8);
+        h.writeUInt32LE(head.kind, 16);
+        h.writeUInt32LE(head.headerCrc >>> 0, 20);
+        h.writeUInt32LE(head.step, 24);
+        h.writeUInt32LE(streams.length, 28);
+        h.writeBigUInt64LE(BigInt(blockTableOfs), 32);
+        h.writeUInt32LE(POOL_BLOCK, 40);
+        h.writeUInt32LE(blockCount, 44);
+        h.writeBigUInt64LE(BigInt(HEADER2), 48);
+        streams.forEach((s, k) => {
+            const o2 = HEADER2 + k * STREAM2;
+            h.writeBigUInt64LE(BigInt(s.packOffset), o2);
+            h.writeBigUInt64LE(BigInt(s.packSize), o2 + 8);
+            h.writeBigUInt64LE(BigInt(s.unpackSize), o2 + 16);
+            h.writeUInt32LE(s.folder, o2 + 24);
+            h.writeUInt32LE(s.kind, o2 + 28);
+            h.writeUInt32LE(s.dictSize >>> 0, o2 + 32);
+            h.writeUInt32LE(s.propsByte, o2 + 36);
+            h.writeUInt32LE(s.points.length, o2 + 40);
+            h.writeUInt32LE(s.extra ? s.extra.length : 0, o2 + 44);
+            h.writeBigUInt64LE(BigInt(s.pointsOfs), o2 + 48);
+            h.writeBigUInt64LE(BigInt(s.maxSegment), o2 + 56);
+        });
+        fs.writeSync(wfd, h, 0, h.length, 0);
+        for (const s of streams) {
+            const t = Buffer.alloc(s.points.length * POINT2);
+            s.points.forEach((p, k) => {
+                const o2 = k * POINT2;
+                t.writeBigUInt64LE(BigInt(p.out), o2);
+                t.writeBigUInt64LE(BigInt(p.in), o2 + 8);
+                t.writeBigUInt64LE(BigInt(p.stateOfs), o2 + 16);
+                t.writeUInt32LE(p.state.length, o2 + 24);
+                t.writeUInt32LE(p.blocks.length, o2 + 28);
+                t.writeBigUInt64LE(BigInt(p.blocksOfs), o2 + 32);
+                t.writeUInt32LE(p.check.crc >>> 0, o2 + 40);
+                t.writeUInt32LE(p.check.got, o2 + 44);
+                t.writeUInt32LE(p.stateRaw, o2 + 48);
+            });
+            if (t.length) fs.writeSync(wfd, t, 0, t.length, s.pointsOfs);
+            if (s.extra && s.extra.length) fs.writeSync(wfd, s.extra, 0, s.extra.length, s.pointsOfs + t.length);
+            for (const p of s.points) {
+                fs.writeSync(wfd, p.state, 0, p.state.length, p.stateOfs);
+                fs.writeSync(wfd, p.blocks, 0, p.blocks.length, p.blocksOfs);
+            }
+        }
+        // Pool blocks (run directory + bytes): deflate-raw, or stored when that doesn't shrink them (packed = unpacked size)
+        const table = Buffer.alloc(blockCount * BLOCK2);
+        for (let k = 0; k < blockCount; k++) {
+            const runs = pool.runsIn(k * POOL_BLOCK, Math.min(pool.size, (k + 1) * POOL_BLOCK));
+            const whole = pool.read(k * POOL_BLOCK, Math.min(POOL_BLOCK, pool.size - k * POOL_BLOCK));
+            const data = Buffer.concat(runs.map((r) => whole.subarray(r.pool - k * POOL_BLOCK, r.pool - k * POOL_BLOCK + r.len)));
+            const raw = encodePoolBlock(runs, data);
+            let blob = zlib.deflateRawSync(raw, { level: 9 });
+            if (blob.length >= raw.length) blob = raw;
+            table.writeBigUInt64LE(BigInt(pos), k * BLOCK2);
+            table.writeUInt32LE(blob.length, k * BLOCK2 + 8);
+            table.writeUInt32LE(raw.length, k * BLOCK2 + 12);
+            fs.writeSync(wfd, blob, 0, blob.length, pos);
+            pos += blob.length;
+        }
+        if (table.length) fs.writeSync(wfd, table, 0, table.length, blockTableOfs);
+        fs.ftruncateSync(wfd, pos);
+    } finally {
+        fs.closeSync(wfd);
+    }
+}
+
+/**
  * Builds a v2 index for a 7z. Returns null when no folder is big enough (or none uses LZMA/LZMA2), else stats.
  * o = { stepKiB (default 1024), minSizeMiB (default 8), quiet, onProgress(done, total) }
  */
@@ -268,7 +353,7 @@ export async function build7zIndex(archive, outFile, o = {}) {
     if (!folders.length) return null;
     const tmp = outFile + ".tmp";
     const pool = new PoolFile(outFile + ".pool.tmp");
-    const fd = fs.openSync(archive, "r");
+    const af = new ArchiveFile(archive);
     const streams = [];
     const totalBytes = folders.reduce((n, { f }) => n + f.unpackSize, 0);
     let done = 0, lastReport = 0;
@@ -280,94 +365,17 @@ export async function build7zIndex(archive, outFile, o = {}) {
     try {
         for (const { f, i } of folders) {
             const t0 = Date.now();
-            const s = buildStream(fd, f, i, idx.entries, step, pool, o.mergeGap ?? DEFAULT_MERGE_GAP, onBytes);
+            const s = buildStream(af, f, i, idx.entries, step, pool, o.mergeGap ?? DEFAULT_MERGE_GAP, onBytes);
             s.seconds = (Date.now() - t0) / 1000;
             streams.push(s);
             if (!o.quiet) console.error(`  folder ${i} (${f.coders[0].method}): ${s.points.length} checkpoints, ${(s.unpackSize / 1048576).toFixed(0)} MB in ${s.seconds.toFixed(1)} s, history ${(s.poolBytes / 1048576).toFixed(1)} MB`);
         }
-        // Layout: header, stream table, checkpoint tables, state + block list blobs, pool block table, pool blocks
-        let pos = HEADER2 + streams.length * STREAM2;
-        for (const s of streams) { s.pointsOfs = pos; pos += s.points.length * POINT2; }
-        for (const s of streams) for (const p of s.points) {
-            p.stateOfs = pos; pos += p.state.length;
-            p.blocksOfs = pos; pos += p.blocks.length;
-        }
-        const blockCount = Math.ceil(pool.size / POOL_BLOCK);
-        const blockTableOfs = pos;
-        pos += blockCount * BLOCK2;
-        const wfd = fs.openSync(tmp, "w");
-        try {
-            const head = Buffer.alloc(HEADER2 + streams.length * STREAM2);
-            Buffer.from(MAGIC2).copy(head, 0);
-            head.writeBigUInt64LE(BigInt(idx.size), 8);
-            head.writeUInt32LE(ARCHIVE_7Z, 16);
-            head.writeUInt32LE(idx.headerCrc, 20);
-            head.writeUInt32LE(step, 24);
-            head.writeUInt32LE(streams.length, 28);
-            head.writeBigUInt64LE(BigInt(blockTableOfs), 32);
-            head.writeUInt32LE(POOL_BLOCK, 40);
-            head.writeUInt32LE(blockCount, 44);
-            head.writeBigUInt64LE(BigInt(HEADER2), 48);
-            streams.forEach((s, k) => {
-                const o2 = HEADER2 + k * STREAM2;
-                head.writeBigUInt64LE(BigInt(s.packOffset), o2);
-                head.writeBigUInt64LE(BigInt(s.packSize), o2 + 8);
-                head.writeBigUInt64LE(BigInt(s.unpackSize), o2 + 16);
-                head.writeUInt32LE(s.folder, o2 + 24);
-                head.writeUInt32LE(s.kind, o2 + 28);
-                head.writeUInt32LE(s.dictSize, o2 + 32);
-                head.writeUInt32LE(s.propsByte, o2 + 36);
-                head.writeUInt32LE(s.points.length, o2 + 40);
-                head.writeUInt32LE(0, o2 + 44);
-                head.writeBigUInt64LE(BigInt(s.pointsOfs), o2 + 48);
-                head.writeBigUInt64LE(BigInt(s.maxSegment), o2 + 56);
-            });
-            fs.writeSync(wfd, head, 0, head.length, 0);
-            for (const s of streams) {
-                const t = Buffer.alloc(s.points.length * POINT2);
-                s.points.forEach((p, k) => {
-                    const o2 = k * POINT2;
-                    t.writeBigUInt64LE(BigInt(p.out), o2);
-                    t.writeBigUInt64LE(BigInt(p.in), o2 + 8);
-                    t.writeBigUInt64LE(BigInt(p.stateOfs), o2 + 16);
-                    t.writeUInt32LE(p.state.length, o2 + 24);
-                    t.writeUInt32LE(p.blocks.length, o2 + 28);
-                    t.writeBigUInt64LE(BigInt(p.blocksOfs), o2 + 32);
-                    t.writeUInt32LE(p.check.crc >>> 0, o2 + 40);
-                    t.writeUInt32LE(p.check.got, o2 + 44);
-                    t.writeUInt32LE(p.stateRaw, o2 + 48);
-                });
-                if (t.length) fs.writeSync(wfd, t, 0, t.length, s.pointsOfs);
-                for (const p of s.points) {
-                    fs.writeSync(wfd, p.state, 0, p.state.length, p.stateOfs);
-                    fs.writeSync(wfd, p.blocks, 0, p.blocks.length, p.blocksOfs);
-                }
-            }
-            // Pool blocks (run directory + bytes): deflate-raw, or stored when that doesn't shrink them (packed = unpacked size)
-            const table = Buffer.alloc(blockCount * BLOCK2);
-            for (let k = 0; k < blockCount; k++) {
-                const runs = pool.runsIn(k * POOL_BLOCK, Math.min(pool.size, (k + 1) * POOL_BLOCK));
-                const whole = pool.read(k * POOL_BLOCK, Math.min(POOL_BLOCK, pool.size - k * POOL_BLOCK));
-                const data = Buffer.concat(runs.map((r) => whole.subarray(r.pool - k * POOL_BLOCK, r.pool - k * POOL_BLOCK + r.len)));
-                const raw = encodePoolBlock(runs, data);
-                let blob = zlib.deflateRawSync(raw, { level: 9 });
-                if (blob.length >= raw.length) blob = raw;
-                table.writeBigUInt64LE(BigInt(pos), k * BLOCK2);
-                table.writeUInt32LE(blob.length, k * BLOCK2 + 8);
-                table.writeUInt32LE(raw.length, k * BLOCK2 + 12);
-                fs.writeSync(wfd, blob, 0, blob.length, pos);
-                pos += blob.length;
-            }
-            if (table.length) fs.writeSync(wfd, table, 0, table.length, blockTableOfs);
-            fs.ftruncateSync(wfd, pos);
-        } finally {
-            fs.closeSync(wfd);
-        }
+        writeIndex2(tmp, { archiveSize: idx.size, kind: ARCHIVE_7Z, headerCrc: idx.headerCrc, step }, streams, pool);
     } catch (e) {
         fs.rmSync(tmp, { force: true });
         throw e;
     } finally {
-        fs.closeSync(fd);
+        af.close();
         pool.close();
     }
     fs.renameSync(tmp, outFile);
@@ -428,12 +436,8 @@ export async function verify7zIndex(archive, indexFile, every = 1, o = {}) {
     const idx = read7zSeekIndex(indexFile);
     if (idx.archiveSize !== arc.size || idx.headerCrc !== arc.headerCrc) throw new Error("index was built for a different archive");
     const pool = poolReader(idx);
-    const fd = fs.openSync(archive, "r");
-    const readPacked = (s, from, to) => {
-        const b = Buffer.alloc(to - from);
-        fs.readSync(fd, b, 0, to - from, s.packOffset + from);
-        return new Uint8Array(b.buffer, b.byteOffset, b.length);
-    };
+    const af = new ArchiveFile(archive);
+    const readPacked = (s, from, to) => af.bytes(s.packOffset + from, to - from);
     let checked = 0, failed = 0;
     try {
         for (const s of idx.streams) {
@@ -474,7 +478,7 @@ export async function verify7zIndex(archive, indexFile, every = 1, o = {}) {
             }
         }
     } finally {
-        fs.closeSync(fd);
+        af.close();
     }
     return { checked, failed };
 }

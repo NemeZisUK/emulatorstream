@@ -239,5 +239,21 @@ eq(pp([600, 500, 300], 1000, 0), [["f0", "f2"], ["f1"], 900, 1000], "preload: sk
 eq(pp([100, 0], 1000, 950), [[], ["f0"], 0, 50], "preload: room after whole loads, 0-byte files ignored");
 eq(pp([100], 1000, 2000), [[], ["f0"], 0, 0], "preload: no room");
 
+// ---- RAR5 groups ----
+{
+    const r5 = (name, size, solid, extra = {}) => ent(name, size, "rar5", Object.assign({ solid, dictSize: 32 * MiB, version: 0 }, extra));
+    const solidRar = { kind: "rar5", entries: [r5("g.cue", 200, false), r5("g.bin", 600 * MiB, true), r5("t02.wav", 30 * MiB, true)] };
+    const mixed = { kind: "rar5", entries: [r5("g.cue", 200, false), r5("g.bin", 600 * MiB, false), ent("readme.txt", 10, 0), r5("small.dat", 5 * MiB, false)] };
+    eq(P.rarGroupsOf(solidRar).map((g) => [g.first, g.entries.length, g.size]), [[0, 3, 630 * MiB + 200]], "RAR5: one solid group");
+    eq([P.zipIndexUsable(solidRar), P.rarBigGroups(solidRar), P.archiveBigStreams(solidRar), P.needsSeekIndex(solidRar)], [true, [0], 1, true], "RAR5 solid: usable, big group needs the index");
+    eq([P.zipIndexUsable(mixed), P.rarBigGroups(mixed)], [true, [1]], "RAR5 non-solid: one group per file, only the big one needs the index");
+    const enc = { kind: "rar5", entries: [r5("g.bin", 600 * MiB, false), ent("x.bin", 100, "rar5-encrypted", { solid: false })] };
+    eq(P.zipIndexUsable(enc), false, "RAR5 with an encrypted member: not usable");
+    const broken = { kind: "rar5", entries: [r5("a.bin", 100, false), ent("b.bin", 100, "rar5-encrypted", { solid: true }), r5("c.bin", 100, true)] };
+    eq([P.rarGroupsOf(broken).length, P.zipIndexUsable(broken)], [0, false], "RAR5 solid run broken by an encrypted member: not usable");
+    eq([mm(r5("g.bin", 600 * MiB, false), true), mm(r5("g.cue", 200, false), false)], ["stream", "ondemand"], "RAR5 member modes");
+    eq(P.zipIndexUsable({ kind: "7z", entries: [r5("g.bin", 100, false)] }), false, "rar5 method only counts in a RAR");
+}
+
 console.log(`test-streampolicy: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

@@ -104,7 +104,9 @@ function parseFileFields(f, extra) {
  * method, dataOffset, csize, size, crc32, solid, dictSize, version, rarMethod }; stored members that aren't encrypted
  * are method 0 (read by Range), others "rar5", "rar5-encrypted" or "rar5-split".
  */
-async function readRar5Index(read, size) {
+async function readRar5Index(read, size, opts = {}) {
+    // Volumes (opts.volumes = part sizes): whole RAR archives back to back in one address space
+    const vols = opts.volumes || [size];
     let requests = 0;
     let winStart = 0, win = new Uint8Array(0), chunk = CHUNK;
     // Bytes at [start, start+length) from the read window. Read-ahead doubles while headers keep falling just past
@@ -162,64 +164,109 @@ async function readRar5Index(read, size) {
             r.p = body + recSize;
         }
     };
+    const finish = (e, h) => {
+        e.crc32 = h.crc === null || h.encrypted ? null : h.crc.toString(16).padStart(8, "0");
+        if (h.encrypted) e.method = "rar5-encrypted";
+        else if (e.rarMethod === 0 && e.csize === e.size && !(h.fileFlags & 8)) e.method = 0;
+        else e.method = "rar5";
+    };
     try {
-        let o = await need(0, Math.min(size, 8));
-        if (size >= 7 && RAR4_SIG.every((x, i) => win[o + i] === x)) return null;
-        if (size < 8 || !RAR5_SIG.every((x, i) => win[o + i] === x)) return null;
         const entries = [];
-        let pos = 8, solid = false, blocks = 0, quickOpen = false, qoPos = -1;
-        while (pos < size) {
-            if (++blocks > MAX_BLOCKS) throw new BadRar("too many RAR blocks");
-            const b = parseBlock(await headerAt(pos));
-            const dataStart = pos + b.total;
-            if (b.type === TYPE.ENCRYPTION) return null;
-            if (b.type === TYPE.MAIN) {
-                const archFlags = b.f.vint();
-                if (archFlags & 1) return null;
-                solid = !!(archFlags & 4);
-                let qo = 0;
-                for (const x = b.extra; x.p < x.end;) {
-                    const recEnd = x.vint() + x.p;
-                    if (x.vint() === 1 && (x.vint() & 1)) qo = x.vint();
-                    x.p = recEnd;
-                }
-                if (qo) {
-                    try {
-                        await loadQuickOpen(pos + qo);
-                        quickOpen = cache.size > 0;
-                        if (quickOpen) qoPos = pos + qo;
-                    } catch (e) {
-                        if (!(e instanceof BadRar)) throw e;
+        let solid = false, blocks = 0, quickOpen = false, split = null, volStart = 0;
+        for (const volSize of vols) {
+            const volEnd = volStart + volSize;
+            let o = await need(volStart, Math.min(volSize, 8));
+            if (volSize >= 7 && RAR4_SIG.every((x, i) => win[o + i] === x)) return null;
+            if (volSize < 8 || !RAR5_SIG.every((x, i) => win[o + i] === x)) return null;
+            let pos = volStart + 8, qoPos = -1;
+            quickOpen = false;
+            while (pos < volEnd) {
+                if (++blocks > MAX_BLOCKS) throw new BadRar("too many RAR blocks");
+                const b = parseBlock(await headerAt(pos));
+                const dataStart = pos + b.total;
+                if (b.type === TYPE.ENCRYPTION) return null;
+                if (b.type === TYPE.MAIN) {
+                    const archFlags = b.f.vint();
+                    if ((archFlags & 1) && !opts.volumes) return null;
+                    solid = !!(archFlags & 4);
+                    let qo = 0;
+                    for (const x = b.extra; x.p < x.end;) {
+                        const recEnd = x.vint() + x.p;
+                        if (x.vint() === 1 && (x.vint() & 1)) qo = x.vint();
+                        x.p = recEnd;
                     }
+                    if (qo) {
+                        try {
+                            await loadQuickOpen(pos + qo);
+                            quickOpen = cache.size > 0;
+                            if (quickOpen) qoPos = pos + qo;
+                        } catch (e) {
+                            if (!(e instanceof BadRar)) throw e;
+                        }
+                    }
+                } else if (b.type === TYPE.FILE) {
+                    const h = parseFileFields(b.f, b.extra);
+                    const before = !!(b.flags & 0x08), after = !!(b.flags & 0x10);
+                    if (before) {
+                        // Next part of a file split across volumes: its data continues here
+                        if (!opts.volumes || !split || split.name !== h.name) return null;
+                        split.segments.push([dataStart, b.dataSize]);
+                        split.csize += b.dataSize;
+                        if (!after) { finish(split, h); split = null; }
+                    } else if (!(h.fileFlags & 1)) {
+                        if (split) return null;
+                        const version = h.comp & 0x3F, method = (h.comp >>> 7) & 7;
+                        const dictBase = 131072 * 2 ** ((h.comp >>> 10) & (version ? 0x1F : 0x0F));
+                        const e = {
+                            name: h.name, method: "rar5", dataOffset: dataStart, csize: b.dataSize, size: h.unpSize, crc32: null,
+                            solid: !!(h.comp & 0x40), dictSize: version ? dictBase + dictBase / 32 * ((h.comp >>> 15) & 0x1F) : dictBase,
+                            version, rarMethod: method
+                        };
+                        entries.push(e);
+                        if (after && !opts.volumes) e.method = "rar5-split";
+                        else if (after) { e.segments = [[dataStart, b.dataSize]]; split = e; }
+                        else finish(e, h);
+                    }
+                } else if (b.type === TYPE.END) {
+                    break;
                 }
-            } else if (b.type === TYPE.FILE) {
-                const h = parseFileFields(b.f, b.extra);
-                if (!(h.fileFlags & 1)) {
-                    const version = h.comp & 0x3F, method = (h.comp >>> 7) & 7;
-                    const dictBase = 131072 * 2 ** ((h.comp >>> 10) & (version ? 0x1F : 0x0F));
-                    const e = {
-                        name: h.name, method: "rar5", dataOffset: dataStart, csize: b.dataSize, size: h.unpSize,
-                        crc32: h.crc === null || h.encrypted ? null : h.crc.toString(16).padStart(8, "0"),
-                        solid: !!(h.comp & 0x40), dictSize: version ? dictBase + dictBase / 32 * ((h.comp >>> 15) & 0x1F) : dictBase,
-                        version, rarMethod: method
-                    };
-                    if (h.encrypted) e.method = "rar5-encrypted";
-                    else if (b.flags & 0x18) e.method = "rar5-split";
-                    else if (method === 0 && b.dataSize === h.unpSize && !(h.fileFlags & 8)) e.method = 0;
-                    entries.push(e);
-                }
-            } else if (b.type === TYPE.END) {
-                break;
+                pos = dataStart + b.dataSize;
+                // Only the recovery record and end header follow the quick open record
+                if (quickOpen && pos === qoPos) break;
             }
-            pos = dataStart + b.dataSize;
-            // Only the recovery record and end header follow the quick open record
-            if (quickOpen && pos === qoPos) break;
+            volStart = volEnd;
         }
-        return { kind: "rar5", entries, solid, requests, quickOpen, cacheHits };
+        if (split) return null;
+        return { kind: "rar5", entries, solid, requests, quickOpen, cacheHits, volumes: vols.length };
     } catch (e) {
         if (e instanceof BadRar) return null;
         throw e;
     }
 }
 
-export { readRar5Index, crc32 };
+// Fingerprint of a RAR5 member list (a seek index only fits the archive it was built for)
+function rarListCrc(entries) {
+    const s = entries.map((e) => [e.name, e.size, e.csize, e.dataOffset, e.crc32, e.solid ? 1 : 0].concat(e.segments ? [e.segments.join(";")] : []).join("\u0001")).join("\u0002");
+    return crc32(new TextEncoder().encode(s));
+}
+
+// Where a member's packed data is: [[offset, length], …] (several pieces when it's split across volumes)
+function rarSegments(e) {
+    return e.segments || [[e.dataOffset, e.csize]];
+}
+
+// Solid groups (or single files) of compressed RAR5 members that the own decoder reads: [{ first, entries }]
+function rarGroups(entries) {
+    const groups = [];
+    entries.forEach((e, i) => {
+        if (e.method !== "rar5") {
+            if (e.method !== 0 && groups.length && e.solid) groups[groups.length - 1].broken = true;
+            return;
+        }
+        if (!e.solid || !groups.length) groups.push({ first: i, entries: [] });
+        groups[groups.length - 1].entries.push(e);
+    });
+    return groups.filter((g) => !g.broken);
+}
+
+export { readRar5Index, crc32, rarListCrc, rarGroups, rarSegments };

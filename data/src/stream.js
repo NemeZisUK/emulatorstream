@@ -1,6 +1,6 @@
 // EmulatorStream.js streaming client: manifest loading, probe and auth (docs/streaming-protocol.md).
 // Whole-file loads live here; block-by-block reads are in streamfs.js.
-import { defaultStreamFlag, urlWorthStreaming, isMemberArchive, zipIndexUsable } from "./streampolicy.js";
+import { defaultStreamFlag, urlWorthStreaming, isMemberArchive, zipIndexUsable, splitArchiveParts } from "./streampolicy.js";
 import { read7zIndex } from "./archive7z.js";
 import { readRar5Index } from "./archiverar.js";
 
@@ -11,6 +11,8 @@ const ZIP_TAIL = 65557;
 const ZIP_MAX_DIRECTORY = 64 * 1024 * 1024;
 const ZIP_HEADER_GROUP = 256 * 1024;
 const ZIP_HEADER_PARALLEL = 6;
+// Most parts a split archive may have
+const MAX_PARTS = 999;
 
 const MESSAGES = {
     cors: "The game server doesn't allow this site to read its files (CORS). Host: see docs/streaming-protocol.md 1.5.",
@@ -106,8 +108,26 @@ class EJS_Stream {
         }
         const file = { path: name, size: r.size, url: abs.href, stream: true };
         if (r.etag && !r.etag.startsWith("W/")) file.etag = r.etag;
-        s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: name });
-        if (opts.zipIndex && isMemberArchive(name)) {
+        // First part of a split archive: the parts next to it are probed and read as one file
+        const split = opts.zipIndex ? splitArchiveParts(name) : null;
+        if (split) {
+            const parts = [{ url: abs.href, size: r.size, etag: file.etag }];
+            for (let n = 2; n <= MAX_PARTS; n++) {
+                const u = new URL(encodeURIComponent(split.part(n)), abs).href;
+                const pr = await s.sizeOf(u);
+                if (!pr || pr.status !== 206 || !(pr.size > 0)) break;
+                parts.push({ url: u, size: pr.size, etag: pr.etag && !pr.etag.startsWith("W/") ? pr.etag : undefined });
+            }
+            if (parts.length > 1) {
+                file.path = split.logical;
+                file.size = parts.reduce((n, p) => n + p.size, 0);
+                file.parts = parts;
+                delete file.etag;
+                if (debug) console.log("[EJS STREAM] " + name + " is part 1 of " + parts.length + " (" + file.size + " bytes in all)");
+            }
+        }
+        s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: file.path });
+        if (opts.zipIndex && isMemberArchive(file.path)) {
             const t0 = Date.now();
             const zip = await s.readArchiveIndex(s.files[0]);
             if (!zip) {
@@ -121,7 +141,7 @@ class EJS_Stream {
                 return null;
             }
             file.zip = zip;
-            s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: name });
+            s.setManifest({ emulatorstream: PROTOCOL_VERSION, files: [file], boot: file.path });
             if (debug) console.log("[EJS STREAM] " + zip.kind + " directory of " + name + " read by Range: " + zip.entries.length + " members, " + zip.requests + " requests, " + (Date.now() - t0) + " ms");
         }
         return s;
@@ -138,8 +158,14 @@ class EJS_Stream {
         }
         const read = (start, length) => this.readRange(file, start, length);
         if (/\.7z$/i.test(file.path)) return read7zIndex(read, file.size);
-        if (/\.rar$/i.test(file.path)) return readRar5Index(read, file.size);
+        if (/\.rar$/i.test(file.path)) return readRar5Index(read, file.size, file.parts ? { volumes: file.parts.map((p) => p.size) } : {});
         return null;
+    }
+
+    // Part k of a split file as a file of its own (its own URL, size and ETag)
+    partFile(file, k) {
+        const p = file.parts[k];
+        return { path: file.path + "#part" + (k + 1), size: p.size, url: p.url, etag: p.etag, stream: true };
     }
 
     /**
@@ -234,6 +260,17 @@ class EJS_Stream {
 
     // Bytes start … start+length-1 by Range, If-Range guarded; anything but the exact 206 means the file changed
     async readRange(file, start, length) {
+        if (file.parts) {
+            const out = new Uint8Array(length);
+            let at = 0;
+            for (let k = 0; k < file.parts.length; k++) {
+                const sz = file.parts[k].size;
+                const a = Math.max(start, at), b = Math.min(start + length, at + sz);
+                if (b > a) out.set(await this.readRange(this.partFile(file, k), a - at, b - a), a - start);
+                at += sz;
+            }
+            return out;
+        }
         const res = await this.request(file, "bytes=" + start + "-" + (start + length - 1), ifRangeValue(file.etag, null));
         if (res.status !== 206) {
             res.body?.cancel();
@@ -348,7 +385,18 @@ class EJS_Stream {
             if (seen.has(f.path)) throw new EJS_StreamError(MESSAGES.badManifest("duplicate path " + f.path), "manifest");
             seen.add(f.path);
             if (!Number.isInteger(f.size) || f.size < 0) throw new EJS_StreamError(MESSAGES.badManifest("missing size for " + f.path), "manifest");
+            // Split archive: its parts in order, read as one file of f.size bytes
+            let parts = null;
+            if (f.parts !== undefined && f.parts !== null) {
+                if (!Array.isArray(f.parts) || !f.parts.length || f.parts.length > MAX_PARTS ||
+                    f.parts.some((p) => !p || typeof p.url !== "string" || !Number.isInteger(p.size) || p.size <= 0) ||
+                    f.parts.reduce((n, p) => n + p.size, 0) !== f.size) {
+                    throw new EJS_StreamError(MESSAGES.badManifest("bad parts for " + f.path), "manifest");
+                }
+                parts = f.parts.map((p) => ({ url: new URL(p.url, base).href, size: p.size, etag: typeof p.etag === "string" ? p.etag : null }));
+            }
             files.push({
+                parts,
                 path: f.path,
                 url: new URL(typeof f.url === "string" ? f.url : encodePath(f.path), base).href,
                 size: f.size,

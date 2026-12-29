@@ -6,6 +6,8 @@ import { EJS_StreamError, parseContentRange, ifRangeValue } from "./stream.js";
 import { inflateRaw, crc32 } from "./inflate.js";
 import { HEAD_MIN_SIZE } from "./streampolicy.js";
 import { LzmaStream } from "./lzmastream.js";
+import { Rar5Stream, applyFilters } from "./rar5stream.js";
+import { rarSegments } from "./archiverar.js";
 import { HEADER2, STREAM2, POINT2, BLOCK2, ARCHIVE_7Z, parseHeader2, parseStreams2, parsePoints2, parseBlocks2, parseBlockList, poolBlockToRing, streamProps } from "./seekindex2.js";
 
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
@@ -1047,11 +1049,11 @@ const POOL_SPAN_GAP = 512 * 1024;
  * at load, a stream's checkpoints on first use, state blobs and pool blocks when a checkpoint is used.
  */
 class EJS_SeekIndex2 {
-    // Returns null when the file isn't a v2 index for this archive (size and end header CRC must match)
-    static load(sf, archiveSize, headerCrc) {
+    // Returns null when the file isn't a v2 index for this archive (kind, size and header CRC must match)
+    static load(sf, archiveSize, headerCrc, kind = ARCHIVE_7Z) {
         if (sf.size < HEADER2) return null;
         const h = parseHeader2(readFully(sf, 0, HEADER2));
-        if (!h || h.kind !== ARCHIVE_7Z || h.archiveSize !== archiveSize) return null;
+        if (!h || h.kind !== kind || h.archiveSize !== archiveSize) return null;
         if (headerCrc !== undefined && h.headerCrc !== headerCrc >>> 0) return null;
         if (h.streamTableOfs + h.streamCount * STREAM2 > sf.size || h.blockTableOfs + h.blockCount * BLOCK2 > sf.size) return null;
         const streams = parseStreams2(readFully(sf, h.streamTableOfs, h.streamCount * STREAM2), h.streamCount);
@@ -1237,7 +1239,143 @@ class EJS_LzmaFolder {
     }
 }
 
-// One member of a 7z folder read through EJS_LzmaFolder
+// Packed bytes a RAR5 restart reads past the next checkpoint (block header + tables look-ahead)
+const RAR_IN_PAD = 2048;
+
+/**
+ * Output of one RAR5 file or solid group, read through seek index v2 checkpoints like EJS_LzmaFolder. The members'
+ * data areas form one packed input; checkpoints sit outside filter blocks, so each stretch is filtered on its own.
+ */
+class EJS_RarGroup {
+    constructor(archiveFile, index, stream, entries, cache, opts = {}) {
+        this.zip = archiveFile;
+        this.index = index;
+        this.s = stream;
+        this.entries = entries;
+        this.cache = cache;
+        this.id = nextFileId++;
+        this.size = stream.unpackSize;
+        this.points = [{ out: 0, in: 0, checkLen: 0 }].concat(stream.points);
+        this.files = entries.map((e) => ({ csize: e.csize, size: e.size }));
+        this.segs = [];
+        let p = 0;
+        for (const e of entries) for (const [ofs, len] of rarSegments(e)) { this.segs.push([p, ofs, len]); p += len; }
+        this.packSize = p;
+        this.dec = null;
+        this.decAt = -1;
+        this.restartAt = 0;
+        this.debug = !!opts.debug;
+        this.error = null;
+        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0, inflated: 0, inflateMs: 0, windowFetches: 0, restarts: 0 };
+    }
+
+    key(k) {
+        return this.id + ":" + k;
+    }
+
+    // Packed group bytes [from, to)
+    packed(from, to) {
+        const out = new Uint8Array(to - from);
+        for (const [gp, ao, cs] of this.segs) {
+            const a = Math.max(from, gp), b = Math.min(to, gp + cs);
+            if (b > a) out.set(readFully(this.zip, ao + (a - gp), b - a), a - from);
+        }
+        return out;
+    }
+
+    interval(pos) {
+        let lo = 0, hi = this.points.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (this.points[mid].out <= pos) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
+    }
+
+    fail(message, kind) {
+        this.error = new EJS_StreamError(message, kind);
+        throw this.error;
+    }
+
+    chunk(k) {
+        const hit = this.cache.get(this.key(k));
+        if (hit) return hit;
+        const a = this.points[k], b = this.points[k + 1] || null;
+        const end = b ? b.out : this.size;
+        const s = this.s;
+        const t0 = now();
+        let out = null;
+        try {
+            let d = this.dec;
+            const before = this.index.blockFetches;
+            if (!d || this.decAt !== k) {
+                d = new Rar5Stream(this.files, s.dictSize, { version: s.propsByte, extra: s.maxSegment });
+                if (k > 0) {
+                    d.importState(this.index.state(a), a.out, a.in);
+                    this.index.restore(a, d, this.cache);
+                }
+                this.restartAt = a.out;
+                this.stats.restarts++;
+            } else if (a.out - d.dictSize < this.restartAt) {
+                // Reading on soon after a restart: the ring only has the history the previous stretch needed
+                this.index.restore(a, d, this.cache);
+            }
+            this.stats.windowFetches += this.index.blockFetches - before;
+            const inEnd = b ? Math.min(this.packSize, b.in + RAR_IN_PAD) : this.packSize;
+            d.setInput(this.packed(a.in, inEnd), a.in);
+            for (;;) {
+                d.decodeTo(end);
+                if (!d.starved) break;
+                const more = Math.min(this.packSize, d.ip + 1048576);
+                if (more <= d.ip) break;
+                d.setInput(this.packed(d.ip, more), d.ip);
+            }
+            if (d.total !== end || (b && d.ip !== b.in)) throw new Error("decoder stopped at " + d.total + "/" + d.ip + ", expected " + end + "/" + (b ? b.in : "end"));
+            out = d.copyOut(a.out, end);
+            applyFilters(out, a.out, d.filters);
+            d.dropFilters(end);
+            this.dec = d;
+            this.decAt = k + 1;
+        } catch (err) {
+            if (err instanceof EJS_StreamError) throw err;
+            this.dec = null;
+            this.decAt = -1;
+            if (this.debug) console.warn("[EJS STREAM] RAR group at member " + s.folder + " @" + a.out + ": " + err.message);
+            this.fail(CORRUPT, "corrupt");
+        }
+        this.stats.inflateMs += now() - t0;
+        this.stats.inflated += out.length;
+        if (a.checkLen && crc32(out.subarray(0, a.checkLen)) !== a.checkCrc) {
+            if (this.debug) console.warn("[EJS STREAM] RAR group at member " + s.folder + " checkpoint " + k + " @" + a.out + ": check CRC mismatch");
+            this.dec = null;
+            this.decAt = -1;
+            this.fail(CORRUPT, "corrupt");
+        }
+        this.cache.put(this.key(k), out);
+        return out;
+    }
+
+    read(pos, out, length) {
+        if (this.error) throw this.error;
+        if (this.zip.error) throw this.zip.error;
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        let done = 0;
+        while (done < n) {
+            const p = pos + done;
+            const k = this.interval(p);
+            const c = this.chunk(k);
+            const off = p - this.points[k].out;
+            const take = Math.min(c.length - off, n - done);
+            out.set(c.subarray(off, off + take), done);
+            done += take;
+        }
+        return n;
+    }
+}
+
+// One member of a 7z folder (EJS_LzmaFolder) or RAR5 group (EJS_RarGroup); entry.folderOffset = its offset in there
 class EJS_FolderMemberFile {
     constructor(folder, path, entry, shareStats) {
         this.folder = folder;
@@ -1265,12 +1403,58 @@ class EJS_FolderMemberFile {
     }
 }
 
+/**
+ * A split archive's parts (file.parts) read as one file: each part is its own stream file (block cache, read-ahead),
+ * the first probed at open, the rest on their first read.
+ */
+class EJS_ConcatFile {
+    static async open(stream, file, cache, opts = {}) {
+        const first = await EJS_StreamFile.open(stream, stream.partFile(file, 0), cache, opts);
+        if (!first) return null;
+        const parts = [first];
+        for (let k = 1; k < file.parts.length; k++) parts.push(EJS_StreamFile.deferred(stream, stream.partFile(file, k), cache, opts, first));
+        return new EJS_ConcatFile(file, parts);
+    }
+
+    constructor(file, parts) {
+        this.file = file;
+        this.parts = parts;
+        this.starts = [];
+        let at = 0;
+        for (const p of parts) { this.starts.push(at); at += p.size; }
+        this.size = at;
+        this.id = nextFileId++;
+    }
+
+    get error() {
+        for (const p of this.parts) if (p.error) return p.error;
+        return null;
+    }
+
+    read(pos, out, length) {
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        let done = 0;
+        for (let k = 0; k < this.parts.length && done < n; k++) {
+            const s = this.starts[k], e = s + this.parts[k].size;
+            const a = Math.max(pos + done, s), b = Math.min(pos + n, e);
+            if (b <= a) continue;
+            const got = readFully(this.parts[k], a - s, b - a);
+            out.set(got, a - pos);
+            done += b - a;
+        }
+        return done;
+    }
+}
+
 // A stored (uncompressed) member of a streamed zip: reads go straight to its bytes inside the zip
 class EJS_SliceFile {
     constructor(zipFile, path, entry) {
         this.zip = zipFile;
         this.file = { path };
         this.offset = entry.dataOffset;
+        // Pieces [offset, length] when the member is split across volumes
+        this.segments = entry.segments || null;
         this.size = entry.size;
         this.error = null;
         this.onRead = null;
@@ -1287,7 +1471,19 @@ class EJS_SliceFile {
         this.stats.reads++;
         if (this.onRead) this.onRead(pos, n);
         if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
-        return this.zip.read(this.offset + pos, out, n);
+        if (!this.segments) return this.zip.read(this.offset + pos, out, n);
+        let at = 0, done = 0;
+        for (const [ofs, len] of this.segments) {
+            const a = Math.max(pos + done, at), b = Math.min(pos + n, at + len);
+            if (b > a) {
+                const got = readFully(this.zip, ofs + (a - at), b - a);
+                out.set(got, a - pos);
+                done += b - a;
+            }
+            at += len;
+            if (at >= pos + n) break;
+        }
+        return n;
     }
 }
 
@@ -1361,4 +1557,4 @@ function mountStreamFile(FS, path, sfile, onError) {
     return node;
 }
 
-export { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_SeekIndex2, EJS_InflateFile, EJS_LzmaFolder, EJS_FolderMemberFile, EJS_SliceFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };
+export { EJS_BlockCache, EJS_StreamFile, EJS_ConcatFile, EJS_LazyFile, EJS_SeekIndex, EJS_SeekIndex2, EJS_InflateFile, EJS_LzmaFolder, EJS_RarGroup, EJS_FolderMemberFile, EJS_SliceFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };
