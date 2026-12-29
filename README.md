@@ -3,6 +3,11 @@
   <img width="560" src="docs/logo/emulatorstream-light.svg#gh-light-mode-only" alt="EmulatorStream.js">
 </p>
 
+<p align="center">
+  <a href="https://discord.gg/9PCazb7r4u"><img src="https://img.shields.io/discord/1587481697547591805?label=Discord&logo=discord&logoColor=white&color=5865F2" alt="Join the EmulatorStream.js Discord"></a>
+  <a href="https://github.com/NemeZisUK/emulatorstream/releases"><img src="https://img.shields.io/github/v/release/NemeZisUK/emulatorstream?label=release" alt="Latest release"></a>
+</p>
+
 # EmulatorStream.js
 
 **Play disc and disk games in the browser without downloading them first.** EmulatorStream.js is a browser emulator
@@ -14,6 +19,9 @@ next to your current `data/` folder, run `check-install.mjs` to see if your page
 line. Going back is the same line. See [Switching from EmulatorJS](docs/upgrading.md).
 
 Status: **0.6.0** (69 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
+
+**Community:** questions, setups and ideas on the [EmulatorStream.js Discord](https://discord.gg/9PCazb7r4u). Bugs
+that need a code change are best opened as [GitHub issues](https://github.com/NemeZisUK/emulatorstream/issues) too.
 
 ## Why it was made
 
