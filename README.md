@@ -18,7 +18,7 @@ now. Nothing downloads up front, and **no copy of the game is kept on the device
 next to your current `data/` folder, run `check-install.mjs` to see if your pages need anything, and switch with one
 line. Going back is the same line. See [Switching from EmulatorJS](docs/upgrading.md).
 
-Status: **0.6.0** (69 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
+Status: **0.7.0** (72 cores), see [Releases](https://github.com/NemeZisUK/emulatorstream/releases). Licence: **GPLv3**.
 
 **Community:** questions, setups and ideas on the [EmulatorStream.js Discord](https://discord.gg/9PCazb7r4u). Bugs
 that need a code change are best opened as [GitHub issues](https://github.com/NemeZisUK/emulatorstream/issues) too.
@@ -53,8 +53,9 @@ on the device when you close the page.
 - **Manifests (optional):** a small JSON file describes a multi-file game (discs, tracks, BIOS, index, launch hint)
   and can carry auto disc-swap rules that change disc when the game reads a given spot. Built with `manifest.mjs`
   ([streaming-protocol.md](docs/streaming-protocol.md)).
-- **Archives:** files inside zips are streamed in place, not unpacked first. 7z and RAR/RAR5 games are unpacked
-  in memory (any 7z method incl. Deflate/BZip2).
+- **Archives:** files inside zips, 7z and RAR5 archives (split ones too: `.7z.001`, `.part1.rar`) are streamed in
+  place, not unpacked first. Big LZMA/LZMA2 and RAR5 members stream through a seek index decoded by the player's own
+  restartable decoders; other 7z methods and RAR4 are unpacked in memory (any 7z method incl. Deflate/BZip2).
 - **Seek index files (`.esidx`) for ISOs inside zips:** a compressed zip normally has to be read from the start, so
   jumping to the end of a zipped CD image means downloading everything before it. A small `<zip>.esidx` file (about
   6 % of the zip's size) stores restart points, so the emulator can jump straight to any part of the image. The zip
@@ -62,7 +63,9 @@ on the device when you close the page.
   writes into your game folder). The reference server and RomM add-on build them automatically in the background
   the first time a game is played (first play works without one, later plays are fast); zips with nothing to index get
   a tiny `<zip>.esidx.none` marker so they aren't checked again. Example: Full Throttle went from 253 MB downloaded
-  (and frozen) to its intro at 28 MB. See [seek-index.md](docs/seek-index.md).
+  (and frozen) to its intro at 28 MB. 7z and RAR5 get a v2 index (decoder checkpoints every 1 MiB plus the history
+  they need, 10-48 % of the archive) built the same ways. See [seek-index.md](docs/seek-index.md) and
+  [seek-index-v2.md](docs/seek-index-v2.md).
 - **Cartridge and home-computer systems** load as normal (see the full list below).
 - **Fallback rules and settings:** each file is streamed, fetched on demand or loaded whole depending on its size and
   type; a RAM budget gives a clear "too big" error instead of a crash, a slow-connection notice warns before a bad
@@ -100,7 +103,8 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
 | Commodore | **Amiga**, **Amiga CD32**, **CDTV**, C64, C128, VIC-20, Plus/4 and C16, PET | PUAE; VICE (x64, x64sc, x128, xvic, xplus4, xpet) |
 | Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), **800 / XL / XE** ★² (disks, carts, tapes; free AltirraOS built in), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Atari800 ★²; Stella 2014, a5200 + Atari800², ProSystem, Handy, Virtual Jaguar |
-| Sharp | **X68000** ★ | px68k ★ |
+| Sharp | **X68000** ★, **X1 / X1 turbo** ★⁵ (disks; tape images don't load yet) | px68k ★; X Millennium ★⁵ |
+| NEC computers | **PC-98** ★⁵ (floppy and hard disk images; CD-only sets need a DOS boot disk), **PC-88** ★⁵ | Neko Project II kai ★⁵; QUASI88 ★⁵ |
 | PC | **DOS** (zipped games and CD images, launch hints, seek index) | DOSBox Pure |
 | Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹, **SAM Coupé** ★⁴ (ROM built in, no save states), **Enterprise 64/128** ★⁴ (ROMs built in), **Thomson MO5 / TO7-TO9** ★⁴ (ROMs built in; add `_mo5` or `_to8` etc. to the file name to pick the model, TO8 otherwise) | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹; SimCoupe ★⁴; ep128emu ★⁴; Theodore ★⁴ |
 | Other consoles | WonderSwan / Color, ColecoVision, Intellivision¹ (your own `exec.bin` + `grom.bin`), Vectrex ★³, Odyssey² / Videopac ★³ (your own `o2rom.bin`), Channel F ★³ (your own `sl31253.bin` + `sl31254.bin`), Watara Supervision ★³, Mega Duck ★³, Uzebox ★³ | Beetle Cygne; Gearcoleco; FreeIntv¹; vecx ★³; O2EM ★³; FreeChaF ★³; Potator ★³; SameDuck ★³; Uzem ★³ |
@@ -116,6 +120,9 @@ if you need them).
 
 ⁴ New in 0.5.0. SameBoy and Mesen are accuracy-focused cores for Game Boy / Color and NES / Famicom (Mesen
 needs your own `disksys.rom` for Famicom Disk System games).
+
+⁵ New in 0.7.0. Each needs your own system ROMs (see [bios.md](docs/bios.md)); parts of the PC-98 and PC-88 sound
+code are non-commercial only (`THIRD_PARTY.md`).
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.
@@ -183,8 +190,9 @@ can throttle bandwidth, add latency or turn Range off, to try slow links (don't 
 - Tested in Edge, Chrome and Firefox on Windows and Chrome on Android. Safari and iOS haven't been tested.
 - Below about 3 Mbit/s, FMV on 2x CD systems stalls, and large zips take 40-50 s to start at 2 Mbit/s.
 - IPF disks are read-only: in-game writes to an IPF disk are lost (save states still work).
-- 7z and RAR games are unpacked in memory, not streamed. Password protected archives, multi-part RAR
-  (`.part1.rar`, ...) and Deflate64 inside 7z aren't supported.
+- 7z archives with PPMd, BZip2, Deflate64, BCJ2 or big BCJ folders, and RAR4, are unpacked in memory, not streamed.
+  Password protected archives aren't supported. Big compressed 7z/RAR members stream only once the server has a
+  seek index; until then they load whole (or the player waits, with Wait for Server Index on).
 - YabaSanshiro finds RetroAchievements games but can't unlock them (the yabause Saturn core can).
 - More in [testing.md](docs/testing.md) "Known limits".
 
