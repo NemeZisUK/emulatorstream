@@ -194,10 +194,29 @@ export function zipWorthMembers(zip) {
     return files.length > 1 || files.some((e) => DISC_IMAGE_RE.test(e.name));
 }
 
-// Every member of the zip index is stored or Deflate with known offsets
+// 7z coder chains the player decodes itself: big folders through a seek index (lzma, lzma2), small ones whole
+const SEVENZ_INDEXED = new Set(["lzma", "lzma2"]);
+const SEVENZ_WHOLE = new Set(["lzma", "lzma2", "bcj+lzma", "bcj+lzma2"]);
+
+function sevenZipMemberUsable(zip, e) {
+    if (!Array.isArray(zip.folders) || !Number.isInteger(e.folder) || !Number.isInteger(e.folderOffset) || !Number.isInteger(e.size)) return false;
+    const f = zip.folders[e.folder];
+    return !!(f && SEVENZ_WHOLE.has(e.method) && (SEVENZ_INDEXED.has(e.method) || f.unpackSize < BIG_MEMBER));
+}
+
+// Every member of the zip index is stored or Deflate with known offsets (7z: or in a folder the player decodes)
 export function zipIndexUsable(zip) {
     return !!(zip && Array.isArray(zip.entries) && zip.entries.length &&
-        zip.entries.every((e) => typeof e.name === "string" && (e.name.endsWith("/") || ((e.method === 0 || e.method === 8) && Number.isInteger(e.dataOffset) && Number.isInteger(e.csize) && Number.isInteger(e.size)))));
+        zip.entries.every((e) => typeof e.name === "string" && (e.name.endsWith("/") ||
+            ((e.method === 0 || e.method === 8) && Number.isInteger(e.dataOffset) && Number.isInteger(e.csize) && Number.isInteger(e.size)) ||
+            (zip.kind === "7z" && sevenZipMemberUsable(zip, e)))));
+}
+
+// Big 7z folders that need seek index checkpoints to stream (folder numbers)
+export function sevenZipBigFolders(zip) {
+    if (!zip || zip.kind !== "7z" || !Array.isArray(zip.folders)) return [];
+    const used = new Set(zip.entries.filter((e) => typeof e.method === "string" && Number.isInteger(e.folder)).map((e) => e.folder));
+    return [...used].filter((i) => zip.folders[i].unpackSize >= BIG_MEMBER).sort((a, b) => a - b);
 }
 
 // Boot zip whose members are mounted one by one (streaming-protocol.md §2.5.3)
@@ -205,9 +224,9 @@ export function zipMembersMode(f, bootArchive, config = {}) {
     return !!(bootArchive && config.zipMembers !== false && f.stream && f.size > 0 && isMemberArchive(f.path) && zipIndexUsable(f.zip));
 }
 
-// Members mode only looks up a seek index when a big Deflate member would need one
+// Members mode only looks up a seek index when a big Deflate member (or big 7z folder) would need one
 export function needsSeekIndex(zip) {
-    return !!(zip && Array.isArray(zip.entries) && zip.entries.some((e) => e.method === 8 && e.size >= BIG_MEMBER));
+    return !!(zip && Array.isArray(zip.entries) && (zip.entries.some((e) => e.method === 8 && e.size >= BIG_MEMBER) || sevenZipBigFolders(zip).length));
 }
 
 /**
@@ -216,6 +235,10 @@ export function needsSeekIndex(zip) {
  */
 export function memberMode(e, hasPoints) {
     if (e.method === 0) return { mode: "stream", reason: "stored member, read by Range inside the zip" };
+    if (typeof e.method === "string") {
+        if (hasPoints) return { mode: "stream", reason: "7z " + e.method + " member, decoded from seek index checkpoints" };
+        return { mode: "ondemand", reason: "7z " + e.method + " member in a small folder, unpacked before start" };
+    }
     if (e.size >= BIG_MEMBER && hasPoints) return { mode: "stream", reason: "big Deflate member, inflated from seek index restart points" };
     if (e.size >= BIG_MEMBER) return { mode: "ondemand", big: true, reason: "big Deflate member with no seek index, fetched whole" };
     return { mode: "ondemand", reason: "small Deflate member, fetched on first read" };

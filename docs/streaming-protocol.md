@@ -370,18 +370,22 @@ Each member is given to the core as its own file at the member's path:
 - Only stored and Deflate members; a zip with any other method loads whole as before.
 
 #### 2.5.4 7z and RAR5 by URL
-A plain `EJS_gameUrl` ending in `.7z` or `.rar` gets the same treatment when every member can be read without a
-decoder. The player reads the member list by Range (no manifest or server help needed):
+A plain `EJS_gameUrl` ending in `.7z` or `.rar` gets the same treatment when every member can be read by Range or
+with the player's own decoders. The player reads the member list by Range (no manifest or server help needed):
 
 - **7z:** the 32-byte signature header, then the end header in one more request (LZMA-packed headers are unpacked in
   the player). A member alone in a Copy folder, or several members in one Copy folder, is read by Range like a stored
   zip member; a member alone in a Deflate folder is handled like a Deflate zip member.
+- **7z LZMA / LZMA2:** folders under 8 MiB (also BCJ + LZMA/LZMA2) are fetched and unpacked before the start. Bigger
+  LZMA/LZMA2 folders stream through a v2 seek index (`<archive URL>.esidx`, looked up the same way as a zip's, see
+  [seek-index-v2.md](seek-index-v2.md)): each read decodes from the nearest checkpoint. Without an index the archive
+  loads whole, because the whole-archive unpacker is faster than decoding it in the page.
 - **RAR5:** the file headers come from the quick open record that `rar` writes near the end by default (2-4 requests);
   headers it lacks, or archives without one, are found by walking the block headers. Stored (`-m0`) members that
   aren't encrypted are read by Range.
-- A 7z or RAR with compressed members (LZMA, LZMA2, PPMd, BZip2, RAR5 compression), encrypted headers or members,
-  several volumes, or RAR4 loads whole and is unpacked as before. Seek indexes for those are designed in
-  [seek-index-v2.md](seek-index-v2.md) and not built yet.
+- A 7z with other coders (PPMd, BZip2, Deflate64, BCJ2, big BCJ folders), a RAR with compressed members, encrypted
+  headers or members, several volumes, or RAR4 loads whole and is unpacked as before. Their seek indexes are designed
+  in [seek-index-v2.md](seek-index-v2.md) and not built yet.
 
 ### 2.6 Auth
 The protocol carries no passwords. Three options, chosen by the host:

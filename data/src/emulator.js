@@ -8,7 +8,8 @@ import { EJS_SETUP } from "./setup.js";
 import { Netplay } from "./netplay.js";
 import { EJS_Frontend } from "./frontend.js";
 import { EJS_Stream, EJS_StreamError } from "./stream.js";
-import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
+import { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_SeekIndex2, EJS_InflateFile, EJS_LzmaFolder, EJS_FolderMemberFile, EJS_SliceFile, mountStreamFile } from "./streamfs.js";
+import { decodeFolderWhole } from "./archive7z.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
 import { DRIVE_CORES, EJS_DriveTracker, discLabels, discFileState, parseM3u, stepIndex, discWord, CONTROL_COUNT } from "./discmenu.js";
 import * as POLICY from "./streampolicy.js";
@@ -637,6 +638,19 @@ class EmulatorJS {
             if (plan.zipIndex && cfg.streamGameUrl !== true && !this.zipWorthMembers(s.files[0].zip)) {
                 if (this.debug) console.log("[EJS STREAM] " + s.boot + " holds one cartridge image; loading it whole");
                 return fits({ status: 206, size: s.files[0].size }, "zip holds one cartridge image");
+            }
+            // Big compressed 7z folders stream only through a seek index; without one the whole-archive unpacker is faster
+            if (POLICY.sevenZipBigFolders(s.files[0].zip).length) {
+                const where = this.seekIndexLocation();
+                let added = false;
+                if (where !== null) {
+                    try {
+                        added = await s.addSeekIndex(s.boot, null, { wait: false, url: where });
+                    } catch (e) {
+                        if (this.debug) console.log("[EJS STREAM] No seek index:", e);
+                    }
+                }
+                if (!added) return fits({ status: 206, size: s.files[0].size }, "7z with big compressed folders and no seek index, loaded whole");
             }
             this.stream = s;
         } catch (e) {
@@ -1836,14 +1850,42 @@ class EmulatorJS {
         onBytes(Math.min(f.size, s.blockSize));
         this.streamFiles.push(zip);
         let index = null;
+        const is7z = f.zip.kind === "7z";
         const idxFile = s.files.find((x) => x.path === f.path + ".esidx");
         if (idxFile) {
             const isf = await EJS_StreamFile.open(s, idxFile, this.streamCache, { debug: this.debug, randomAccess: true });
             if (isf) {
-                index = EJS_SeekIndex.load(isf, f.size);
+                index = is7z ? EJS_SeekIndex2.load(isf, f.size, f.zip.headerCrc) : EJS_SeekIndex.load(isf, f.size);
                 this.streamFiles.push(isf);
             }
-            if (!index) console.warn("[EJS STREAM] Seek index " + idxFile.path + " doesn't match the zip; big members load whole");
+            if (!index) console.warn("[EJS STREAM] Seek index " + idxFile.path + " doesn't match the archive; big members load whole");
+        }
+        // 7z: indexed folders stream through checkpoints, the other compressed folders are unpacked before start
+        const folders = new Map();
+        if (is7z) {
+            const used = [...new Set(f.zip.entries.filter((e) => typeof e.method === "string").map((e) => e.folder))];
+            const whole = [];
+            for (const fi of used) {
+                const st = index ? index.stream(fi) : null;
+                if (st && st.unpackSize === f.zip.folders[fi].unpackSize) folders.set(fi, { lzma: new EJS_LzmaFolder(zip, index, st, this.streamCache, { debug: this.debug }), first: true });
+                else whole.push(fi);
+            }
+            const packedOf = (fi) => f.zip.folders[fi].packSizes[0];
+            addTotal(whole.reduce((n, fi) => n + packedOf(fi), 0));
+            for (const fi of whole) {
+                const fo = f.zip.folders[fi];
+                this.frontend.setLoadingText("Unpacking game archive");
+                const packed = await s.readRange(f, fo.packOffset, packedOf(fi));
+                onBytes(packed.length);
+                let bytes;
+                try {
+                    bytes = decodeFolderWhole(fo, packed);
+                } catch (e) {
+                    if (this.debug) console.warn("[EJS STREAM] 7z folder " + fi + ": " + e.message);
+                    throw new EJS_StreamError("A game file from the server is damaged (zip data or checksum wrong).", "corrupt");
+                }
+                folders.set(fi, { bytes });
+            }
         }
         const FS = this.gameManager.FS;
         const names = [];
@@ -1861,6 +1903,24 @@ class EmulatorJS {
             }
             let sf = null;
             let kind = "";
+            if (is7z && typeof e.method === "string") {
+                const fo = folders.get(e.folder);
+                const m = POLICY.memberMode(e, !!fo.lzma);
+                this.noteStream(f.path + "/" + name, m.mode, m.reason, { member: true, size: e.size });
+                this.makeStreamDirs(name);
+                names.push(name);
+                if (!fo.lzma) {
+                    FS.writeFile("/" + name, fo.bytes.subarray(e.folderOffset, e.folderOffset + e.size));
+                    if (this.debug) console.log("[EJS STREAM] 7z member " + name + " (" + e.size + " bytes, " + e.method + ", unpacked)");
+                    continue;
+                }
+                sf = new EJS_FolderMemberFile(fo.lzma, name, e, fo.first);
+                fo.first = false;
+                mountStreamFile(FS, "/" + name, sf, (err) => this.onStreamError(err));
+                this.streamFiles.push(sf);
+                if (this.debug) console.log("[EJS STREAM] 7z member " + name + " (" + e.size + " bytes, " + e.method + ", streamed from " + fo.lzma.points.length + " checkpoints)");
+                continue;
+            }
             const points = e.method === 8 && e.size >= POLICY.BIG_MEMBER && index ? index.points(e) : null;
             const m = POLICY.memberMode(e, !!points);
             if (e.method === 0) {

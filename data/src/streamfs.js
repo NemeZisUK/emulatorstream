@@ -5,6 +5,8 @@
 import { EJS_StreamError, parseContentRange, ifRangeValue } from "./stream.js";
 import { inflateRaw, crc32 } from "./inflate.js";
 import { HEAD_MIN_SIZE } from "./streampolicy.js";
+import { LzmaStream } from "./lzmastream.js";
+import { HEADER2, STREAM2, POINT2, BLOCK2, ARCHIVE_7Z, parseHeader2, parseStreams2, parsePoints2, parseBlocks2, parseBlockList, forEachRun, streamProps } from "./seekindex2.js";
 
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 const DEFAULT_PAGE = 32 * 1024;
@@ -1037,6 +1039,232 @@ class EJS_InflateFile {
     }
 }
 
+// Pool blocks closer together than this in the index file are fetched in one request
+const POOL_SPAN_GAP = 512 * 1024;
+
+/**
+ * Seek index v2 for a 7z (docs/seek-index-v2.md) read through a random-access stream file: header and stream table
+ * at load, a stream's checkpoints on first use, state blobs and pool blocks when a checkpoint is used.
+ */
+class EJS_SeekIndex2 {
+    // Returns null when the file isn't a v2 index for this archive (size and end header CRC must match)
+    static load(sf, archiveSize, headerCrc) {
+        if (sf.size < HEADER2) return null;
+        const h = parseHeader2(readFully(sf, 0, HEADER2));
+        if (!h || h.kind !== ARCHIVE_7Z || h.archiveSize !== archiveSize) return null;
+        if (headerCrc !== undefined && h.headerCrc !== headerCrc >>> 0) return null;
+        if (h.streamTableOfs + h.streamCount * STREAM2 > sf.size || h.blockTableOfs + h.blockCount * BLOCK2 > sf.size) return null;
+        const streams = parseStreams2(readFully(sf, h.streamTableOfs, h.streamCount * STREAM2), h.streamCount);
+        return new EJS_SeekIndex2(sf, h, streams);
+    }
+
+    constructor(sf, h, streams) {
+        this.sf = sf;
+        this.h = h;
+        this.streams = streams;
+        this.blockTable = null;
+        this.id = nextFileId++;
+        this.blockFetches = 0;
+        this.poolRequests = 0;
+    }
+
+    // Stream entry of a 7z folder with its checkpoints, or null when the index has none for it
+    stream(folder) {
+        const s = this.streams.find((x) => x.folder === folder);
+        if (!s) return null;
+        if (!s.points) {
+            if (s.pointsOfs + s.count * POINT2 > this.sf.size) return null;
+            s.points = parsePoints2(readFully(this.sf, s.pointsOfs, s.count * POINT2), s.count);
+        }
+        return s;
+    }
+
+    state(p) {
+        return inflateRaw(readFully(this.sf, p.stateOfs, p.stateLen), p.stateRaw);
+    }
+
+    // Writes the history for checkpoint p into decoder d's ring: the pool blocks it lists (kept in the block cache)
+    restore(p, d, cache) {
+        if (!this.blockTable) this.blockTable = parseBlocks2(readFully(this.sf, this.h.blockTableOfs, this.h.blockCount * BLOCK2), this.h.blockCount);
+        const list = parseBlockList(readFully(this.sf, p.blocksOfs, p.blocksLen));
+        const key = (k) => "pool:" + this.id + ":" + k;
+        const raws = new Map();
+        const missing = [];
+        for (const k of list) {
+            if (k >= this.blockTable.length) throw new EJS_StreamError(CORRUPT, "corrupt");
+            const hit = cache.get(key(k));
+            if (hit) raws.set(k, hit);
+            else missing.push(k);
+        }
+        // Missing blocks in as few requests as possible: neighbours in the file share one
+        for (let i = 0; i < missing.length;) {
+            let j = i;
+            const first = this.blockTable[missing[i]];
+            while (j + 1 < missing.length) {
+                const a = this.blockTable[missing[j]], b = this.blockTable[missing[j + 1]];
+                if (b.ofs - (a.ofs + a.packed) > POOL_SPAN_GAP) break;
+                j++;
+            }
+            const last = this.blockTable[missing[j]];
+            const span = readFully(this.sf, first.ofs, last.ofs + last.packed - first.ofs);
+            this.poolRequests++;
+            for (let m = i; m <= j; m++) {
+                const b = this.blockTable[missing[m]];
+                const blob = span.subarray(b.ofs - first.ofs, b.ofs - first.ofs + b.packed);
+                const raw = b.packed === b.size ? blob.slice() : inflateRaw(blob, b.size);
+                cache.put(key(missing[m]), raw);
+                raws.set(missing[m], raw);
+                this.blockFetches++;
+            }
+            i = j + 1;
+        }
+        for (const k of list) {
+            const raw = raws.get(k);
+            forEachRun(raw, (at, len, off) => d.putHistory(at, raw, off, len));
+        }
+    }
+}
+
+/**
+ * Output of one 7z LZMA/LZMA2 folder, read through seek index v2 checkpoints. The output between two checkpoints is
+ * decoded once when first read and kept in the shared block cache; reading on continues with the same decoder, a
+ * jump restarts it from the checkpoint's state and dictionary history. Members are EJS_FolderMemberFile views.
+ */
+class EJS_LzmaFolder {
+    constructor(archiveFile, index, stream, cache, opts = {}) {
+        this.zip = archiveFile;
+        this.index = index;
+        this.s = stream;
+        this.cache = cache;
+        this.id = nextFileId++;
+        this.size = stream.unpackSize;
+        this.points = [{ out: 0, in: 0, checkLen: 0 }].concat(stream.points);
+        this.props = streamProps(stream);
+        this.dec = null;
+        this.decAt = -1;
+        // Output offset of the decoder's last restart (0 = decoded from the start, so its ring is complete)
+        this.restartAt = 0;
+        this.debug = !!opts.debug;
+        this.error = null;
+        this.stats = { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0, inflated: 0, inflateMs: 0, windowFetches: 0, restarts: 0 };
+    }
+
+    key(k) {
+        return this.id + ":" + k;
+    }
+
+    interval(pos) {
+        let lo = 0, hi = this.points.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (this.points[mid].out <= pos) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
+    }
+
+    fail(message, kind) {
+        this.error = new EJS_StreamError(message, kind);
+        throw this.error;
+    }
+
+    chunk(k) {
+        const hit = this.cache.get(this.key(k));
+        if (hit) return hit;
+        const a = this.points[k], b = this.points[k + 1] || null;
+        const end = b ? b.out : this.size;
+        const s = this.s;
+        const t0 = now();
+        let out = null;
+        try {
+            let d = this.dec;
+            const before = this.index.blockFetches;
+            if (!d || this.decAt !== k) {
+                if (k === 0 || !d) d = new LzmaStream(s.kind, this.props, this.size, { extra: s.maxSegment });
+                if (k > 0) {
+                    d.importState(this.index.state(a), a.out, a.in);
+                    this.index.restore(a, d, this.cache);
+                }
+                this.restartAt = a.out;
+                this.stats.restarts++;
+            } else if (a.out - d.dictSize < this.restartAt) {
+                // Reading on soon after a restart: the ring only has the history the previous stretch needed
+                this.index.restore(a, d, this.cache);
+            }
+            this.stats.windowFetches += this.index.blockFetches - before;
+            const inEnd = b ? b.in : s.packSize;
+            d.setInput(readFully(this.zip, s.packOffset + a.in, inEnd - a.in), a.in);
+            d.decodeTo(end);
+            if (d.total !== end || (b && d.ip !== b.in)) throw new Error("decoder stopped at " + d.total + "/" + d.ip + ", expected " + end + "/" + (b ? b.in : "end"));
+            out = d.copyOut(a.out, end);
+            this.dec = d;
+            this.decAt = k + 1;
+        } catch (err) {
+            if (err instanceof EJS_StreamError) throw err;
+            this.dec = null;
+            this.decAt = -1;
+            if (this.debug) console.warn("[EJS STREAM] 7z folder " + s.folder + " @" + a.out + ": " + err.message);
+            this.fail(CORRUPT, "corrupt");
+        }
+        this.stats.inflateMs += now() - t0;
+        this.stats.inflated += out.length;
+        if (a.checkLen && crc32(out.subarray(0, a.checkLen)) !== a.checkCrc) {
+            if (this.debug) console.warn("[EJS STREAM] 7z folder " + s.folder + " checkpoint " + k + " @" + a.out + ": check CRC mismatch");
+            this.dec = null;
+            this.decAt = -1;
+            this.fail(CORRUPT, "corrupt");
+        }
+        this.cache.put(this.key(k), out);
+        return out;
+    }
+
+    read(pos, out, length) {
+        if (this.error) throw this.error;
+        if (this.zip.error) throw this.zip.error;
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        let done = 0;
+        while (done < n) {
+            const p = pos + done;
+            const k = this.interval(p);
+            const c = this.chunk(k);
+            const off = p - this.points[k].out;
+            const take = Math.min(c.length - off, n - done);
+            out.set(c.subarray(off, off + take), done);
+            done += take;
+        }
+        return n;
+    }
+}
+
+// One member of a 7z folder read through EJS_LzmaFolder
+class EJS_FolderMemberFile {
+    constructor(folder, path, entry, shareStats) {
+        this.folder = folder;
+        this.zip = folder.zip;
+        this.file = { path };
+        this.offset = entry.folderOffset;
+        this.size = entry.size;
+        this.error = null;
+        this.onRead = null;
+        this.trace = null;
+        this.bytesPerMs = 0;
+        this.rttMs = 0;
+        // Folder counters are reported once, through the folder's first member
+        this.stats = shareStats ? folder.stats : { reads: 0, syncRequests: 0, syncBytes: 0, syncMs: 0, syncMaxMs: 0, syncSlow: 0, aheadRequests: 0, aheadBytes: 0, aheadCancelled: 0 };
+    }
+
+    read(pos, out, length) {
+        if (this.folder.error) throw this.folder.error;
+        if (pos >= this.size || length <= 0) return 0;
+        const n = Math.min(length, this.size - pos);
+        this.stats.reads++;
+        if (this.onRead) this.onRead(pos, n);
+        if (this.trace && this.trace.length < TRACE_MAX) this.trace.push([Math.round(now()), pos, n]);
+        return this.folder.read(this.offset + pos, out, n);
+    }
+}
+
 // A stored (uncompressed) member of a streamed zip: reads go straight to its bytes inside the zip
 class EJS_SliceFile {
     constructor(zipFile, path, entry) {
@@ -1133,4 +1361,4 @@ function mountStreamFile(FS, path, sfile, onError) {
     return node;
 }
 
-export { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_InflateFile, EJS_SliceFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };
+export { EJS_BlockCache, EJS_StreamFile, EJS_LazyFile, EJS_SeekIndex, EJS_SeekIndex2, EJS_InflateFile, EJS_LzmaFolder, EJS_FolderMemberFile, EJS_SliceFile, mountStreamFile, xhrSyncGet, DEFAULT_CACHE_BYTES };

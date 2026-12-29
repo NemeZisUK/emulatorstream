@@ -1,5 +1,6 @@
 // 7z member index read by Range: signature header, then the (usually LZMA-packed) end header.
 import { decodeLzma, decodeLzma2 } from "./lzma.js";
+import { bcjX86Decode } from "./bcj.js";
 
 const SIGNATURE = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
 const MAX_HEADER = 64 * 1024 * 1024;
@@ -245,6 +246,31 @@ function decodeFolder(folder, packed) {
     throw new Bad7z("7z header packed with " + c.method);
 }
 
+// Coder chains decodeFolderWhole handles (7-Zip display order)
+const WHOLE_CHAINS = new Set(["lzma", "lzma2", "bcj+lzma", "bcj+lzma2"]);
+
+function canDecodeWhole(folder) {
+    return folder.packSizes.length === 1 && WHOLE_CHAINS.has(folder.coders.map((c) => c.method).reverse().join("+"));
+}
+
+/**
+ * Decodes a whole folder (as listed in read7zIndex's `folders`) from its packed bytes: LZMA or LZMA2, optionally
+ * followed by BCJ x86.
+ */
+function decodeFolderWhole(folder, packed) {
+    if (!canDecodeWhole(folder)) throw new Bad7z("7z folder coders not supported here");
+    let outIndex = 0, coder = null;
+    for (const c of folder.coders) {
+        if (c.method === "lzma" || c.method === "lzma2") { coder = c; break; }
+        outIndex += c.numOut;
+    }
+    const size = folder.unpackSizes[outIndex];
+    const props = Uint8Array.from(coder.props.match(/../g) || [], (x) => parseInt(x, 16));
+    const out = coder.method === "lzma" ? decodeLzma(props, packed, size) : decodeLzma2(packed, size);
+    if (folder.coders.length === 2) bcjX86Decode(out);
+    return out;
+}
+
 /**
  * Member index of a 7z archive. read(start, length) → Uint8Array. Returns
  * { kind: "7z", entries, folders, solid, requests } or null when it isn't a 7z that can be indexed (encrypted header,
@@ -261,7 +287,8 @@ async function read7zIndex(read, size) {
     for (let i = 0; i < 6; i++) if (sig[i] !== SIGNATURE[i]) return null;
     const sv = new DataView(sig.buffer, sig.byteOffset, 32);
     const nextOffset = Number(sv.getBigUint64(12, true)), nextSize = Number(sv.getBigUint64(20, true));
-    if (nextSize === 0) return { kind: "7z", entries: [], folders: [], solid: false, requests };
+    const headerCrc = sv.getUint32(28, true);
+    if (nextSize === 0) return { kind: "7z", entries: [], folders: [], solid: false, requests, headerCrc };
     const headerAt = 32 + nextOffset;
     if (nextSize > MAX_HEADER || headerAt + nextSize > size) return null;
     const tailStart = Math.max(32, headerAt - TAIL_READ);
@@ -299,7 +326,7 @@ async function read7zIndex(read, size) {
                 throw new Bad7z("unexpected 7z header field " + id);
             }
         }
-        return { kind: "7z", ...buildEntries(si, files, size), requests };
+        return { kind: "7z", ...buildEntries(si, files, size), requests, headerCrc };
     } catch (e) {
         if (e instanceof Bad7z || e.name === "LzmaError") return null;
         throw e;
@@ -355,4 +382,4 @@ function buildEntries(si, files, size) {
     return { entries, folders, solid };
 }
 
-export { read7zIndex, CODERS };
+export { read7zIndex, decodeFolderWhole, canDecodeWhole, CODERS };

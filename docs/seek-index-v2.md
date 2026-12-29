@@ -1,7 +1,9 @@
-# Seek index v2 for 7z and RAR (design, not built yet)
+# Seek index v2 for 7z and RAR
 
-Status: design for step 27. Zip indexes (format v1, [seek-index.md](seek-index.md)) are unchanged. When v2 is
-built, this file is merged into seek-index.md.
+Status (step 27): **7z LZMA / LZMA2 built** (builder `tools/emulatorstream/seekindex7z.mjs`, decoder
+`data/src/lzmastream.js`, layout `data/src/seekindex2.js`, player `EJS_SeekIndex2` + `EJS_LzmaFolder` in
+`data/src/streamfs.js`). RAR5, PPMd and BCJ filter checkpoints are still to come. Zip indexes (format v1,
+[seek-index.md](seek-index.md)) are unchanged. When v2 is complete, this file is merged into seek-index.md.
 
 ## Why v1 doesn't carry over
 
@@ -38,6 +40,12 @@ pool is xz-compressed in 64 KiB blocks. **Fetch** = data a jump downloads on ave
 
 Storing a separate window per checkpoint instead of the pool came out about twice as big at every spacing.
 
+**Built (cp3), Full Throttle 7z LZMA2 at 1 MiB:** 579 checkpoints, 176 MiB of history, index 139 MB (48 % of the
+archive), built in 72 s on CT 128 (decoding is the limit, about 9-18 MB/s in Node). The prototype's 28 % counted
+only the pool and states, packed with xz; the built index also carries the pools' run directories and packs the pool
+with deflate (the player already has an inflater). A small LZMA encoder for the pool blocks is the next size win
+(the player already decodes raw LZMA).
+
 ## Which streams get checkpoints
 
 Only big ones, like zip: `--min-size MIB` (default 8, same option as zip). The test is per compressed stream (7z
@@ -68,34 +76,61 @@ Stored members never need one.
 | PPMd (7z PPMd7 / RAR PPMd) | the model memory and context pointers (compressed), range coder, escape/order state |
 | Stored (7z Copy, RAR `-m0`) | no checkpoints: members are read by Range directly |
 
-Checkpoints sit where the state is small and well defined: LZMA/LZMA2 between two symbols, RAR5 at a block start (a
-block header carries the table flag, so no Huffman tables are stored when the block defines new ones), and never in
-the middle of a RAR5 filter's range. Like v1, every checkpoint has a CRC-32 of the first 4 KiB it produces, so `verify`
-can test each one.
+Checkpoints sit where the state is small and well defined: LZMA/LZMA2 between two symbols (an LZMA2 checkpoint
+inside a chunk also stores the chunk's remaining output and input sizes; one between chunks needs no probability
+tables when the next chunk resets the state), RAR5 at a block start (a block header carries the table flag, so no
+Huffman tables are stored when the block defines new ones), and never in the middle of a RAR5 filter's range. Like
+v1, every checkpoint has a CRC-32 of the first 4 KiB it produces, so `verify` can test each one.
 
-## File format (version 2, little-endian, draft)
+### History pool (built)
+
+- The builder records every dictionary read of a stretch (match sources, the literal's match byte and previous byte)
+  that falls before the stretch's checkpoint, and pools those bytes in **4-byte granules**. A ring-sized table
+  remembers which granules of the last dictionary are pooled, so each byte goes into the pool once.
+- Pool bytes are appended in the order they are first needed, so a checkpoint mostly needs blocks written for the
+  checkpoints just before it (a few requests per jump).
+- Each **pool block** carries its own run directory (output offset + length of each run of bytes in it). A
+  checkpoint lists only the **pool blocks** it needs. On a restart the player writes every pooled byte of those blocks
+  that falls in the ring window before the checkpoint: extra bytes are real output, so they do no harm, and the
+  decoder never reads a byte that isn't there.
+- Each stream's history starts in a new pool block.
+- Reading on after a restart: the ring only holds the history the first stretch needed, so for one dictionary's
+  worth of output after a restart the player also writes the next checkpoint's pool blocks into the ring (they are
+  usually cached already).
+
+## File format (version 2, little-endian)
 
 ```
-Header
+Header (64 bytes)
   0  8  magic "ESIDX\0\2\0"
   8  8  archive size in bytes
   16 4  archive kind: 1 = zip (v1 points), 2 = 7z, 3 = RAR5, 4 = RAR4
-  20 4  CRC-32 of the archive's own header block (7z end header / RAR main header): wrong archive → index ignored
+  20 4  CRC-32 of the archive's own header block (7z: the end header CRC from the signature header)
   24 4  step in bytes (informational)
   28 4  stream count
-  32 8  pool offset in the index file
-  40 4  pool block size (65536)
+  32 8  pool block table offset (per block, 16 bytes: offset u64, packed size u32, unpacked size u32)
+  40 4  pool block size (65536 bytes of pool per block)
   44 4  pool block count
-  48 8  pool block table offset (per block: offset + packed size + unpacked size)
-Stream table (one per 7z folder / RAR solid group / RAR non-solid file)
-  packed offset + size in the archive, unpacked size, coder chain (method IDs + props), checkpoint count + offset
-Checkpoint
-  output offset, input offset (bytes or bits), state blob offset + length + kind, pool interval list
-  offset + count, CRC-32 + length of the first output bytes
-Pool interval list
-  delta-coded varints: (output offset of the history bytes, length, pool offset), sorted by output offset
-Pool
-  history bytes in output order, compressed per 64 KiB block with raw LZMA (the player already has that decoder)
+  48 8  stream table offset (64)
+  56 8  reserved
+Stream (64 bytes, one per 7z folder / RAR solid group / RAR non-solid file)
+  0 packed offset u64 (in the archive), 8 packed size u64, 16 unpacked size u64, 24 folder number u32,
+  28 kind u32 (1 = LZMA, 2 = LZMA2), 32 dictionary size u32, 36 props byte u32 (LZMA lc/lp/pb, LZMA2 dictionary
+  byte), 40 checkpoint count u32, 44 reserved, 48 checkpoint table offset u64, 56 longest stretch between
+  checkpoints u64 (the player's ring is dictionary + this)
+Checkpoint (56 bytes)
+  0 output offset u64, 8 input offset u64 (in the stream's packed data), 16 state offset u64, 24 state packed
+  length u32, 28 block list length u32, 32 block list offset u64, 40 check CRC-32 u32, 44 check length u32,
+  48 state unpacked length u32, 52 reserved
+State blob (deflate-raw)
+  56-byte header: version, kind, flags (probabilities / needs props / needs dictionary reset / range coder live),
+  lc, lp, pb, LZMA state, LZMA2 chunk type; rep0-3; range, code; dictionary start (f64); chunk input end (f64);
+  chunk bytes left (u32); then the probability tables as u16 (left out when the next LZMA2 chunk resets them)
+Block list (varints)
+  count, first block, then gaps to the next block
+Pool block (deflate-raw, or stored when packed size = unpacked size)
+  run count, per run: output offset (first as is, then a zigzag gap from the previous run's end) and length,
+  varints; then the runs' bytes in the same order
 ```
 
 Member → stream mapping is NOT duplicated: the player reads the 7z end header / RAR5 file headers by Range
@@ -109,19 +144,28 @@ members, and 11-13 for 45-102 members because `rar` leaves very small files out 
 ## Restarting at a checkpoint (player)
 
 1. Find the last checkpoint at or before the read in its stream.
-2. Range-fetch its state blob and the pool blocks its intervals touch, unpack them, and write each interval into the
-   dictionary ring at `offset % dictSize`. Everything else stays zero.
-3. Restore the decoder state, Range-fetch compressed input from the checkpoint's input offset, decode to the read
-   position, and keep decoding forward while reads stay sequential.
+2. Range-fetch its state blob and the pool blocks it lists (neighbouring blocks share one request), unpack them, and
+   write their runs into the dictionary ring at `offset % ringSize`. Everything else stays zero.
+3. Restore the decoder state, Range-fetch compressed input from the checkpoint's input offset to the next
+   checkpoint's, decode that stretch (kept in the block cache), and keep decoding forward while reads stay
+   sequential.
 
-Decoders: our own restartable LZMA/LZMA2, RAR5 and PPMd in the player (JS/wasm, like `inflate.js` for zip). libarchive
-and the 7-Zip SDK can't restore a saved state. The step 25 extract workers stay as the whole-archive path for
-archives without an index.
+Decoders: our own restartable LZMA/LZMA2 (built), RAR5 and PPMd in the player (JS, like `inflate.js` for zip).
+libarchive and the 7-Zip SDK can't restore a saved state. The step 25 extract workers stay as the whole-archive path
+for archives without an index.
+
+Player rules (built): a 7z URL whose folders are all Copy, LZMA, LZMA2 or (when small) BCJ + LZMA/LZMA2 opens in
+members mode. Folders under 8 MiB are unpacked before the start (`decodeFolderWhole`, with our BCJ x86 decoder).
+Bigger folders need the seek index: the player looks it up at once and loads the archive whole (step 25 worker)
+when there is none. Other coders (PPMd, BZip2, Deflate64, AES, BCJ2…) load whole.
 
 ## Building
 
-- Server: `seekindex.mjs build` / `build-all` / esindex `--auto-index` learn 7z and RAR, same files and folders as zip
-  (`<archive>.esidx`, `.esidx.none`), never written into the ROM library.
+- Server: `seekindex.mjs build` / `verify` / `info` take 7z files (built: `--step KIB`, default 1024, `--min-size
+  MIB`, default 8). `build-all` and esindex `--auto-index` learn 7z and RAR next (same files and folders as zip:
+  `<archive>.esidx`, `.esidx.none`, never written into the ROM library).
+- `verify` decodes each stream straight through once, then restarts from every Nth checkpoint and decodes to the next
+  one: the output must match and end exactly at the next checkpoint's input offset.
 - Browser: first play without a server index decodes the archive once and builds the index ("Preparing game for first
   play"), as it does for zip.
 - Split archives (`.7z.001…`, `.partN.rar`): the volumes are one logical file for the index; Range reads are mapped to

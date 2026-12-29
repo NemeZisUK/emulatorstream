@@ -246,7 +246,7 @@ await withServer(8794, [], async (gbase) => {
     eq(c && c.files[0].zip.entries.map((e) => e.name), ["Game.z64"], "fromUrl: cartridge zip directory");
     const nz = await EJS_Stream.fromUrl(base + "Big.zip", null, false);
     eq(nz && nz.files[0].zip, null, "fromUrl without zipIndex: no directory read");
-    // 7z / RAR5 by URL: stored members → members mode, compressed → null (load whole) with the index in result
+    // 7z / RAR5 by URL: stored and LZMA/LZMA2 members → members mode, other coders → null (load whole) with the index in result
     const sevenZip = ["C:\\Program Files\\7-Zip\\7z.exe", "/usr/bin/7z"].find((p) => fs.existsSync(p));
     const rar = ["C:\\Program Files\\WinRAR\\Rar.exe", "/usr/local/bin/rar"].find((p) => fs.existsSync(p));
     const arcSrc = path.join(tmp, "arc-src");
@@ -268,9 +268,14 @@ await withServer(8794, [], async (gbase) => {
             const iso = st.files[0].zip.entries.find((e) => e.name === "Game.iso");
             ok(raw.subarray(iso.dataOffset, iso.dataOffset + iso.csize).equals(fs.readFileSync(path.join(arcSrc, "Game.iso"))), "fromUrl: stored 7z iso bytes at dataOffset");
         }
-        const result = {};
-        eq(await EJS_Stream.fromUrl(base + "Packed.7z", null, false, { zipIndex: true, result }), null, "fromUrl: compressed 7z → null (load whole)");
-        ok(result.archive && result.archive.kind === "7z" && result.archive.entries.length === 2, "fromUrl: compressed 7z index kept in result");
+        const pk = await EJS_Stream.fromUrl(base + "Packed.7z", null, false, { zipIndex: true });
+        ok(pk && pk.files[0].zip && pk.files[0].zip.kind === "7z" && pk.files[0].zip.entries.every((e) => e.method === "lzma2"), "fromUrl: LZMA2 7z → member index (player decodes it)");
+        ok(pk && pk.files[0].zip.headerCrc === fs.readFileSync(path.join(zdir, "Packed.7z")).readUInt32LE(28), "fromUrl: 7z end header CRC kept");
+        if (spawnSync(sevenZip, ["a", "-t7z", "-m0=PPMd", path.join(zdir, "Ppmd.7z"), "."], { cwd: noiseSrc, stdio: "ignore" }).status === 0) {
+            const result = {};
+            eq(await EJS_Stream.fromUrl(base + "Ppmd.7z", null, false, { zipIndex: true, result }), null, "fromUrl: PPMd 7z → null (load whole)");
+            ok(result.archive && result.archive.kind === "7z" && result.archive.entries.length === 2, "fromUrl: PPMd 7z index kept in result");
+        }
     } else {
         console.log("SKIP 7z fromUrl cases (7-Zip not found)");
     }

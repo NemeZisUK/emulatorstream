@@ -2,9 +2,11 @@
 // EmulatorStream.js seek index tool: builds "<zip>.esidx" sidecars so a core can start inflating a big Deflate
 // zip member near any offset instead of from the start (docs/seek-index.md). The zip is only read, never written.
 //
-// node tools/emulatorstream/seekindex.mjs build <zip> [zip...] [options]
-//   --out-dir DIR     write <zip name>.esidx here (default: next to the zip)
-//   --step KIB        output distance between restart points (default 256)
+// 7z archives get a v2 index (decoder checkpoints + history pool, docs/seek-index-v2.md, seekindex7z.mjs).
+//
+// node tools/emulatorstream/seekindex.mjs build <zip|7z> [archive...] [options]
+//   --out-dir DIR     write <archive name>.esidx here (default: next to the archive)
+//   --step KIB        output distance between restart points (default 256 for zip, 1024 for 7z)
 //   --min-size MIB    only index Deflate members at least this big (default 8)
 //   --add-to FILE     add the index to this manifest (as a streamed "support" file next to the zip)
 //   --url URL         with --add-to: the index file's "url" (when it isn't served next to the zip)
@@ -20,6 +22,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { zipIndex } from "./manifest.mjs";
 import { isMain } from "./ismain.mjs";
+import { build7zIndex, verify7zIndex, info7z } from "./seekindex7z.mjs";
 
 export const MAGIC = Buffer.from("ESIDX\0\x01\0", "latin1");
 const WIN = 32768;
@@ -474,15 +477,17 @@ async function main(argv) {
     const [cmd, ...rest] = argv;
     const o = parseArgs(rest);
     if (cmd === "build") {
-        if (!o._.length) throw new Error("build: no zip given");
+        if (!o._.length) throw new Error("build: no archive given");
         for (const z of o._) {
             const out = path.join(o["out-dir"] ?? path.dirname(z), path.basename(z) + ".esidx");
             if (o["out-dir"]) fs.mkdirSync(o["out-dir"], { recursive: true });
             const t0 = Date.now();
             if (!o.quiet) console.error(path.basename(z));
-            const r = buildIndex(z, out, { stepKiB: o.step ? +o.step : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, quiet: o.quiet });
-            if (!r) { console.error(`  no Deflate member ≥ ${o["min-size"] ?? DEFAULT_MIN_SIZE_MIB} MiB, no index written`); continue; }
-            console.log(`${out}: ${(r.size / 1048576).toFixed(1)} MB (${(r.size / r.zipSize * 100).toFixed(1)} % of the zip), ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+            const opts = { stepKiB: o.step ? +o.step : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, mergeGap: o["merge-gap"] ? +o["merge-gap"] : undefined, quiet: o.quiet };
+            const is7z = /\.7z$/i.test(z);
+            const r = is7z ? await build7zIndex(z, out, opts) : buildIndex(z, out, opts);
+            if (!r) { console.error(`  no ${is7z ? "LZMA/LZMA2 folder" : "Deflate member"} ≥ ${o["min-size"] ?? DEFAULT_MIN_SIZE_MIB} MiB, no index written`); continue; }
+            console.log(`${out}: ${(r.size / 1048576).toFixed(1)} MB (${(r.size / r.zipSize * 100).toFixed(1)} % of the archive), ${((Date.now() - t0) / 1000).toFixed(0)} s`);
             if (o["add-to"]) addToManifest(o["add-to"], null, out, o.url);
         }
     } else if (cmd === "build-all") {
@@ -493,10 +498,16 @@ async function main(argv) {
         if (c.failed) process.exitCode = 1;
     } else if (cmd === "verify") {
         const z = o._[0];
-        const r = verifyIndex(z, o.index ?? z + ".esidx", o.every ? +o.every : 1);
+        const every = o.every ? +o.every : 1;
+        const r = /\.7z$/i.test(z) ? await verify7zIndex(z, o.index ?? z + ".esidx", every) : verifyIndex(z, o.index ?? z + ".esidx", every);
         console.log(`${r.checked} restart points checked, ${r.failed} failed`);
         if (r.failed) process.exitCode = 1;
     } else if (cmd === "info") {
+        const head = Buffer.alloc(8);
+        const ifd = fs.openSync(o._[0], "r");
+        fs.readSync(ifd, head, 0, 8, 0);
+        fs.closeSync(ifd);
+        if (head[6] === 2) { console.log(JSON.stringify(info7z(o._[0]), null, 2)); return; }
         const idx = readIndex(o._[0]);
         console.log(JSON.stringify({ zipSize: idx.zipSize, step: idx.step, members: idx.members.map((m) => ({ dataOffset: m.dataOffset, csize: m.csize, size: m.size, crc32: m.crc32, points: m.count })) }, null, 2));
     } else {
