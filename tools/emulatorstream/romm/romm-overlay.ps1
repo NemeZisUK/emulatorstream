@@ -1,14 +1,16 @@
 <#
 .SYNOPSIS
-  Put EmulatorStream.js into a RomM docker compose install, or take it out again.
+  Put this checkout's data/ into a RomM docker compose install over ssh, or take it out again.
+  Runs integrations/romm/install.sh on the docker host (see integrations/romm/README.md).
 .EXAMPLE
   .\tools\emulatorstream\romm\romm-overlay.ps1 install -Ssh docker
   .\tools\emulatorstream\romm\romm-overlay.ps1 sync -Ssh docker
+  .\tools\emulatorstream\romm\romm-overlay.ps1 rollback -Ssh docker
   .\tools\emulatorstream\romm\romm-overlay.ps1 revert -Ssh docker
   .\tools\emulatorstream\romm\romm-overlay.ps1 status -Ssh docker
 #>
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "sync", "revert", "status")][string]$Action,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "sync", "rollback", "revert", "status")][string]$Action,
     [Parameter(Mandatory = $true)][string]$Ssh,
     [string]$RommDir = "/opt/romm",
     [string]$Dest = "/opt/emulatorstream"
@@ -16,9 +18,12 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $data = Join-Path $repo "data"
-$remoteSh = "/tmp/romm-overlay.sh"
-$remoteTgz = "/tmp/emulatorstream-data.tgz"
+$tmp = "/tmp/emulatorstream-overlay"
+$opts = "--romm-dir '$RommDir' --dest '$Dest'"
 
+& ssh $Ssh "rm -rf $tmp && mkdir -p $tmp"
+if ($LASTEXITCODE -ne 0) { throw "ssh to $Ssh failed" }
+$files = @((Join-Path $repo "integrations\romm\install.sh"))
 if ($Action -in "install", "sync") {
     $min = Get-Item (Join-Path $data "emulator.min.js") -ErrorAction SilentlyContinue
     if (-not $min) { throw "data/emulator.min.js missing: run 'npm run minify' first" }
@@ -28,15 +33,12 @@ if ($Action -in "install", "sync") {
     & tar.exe -czf $tgz -C $data .
     if ($LASTEXITCODE -ne 0) { throw "tar failed" }
     Write-Host ("archive: {0:N1} MB" -f ((Get-Item $tgz).Length / 1MB))
-    & scp -q $tgz "${Ssh}:$remoteTgz"
-    if ($LASTEXITCODE -ne 0) { throw "scp of the archive failed" }
-    Remove-Item $tgz
+    $files += $tgz, (Join-Path $PSScriptRoot "romm-cores.json"), (Join-Path $PSScriptRoot "romm-cores-merge.py")
+    $opts += " --archive $tmp/emulatorstream-data.tgz --cores $tmp/romm-cores.json --merge $tmp/romm-cores-merge.py"
 }
-if ($Action -eq "install") {
-    & scp -q (Join-Path $PSScriptRoot "romm-cores.json") (Join-Path $PSScriptRoot "romm-cores-merge.py") "${Ssh}:/tmp/"
-    if ($LASTEXITCODE -ne 0) { throw "scp of the core table files failed" }
-}
-& scp -q (Join-Path $PSScriptRoot "romm-overlay.sh") "${Ssh}:$remoteSh"
-if ($LASTEXITCODE -ne 0) { throw "scp of romm-overlay.sh failed" }
-& ssh $Ssh "sed -i 's/\r$//' $remoteSh && bash $remoteSh $Action $RommDir $Dest $remoteTgz; rc=`$?; rm -f $remoteSh; exit `$rc"
+& scp -q @files "${Ssh}:$tmp/"
+if ($LASTEXITCODE -ne 0) { throw "scp failed" }
+if ($tgz) { Remove-Item $tgz }
+$verb = if ($Action -in "install", "sync") { "update" } else { $Action }
+& ssh $Ssh "sed -i 's/\r$//' $tmp/install.sh && bash $tmp/install.sh $verb $opts; rc=`$?; rm -rf $tmp; exit `$rc"
 exit $LASTEXITCODE

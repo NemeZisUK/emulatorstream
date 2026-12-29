@@ -154,8 +154,9 @@ Other ways to host it:
   ([static-site.md](docs/static-site.md)).
 - **Reference server:** library, seek indexes, DOS hints, saves, RetroAchievements proxy and site from one JSON
   config, Node 22+, no `npm install`; Docker too: `node tools/emulatorstream/server.mjs` ([server.md](docs/server.md)).
-- **RomM:** drop-in overlay for RomM's player ([romm.md](docs/romm.md)). Notes on other frontends:
-  [frontends.md](docs/frontends.md).
+- **RomM:** one-command installer on the RomM host, with update/rollback/revert
+  ([integrations/romm](integrations/romm/README.md), details in [romm.md](docs/romm.md)). Other hosts:
+  [integrations.md](docs/integrations.md).
 
 ## Documentation
 
@@ -169,7 +170,7 @@ Start with **[embedding.md](docs/embedding.md)** (a minimal page, every `EJS_*` 
 | DOS | [dos-launch.md](docs/dos-launch.md), [seek-index.md](docs/seek-index.md) |
 | Saves and BIOS | [saves.md](docs/saves.md), [storage-api.md](docs/storage-api.md), [bios.md](docs/bios.md) |
 | Extras | [retroachievements.md](docs/retroachievements.md), [ipf.md](docs/ipf.md), [controls.md](docs/controls.md) |
-| Integrations | [romm.md](docs/romm.md), [frontends.md](docs/frontends.md) |
+| Integrations | [integrations.md](docs/integrations.md), [romm.md](docs/romm.md), [frontends.md](docs/frontends.md) |
 | Testing | [testing.md](docs/testing.md) |
 
 ## Development

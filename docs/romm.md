@@ -17,25 +17,36 @@ our core table over RomM's, both read-only. One command puts it in, one takes it
 
 ## Install, update, revert
 
-From the repo root on a machine with ssh access to the docker host (the ssh alias is `docker` here):
+On the docker host: **[integrations/romm/install.sh](../integrations/romm/README.md)** (install, update, rollback,
+revert, status; downloads a release or takes a local zip/folder):
 
-```powershell
-npm run minify                                                    # fresh data/emulator.min.js
-.\tools\emulatorstream\romm\romm-overlay.ps1 install -Ssh docker  # copy files, core table, override, recreate romm
-.\tools\emulatorstream\romm\romm-overlay.ps1 sync    -Ssh docker  # new data/ files only, no restart
-.\tools\emulatorstream\romm\romm-overlay.ps1 status  -Ssh docker
-.\tools\emulatorstream\romm\romm-overlay.ps1 revert  -Ssh docker  # RomM's own player and core table again
+```sh
+curl -fsSLO https://raw.githubusercontent.com/NemeZisUK/emulatorstream/main/integrations/romm/install.sh
+sudo bash install.sh install
 ```
 
-Defaults: RomM compose folder `/opt/romm`, our files in `/opt/emulatorstream` (`-RommDir`, `-Dest`).
+From a Windows checkout with ssh access to the docker host (alias `docker` here), the same script runs on the host:
 
-- `install` writes `docker-compose.override.yml` (first line `# emulatorstream-overlay`; an override that isn't ours
-  is never touched) and runs `docker compose up -d romm`. It waits until RomM serves our `loader.js`.
-- The core table is built at install time from `utils/emulatorjs_cores.py` **in the RomM image** (not the running
-  container), plus `tools/emulatorstream/romm/romm-cores.json`. Cores RomM already lists keep their order; ours are
-  added after them. After a RomM upgrade, run `install` again so the table is rebuilt from the new image.
-- `sync` updates the files in place (the bind mount is pinned to the folder). The core table needs `install`.
-- `revert` removes the override and recreates the romm service. Our files stay in `/opt/emulatorstream`.
+```powershell
+npm run minify                                                     # fresh data/emulator.min.js
+.\tools\emulatorstream\romm\romm-overlay.ps1 install  -Ssh docker  # this checkout's data/, core table, override
+.\tools\emulatorstream\romm\romm-overlay.ps1 sync     -Ssh docker  # same; restarts RomM only if the table changed
+.\tools\emulatorstream\romm\romm-overlay.ps1 rollback -Ssh docker
+.\tools\emulatorstream\romm\romm-overlay.ps1 status   -Ssh docker
+.\tools\emulatorstream\romm\romm-overlay.ps1 revert   -Ssh docker  # RomM's own player and core table again
+```
+
+Defaults: RomM compose folder `/opt/romm`, our files in `/opt/emulatorstream` (`--romm-dir`/`--dest`, or `-RommDir`/`-Dest`).
+
+- The override (`docker-compose.override.yml`, or `compose.override.yaml` next to a `compose.yaml`) starts with
+  `# emulatorstream-overlay`; an override that isn't ours is never touched. The script waits until RomM serves our
+  `loader.js`.
+- The core table is built from `utils/emulatorjs_cores.py` **in the RomM image** (not the running container), plus
+  `tools/emulatorstream/romm/romm-cores.json` of the same release. Cores RomM already lists keep their order; ours are
+  added after them. After a RomM upgrade, run `update` so the table is rebuilt from the new image.
+- Files are updated in place (the bind mount is pinned to the folder); `data.prev` keeps the previous set as hard links
+  for `rollback`.
+- `revert` moves the override to `DEST/backup/` and recreates the romm service. Our files stay in `/opt/emulatorstream`.
 
 ## RomM mode (host profile)
 
@@ -102,7 +113,9 @@ any file name under `/content/` with the rom itself, so indexes can't sit next t
 - `tools/emulatorstream/index-server.mjs` answers only those paths: 206 + Range for a ready index, 202 + progress while
   it builds one (the player shows "Preparing game for first play"), 404 when the zip has nothing to index. Game folder
   read only, indexes in their own folder.
-- Install it as a container next to RomM (node:22-alpine, library mounted read only, indexes in `DEST/idx`):
+- Install it as a container next to RomM (node:22-alpine, library mounted read only, indexes in `DEST/idx`), on the
+  host with `sudo bash install.sh esindex install --library <dir> --network <net>` (also `prebuild <folder>`,
+  `status`, `revert`), or from a Windows checkout:
 
 ```powershell
 .\tools\emulatorstream\romm\romm-esindex.ps1 install -Ssh <docker host> -Library <RomM library roms folder> -Network <proxy's docker network>
