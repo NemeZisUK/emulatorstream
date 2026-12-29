@@ -32,6 +32,10 @@ nothing to index are remembered in a small `<zip>.esidx.none` file, `--force` re
 node tools/emulatorstream/seekindex.mjs build-all /srv/roms/dos --out-dir /srv/esidx/dos
 ```
 
+`build-all` also indexes 7z, RAR5 and split archives (by their first part) with the v2 format
+([seek-index-v2.md](seek-index-v2.md)); `--step` sets the zip spacing (256 KiB), `--archive-step` the 7z/RAR one
+(1 MiB).
+
 Or let the server build them when a game is first played: `dev-server.mjs --index-dir DIR --auto-index`
 (streaming-protocol.md §2.5.2). The player sees "Preparing game for first play NN%" once per game.
 

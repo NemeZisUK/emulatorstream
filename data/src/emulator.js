@@ -584,6 +584,7 @@ class EmulatorJS {
             return false;
         }
         const s = this.stream;
+        await this.readManifestArchiveIndex();
         const cores = this.getCores();
         // A specific core set by the host wins; otherwise manifest core, then manifest system
         const hostCore = (typeof this.config.system === "string" && this.config.system && !cores[this.config.system]) ? this.config.system : null;
@@ -595,6 +596,19 @@ class EmulatorJS {
         this.config.gameUrl = s.bootUrl();
         if (this.debug) console.log("[EJS STREAM] Manifest loaded:", s.files.length, "files, boot", s.boot, "system", this.config.system);
         return true;
+    }
+    // A manifest boot archive listed without a member index: read its directory by Range (zip, 7z, RAR5, split too)
+    async readManifestArchiveIndex() {
+        const s = this.stream;
+        const f = s.files.find((x) => x.path === s.boot);
+        if (!f || f.zip || !f.stream || !POLICY.isMemberArchive(f.path)) return;
+        try {
+            const zip = await s.readArchiveIndex(f);
+            if (zip && (zip.kind === "zip" || POLICY.zipIndexUsable(zip))) f.zip = zip;
+            if (this.debug) console.log("[EJS STREAM] " + f.path + (f.zip ? ": " + zip.kind + " directory read by Range, " + zip.entries.length + " members" : ": no usable member directory"));
+        } catch (e) {
+            if (this.debug) console.log("[EJS STREAM] Can't read the directory of " + f.path + ":", e);
+        }
     }
     /**
      * No manifest: stream the game URL when the server answers Range and either the core mounts zips itself, the
@@ -648,7 +662,9 @@ class EmulatorJS {
                 let added = false;
                 if (where !== null) {
                     try {
-                        added = await s.addSeekIndex(s.boot, null, { wait: false, url: where });
+                        // Wait for Server Index: show the server's build progress instead of loading the archive whole
+                        const wait = this.streamSettings().indexWait;
+                        added = await s.addSeekIndex(s.boot, wait ? this.indexProgress() : null, { wait, url: where });
                     } catch (e) {
                         if (this.debug) console.log("[EJS STREAM] No seek index:", e);
                     }
@@ -696,7 +712,8 @@ class EmulatorJS {
             const f = s.files.find((x) => x.path === s.boot);
             if (!f || !this.zipMembersMode(f, !this.romDontExtract()) || !POLICY.needsSeekIndex(f.zip)) return;
             try {
-                const added = await s.addSeekIndex(s.boot, null, { wait: false, url: where });
+                const wait = this.streamSettings().indexWait;
+                const added = await s.addSeekIndex(s.boot, wait ? this.indexProgress() : null, { wait, url: where });
                 if (!added && this.debug) console.log("[EJS STREAM] No seek index yet for " + s.boot + "; big members load whole this time");
             } catch (e) {
                 if (this.debug) console.log("[EJS STREAM] No seek index:", e);
@@ -704,15 +721,19 @@ class EmulatorJS {
             return;
         }
         try {
-            await s.addSeekIndex(s.boot, (p) => {
-                let suffix = "";
-                if (p.queued > 0) suffix = " (" + this.frontend.localization("waiting for") + " " + p.queued + ")";
-                else if (p.total > 0) suffix = " " + Math.floor(p.done / p.total * 100) + "%" + (p.etaSeconds > 0 ? " (" + this.frontend.localization("about") + " " + this.formatSeconds(p.etaSeconds) + ")" : "");
-                this.frontend.setLoadingText("Preparing game for first play", suffix);
-            }, { url: where });
+            await s.addSeekIndex(s.boot, this.indexProgress(), { url: where });
         } catch (e) {
             if (this.debug) console.log("[EJS STREAM] No seek index:", e);
         }
+    }
+    // Loading text while the server builds a seek index: "Preparing game for first play NN% (about N min)"
+    indexProgress() {
+        return (p) => {
+            let suffix = "";
+            if (p.queued > 0) suffix = " (" + this.frontend.localization("waiting for") + " " + p.queued + ")";
+            else if (p.total > 0) suffix = " " + Math.floor(p.done / p.total * 100) + "%" + (p.etaSeconds > 0 ? " (" + this.frontend.localization("about") + " " + this.formatSeconds(p.etaSeconds) + ")" : "");
+            this.frontend.setLoadingText("Preparing game for first play", suffix);
+        };
     }
     /**
      * Where to ask for the boot zip's seek index: undefined = <zip URL>.esidx (protocol §2.5.2), a URL from the host

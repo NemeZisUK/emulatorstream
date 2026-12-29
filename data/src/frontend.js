@@ -3617,6 +3617,9 @@ class EJS_Frontend {
         if (!locked.has("preload")) {
             addToMenu(this.localization("Background Preload"), SETTING_IDS.preload, onOff, s.preload ? "enabled" : "disabled", menu, true, null, { factory: d.preload ? "enabled" : "disabled" });
         }
+        if (!locked.has("indexWait")) {
+            addToMenu(this.localization("Wait for Server Index") + restart, SETTING_IDS.indexWait, onOff, s.indexWait ? "enabled" : "disabled", menu, true, null, { factory: d.indexWait ? "enabled" : "disabled" });
+        }
         if (!locked.has("autoDiscSwap") && discSet) {
             addToMenu(this.localization("Auto Disc Swap"), SETTING_IDS.autoDiscSwap, onOff, s.autoDiscSwap ? "enabled" : "disabled", menu, true, null, { factory: d.autoDiscSwap ? "enabled" : "disabled" });
         }

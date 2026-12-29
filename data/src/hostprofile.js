@@ -95,12 +95,12 @@ export async function rommDosLaunch(config, rom, fetchFn = fetch) {
 }
 
 /**
- * Seek index URL for a RomM rom: <base><library path of the zip>.esidx, or null when there is none to ask for.
+ * Seek index URL for a RomM rom: <base><library path of the zip/7z/rar>.esidx, or null when there is none to ask for.
  * RomM answers any name under /content/ with the rom itself, so the content URL is never used for this.
  */
 export function rommSeekIndexUrl(config, rom) {
     const base = config.seekIndexBase === undefined ? ROMM_SEEK_INDEX_BASE : config.seekIndexBase;
-    if (typeof base !== "string" || !base || !rom || rom.multiFile || typeof rom.fullPath !== "string" || !/\.zip$/i.test(rom.fullPath)) return null;
+    if (typeof base !== "string" || !base || !rom || rom.multiFile || typeof rom.fullPath !== "string" || !/\.(zip|7z|rar)$/i.test(rom.fullPath)) return null;
     const page = typeof location !== "undefined" ? location.href : "http://localhost/";
     const origin = new URL(String(config.gameUrl || "/"), page).origin;
     const rel = rom.fullPath.split("/").filter((p) => p && p !== "." && p !== "..").map(encodeURIComponent).join("/");

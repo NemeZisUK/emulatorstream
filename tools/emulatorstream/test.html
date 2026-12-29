@@ -99,6 +99,7 @@
   // Host streaming settings: &mode=auto|stream|whole, &preload=1|0, &lock=1 (all) or &lock=mode,preload
   if (q.get("mode")) window.EJS_streamMode = q.get("mode");
   if (q.get("preload")) window.EJS_streamPreload = q.get("preload") === "1";
+  if (q.get("indexwait")) window.EJS_streamIndexWait = q.get("indexwait") === "1";
   if (q.get("badge")) window.EJS_streamBadge = q.get("badge");
   if (q.get("layouts") === "0") window.EJS_controlLayouts = false;
   if (q.get("padtype")) window.EJS_padType = q.get("padtype");

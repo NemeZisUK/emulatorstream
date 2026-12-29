@@ -13,9 +13,11 @@
 //   --map F=S[:core]  library folder F is system S (repeatable), e.g. --map mygames=psx  --map cdi=arcade:same_cdi
 //   --bios S=URL      BIOS file(s) for system S (repeatable; several URLs comma separated), relative to the site
 //   --hints DIR       DOS launch hints, library layout: DIR/<folder>/<file>.json (embedded in the manifests)
-//   --index-dir DIR   seek indexes, library layout: DIR/<folder>/<zip>.esidx (default OUT/idx)
+//   --index-dir DIR   seek indexes, library layout: DIR/<folder>/<archive>.esidx (default OUT/idx)
 //   --index-url URL   where --index-dir is served, when it isn't inside OUT
-//   --build-index     build missing seek indexes for big Deflate zips into --index-dir (reads each whole zip)
+//   --build-index     build missing seek indexes for big zip, 7z, RAR and split archives into --index-dir (reads each
+//                     whole archive)
+//   --archive-step KIB  restart point spacing for 7z/RAR indexes (default 1024)
 //   --hash            add sha1/crc32 to the manifests (slow on big libraries)
 //   --no-coi-sw       don't copy coi-sw.js (pages then need COOP/COEP from the server for threaded cores)
 //   --force           rebuild every manifest (default: reuse a game's manifest while its files are unchanged)
@@ -25,7 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generate, validate } from "./manifest.mjs";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
-import { indexableMembers, indexState, buildOrMark } from "./seekindex.mjs";
+import { indexWork, indexState, buildOrMark, markNone, isIndexedArchive } from "./seekindex.mjs";
 import { isMain } from "./ismain.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -194,7 +196,8 @@ export async function findGames(folderPath, o = {}, prefix = "") {
             notes.push(`${prefix}${name}: skipped (${e.message})`);
             continue;
         }
-        const parts = res.manifest.files.map((f) => f.path).filter((p) => !p.includes("/"));
+        // Split archives own every part file
+        const parts = res.manifest.files.flatMap((f) => (Array.isArray(f.parts) ? f.parts.map((p) => decodeURIComponent(p.url)) : [f.path])).filter((p) => !p.includes("/"));
         if (parts.some((p) => claimed.has(p))) { notes.push(`${prefix}${name}: skipped (shares files with another game)`); continue; }
         for (const p of parts) claimed.add(p);
         games.push({ rel: prefix + name, full, isDir: false, parts: parts.map((p) => path.join(folderPath, p)) });
@@ -358,18 +361,17 @@ export async function build(o) {
             const base = relUrl(mDir, gamesUrl + encodePath(gameDirRel) + "/");
             const hintFile = hintsDir ? path.join(hintsDir, folder, ...g.rel.split("/")) + ".json" : null;
             const hintText = hintFile && fs.existsSync(hintFile) ? fs.readFileSync(hintFile, "utf8") : null;
-            // Seek indexes: <index-dir>/<folder>/<sub path>/<zip>.esidx; only zips (files or zip members of a game folder)
+            // Seek indexes: <index-dir>/<folder>/<sub path>/<archive>.esidx for zip, 7z, RAR and split archives (first part)
             const idxFolder = path.join(indexDir, folder, ...path.posix.dirname(g.rel).split("/").filter((p) => p !== "."));
-            if (!g.isDir && /\.zip$/i.test(g.full) && o.buildIndex) {
-                const idxFile = path.join(idxFolder, path.basename(g.full) + ".esidx");
-                const state = indexState(g.full, idxFile);
-                if (state === "missing" && indexableMembers(g.full).length) {
-                    log(`  indexing ${id} ...`);
-                    buildOrMark(g.full, idxFile, { quiet: true });
-                    counts.built++;
-                }
+            const idxFile = !g.isDir && isIndexedArchive(path.basename(g.full)) ? path.join(idxFolder, path.basename(g.full) + ".esidx") : null;
+            if (idxFile && o.buildIndex && indexState(g.full, idxFile) === "missing") {
+                try {
+                    if ((await indexWork(g.full)).count) {
+                        log(`  indexing ${id} ...`);
+                        if (await buildOrMark(g.full, idxFile, { quiet: true, archiveStepKiB: o.archiveStep ? +o.archiveStep : undefined })) counts.built++;
+                    } else markNone(g.full, idxFile);
+                } catch (e) { notes.push(`${id}: no seek index (${e.message})`); }
             }
-            const idxFile = !g.isDir && /\.zip$/i.test(g.full) ? path.join(idxFolder, path.basename(g.full) + ".esidx") : null;
             const idxStamp = idxFile && fs.existsSync(idxFile) ? statStamp(idxFile) : "";
             const entry = { id, title: titleOf(path.posix.basename(g.rel)), system: sys.system, folder, manifest: mfile };
             const stamp = [g.parts.map(statStamp).join(","), hintText ?? "", idxStamp, base, indexUrl ?? "", o.hash ? "h" : "",
@@ -448,7 +450,7 @@ export async function build(o) {
 async function main(argv) {
     const [cmd, ...rest] = argv;
     const o = { map: [], bios: [] };
-    const valued = new Set(["--games", "--out", "--games-url", "--site-url", "--data-url", "--title", "--systems", "--hints", "--index-dir", "--index-url"]);
+    const valued = new Set(["--games", "--out", "--games-url", "--site-url", "--data-url", "--title", "--systems", "--hints", "--index-dir", "--index-url", "--archive-step"]);
     const repeat = { "--map": "map", "--bios": "bios" };
     const camel = (a) => a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase());
     for (let i = 0; i < rest.length; i++) {

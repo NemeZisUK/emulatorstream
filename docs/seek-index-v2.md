@@ -178,16 +178,22 @@ index.
 ## Building
 
 - Server: `seekindex.mjs build` / `verify` / `info` take 7z and RAR5 files (built: `--step KIB`, default 1024,
-  `--min-size MIB`, default 8, tested per 7z folder / RAR5 group). `build-all` and esindex `--auto-index` learn 7z and RAR next (same files and folders as zip:
-  `<archive>.esidx`, `.esidx.none`, never written into the ROM library).
+  `--min-size MIB`, default 8, tested per 7z folder / RAR5 group). `build-all` (`--archive-step KIB` sets the
+  7z/RAR spacing next to the zip `--step`), the auto-indexer (`indexer.mjs`: `dev-server.mjs --auto-index`,
+  `index-server.mjs`, `server.mjs` `indexes`) and `static-site.mjs --build-index` take 7z, RAR and split archives by
+  their first part, with the same files and folders as zip: `<archive>.esidx`, `.esidx.none`, never written into the
+  ROM library. A changed part of a split archive makes its index stale (size and newest mtime of all parts).
 - `verify` decodes each stream straight through once, then restarts from every Nth checkpoint and decodes to the next
   one: the output must match and end exactly at the next checkpoint's input offset.
 - RAR5 built, 1 MiB step (CT 128, Node 20, every checkpoint verified, 0 failures): Full Throttle 615 MB → index
   118 MB (37 % of the archive, also solid and 100 MB volumes), Tomb Raider Gold 59 MB (18 %; solid 71 MB, 23 %),
   Wing Commander III 197 MB (9.7 %), Red Alert 220 MB (11 %); 24-98 s per archive, 0.7-1.7 GB peak memory. Edge:
   ~85 ms per random jump on a PCE CD bin/cue (7z LZMA2: 173 ms). The decoder runs at ~45-50 MB/s.
-- Browser: first play without a server index decodes the archive once and builds the index ("Preparing game for first
-  play"), as it does for zip.
+- Browser: players never build indexes (an index holds game data). On a first play the server starts building and the
+  archive loads whole, or, with the Wait for Server Index setting (`EJS_streamIndexWait`), the player shows
+  "Preparing game for first play NN%" until the index is ready and then streams.
+- Manifests: `manifest.mjs` lists a split archive as one file with `parts` and adds `<first part>.esidx` as the
+  archive's index entry; with a manifest the player reads 7z/RAR member lists by Range itself (no `zip` field needed).
 - Split archives (built): give the first part (`name.7z.001`, `name.part1.rar`); all parts are one logical file for
   the index (archive size = their total, offsets across the joined parts, `tools/emulatorstream/volumes.mjs`) and the
   index is `<first part>.esidx`. RAR5 members split across volumes carry `segments` ([offset, length] per piece);

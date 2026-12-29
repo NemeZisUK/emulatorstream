@@ -203,8 +203,10 @@ eq(ss({ streamMode: "whole", streamLock: "preload, mode" }, { mode: "stream", pr
 eq(ss({ streamMode: "fast", streamCacheSize: 2 }, { mode: "bogus", cacheSize: "99", preload: "yes" }), ["auto", null, false, true], "invalid values ignored");
 eq(ss({}, { cacheSize: "128" }), ["auto", 128, false, true], "player cache size");
 eq(P.streamSettings({ streamLock: ["mode", "nope"] }, {}).locked, ["mode"], "unknown lock names dropped");
-eq(P.streamSettings({ streamMode: "stream" }, { preload: "enabled" }).source, { mode: "host", cacheSize: "default", preload: "player", autoDiscSwap: "default", badge: "default" }, "source of each setting");
-eq([P.lockedSettings(undefined).size, P.lockedSettings(false).size, P.lockedSettings(true).size], [0, 0, 5], "lockedSettings");
+eq(P.streamSettings({ streamMode: "stream" }, { preload: "enabled" }).source, { mode: "host", cacheSize: "default", preload: "player", autoDiscSwap: "default", badge: "default", indexWait: "default" }, "source of each setting");
+eq([P.streamSettings({}, {}).indexWait, P.streamSettings({ streamIndexWait: true }, {}).indexWait, P.streamSettings({ streamIndexWait: true }, { indexWait: "disabled" }).indexWait,
+    P.streamSettings({ streamIndexWait: true, streamLock: "indexWait" }, { indexWait: "disabled" }).indexWait], [false, true, false, true], "indexWait: default off, host, player, host lock");
+eq([P.lockedSettings(undefined).size, P.lockedSettings(false).size, P.lockedSettings(true).size], [0, 0, 6], "lockedSettings");
 
 // ---- modeConfig ----
 const mc = (mode, host = {}) => { const c = P.modeConfig(host, P.streamSettings(Object.assign({ streamMode: mode }, host), {})); return [c.streamMode, c.streamGameUrl, c.zipMembers, c.lazyDiscs]; };

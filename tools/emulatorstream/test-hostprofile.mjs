@@ -125,7 +125,8 @@ check("EJS_host unknown -> none", detectHost({ host: "other", gameUrl: ROMM_URL,
     check("index url own base", u({ ...cfg, seekIndexBase: "https://idx.example/x" }, rom) === "https://idx.example/x/roms/dos/Full%20Throttle%20(1995).zip.esidx");
     check("index url base off", u({ ...cfg, seekIndexBase: false }, rom) === null);
     check("index url multi-file rom", u(cfg, { ...rom, multiFile: true }) === null);
-    check("index url not a zip", u(cfg, { ...rom, fullPath: "roms/psx/a.chd" }) === null);
+    check("index url not an archive", u(cfg, { ...rom, fullPath: "roms/psx/a.chd" }) === null);
+    check("index url 7z + rar", u(cfg, { ...rom, fullPath: "roms/pce/a.7z" }) === "https://retro.example/emulatorstream/idx/roms/pce/a.7z.esidx" && u(cfg, { ...rom, fullPath: "roms/pce/b.RAR" }) === "https://retro.example/emulatorstream/idx/roms/pce/b.RAR.esidx");
     check("index url no record", u(cfg, null) === null);
     check("index url no path", u(cfg, { ...rom, fullPath: null }) === null);
     check("index url drops dot segments", u(cfg, { ...rom, fullPath: "roms/../dos/./a#b.zip" }) === "https://retro.example/emulatorstream/idx/roms/dos/a%23b.zip.esidx");

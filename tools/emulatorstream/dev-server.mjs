@@ -14,13 +14,15 @@
 //   --throttle MBIT limit /games/ and /bios/ to MBIT megabits/s in total (one shared link), to test slow networks
 //   --latency MS    wait MS before answering each /games/ and /bios/ request (added round-trip time)
 //   --index-dir DIR serve seek indexes for /games/<zip>.esidx from DIR too (mirrors the game folder; written by the indexer)
-//   --auto-index    with --index-dir: build a missing index when it's asked for (answers 202 + progress until ready)
+//   --auto-index    with --index-dir: build a missing index when it's asked for (answers 202 + progress until ready);
+//                   zip, 7z, RAR and split 7z/RAR (by their first part)
+//   --index-step KIB / --archive-step KIB   restart point spacing for zips (256) / 7z and RAR (1024)
 //   --save-dir DIR  reference save store under /saves/ (EJS_storageUrl, docs/storage-api.md); bearer token = account
 //   --ra-proxy      RetroAchievements proxy under /ra (EJS_raProxy, docs/retroachievements.md)
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { AutoIndexer } from "./indexer.mjs";
+import { AutoIndexer, INDEX_REQUEST_RE } from "./indexer.mjs";
 import { createSaveStoreHandler } from "./savestore-server.mjs";
 import { createRaProxyHandler } from "./ra-proxy.mjs";
 
@@ -46,7 +48,7 @@ if (!(throttle >= 0) || !(latency >= 0)) { console.error("--throttle and --laten
 const indexDir = opt("--index-dir", null) ? path.resolve(opt("--index-dir")) : null;
 if (flag("--auto-index") && !indexDir) { console.error("--auto-index needs --index-dir"); process.exit(2); }
 if (indexDir && games && (indexDir === games || indexDir.startsWith(games + path.sep))) { console.error("--index-dir must be outside the game folder"); process.exit(2); }
-const indexer = indexDir && games ? new AutoIndexer({ gamesDir: games, indexDir, auto: flag("--auto-index") }) : null;
+const indexer = indexDir && games ? new AutoIndexer({ gamesDir: games, indexDir, auto: flag("--auto-index"), stepKiB: opt("--index-step", null) ? Number(opt("--index-step")) : undefined, archiveStepKiB: opt("--archive-step", null) ? Number(opt("--archive-step")) : undefined }) : null;
 const saveDir = opt("--save-dir", null) ? path.resolve(opt("--save-dir")) : null;
 if (saveDir && games && (saveDir === games || saveDir.startsWith(games + path.sep))) { console.error("--save-dir must be outside the game folder"); process.exit(2); }
 const saveStore = saveDir ? createSaveStoreHandler({ dir: saveDir }) : null;
@@ -122,7 +124,7 @@ const server = http.createServer(async (req, res) => {
     if (token && isGame && req.headers.authorization !== "Bearer " + token) { res.writeHead(401, headers).end(); log(401, 0); return; }
 
     let target = file;
-    if (indexer && isGame && !isBios && target && /\.zip\.esidx$/i.test(target)) {
+    if (indexer && isGame && !isBios && target && INDEX_REQUEST_RE.test(target)) {
         const s = indexer.status(target.slice(0, -".esidx".length));
         if (s && s.job) {
             const body = JSON.stringify({ emulatorstream: "indexing", ...s.job, retryMs: 1000 });

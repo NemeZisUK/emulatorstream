@@ -339,7 +339,9 @@ client asks for one at the zip's URL + `.esidx` with `Range: bytes=0-0`:
   indexing its library in advance (`seekindex.mjs build-all`).
 - Reference implementation: `tools/emulatorstream/indexer.mjs`, used by `dev-server.mjs --index-dir DIR --auto-index`
   (one build at a time in a worker thread, indexes written to DIR only, never into the game library; a zip with nothing
-  to index gets a small `<zip>.esidx.none` marker so it's checked once; a changed zip gets a new index).
+  to index gets a small `<zip>.esidx.none` marker so it's checked once; a changed zip gets a new index). It answers
+  `.zip`, `.7z`, `.rar` and first-part (`.7z.001`, `.part1.rar`) `.esidx` requests; for 7z/RAR `total` is `0` until the
+  worker has read the archive's directory.
   `index-server.mjs` is the same thing on its own (indexes only, under a URL prefix) for hosts whose game URLs can't
   carry a sidecar.
 - Host profiles can move the lookup: under RomM (whose content URLs answer any name with the rom) the client asks
@@ -359,7 +361,8 @@ Each member is given to the core as its own file at the member's path:
 | Deflate, 8 MiB+, no index | fetched + inflated whole: the image the game boots from (the cue's first `FILE`, else every big non-audio member) before the start, the rest when first read |
 
 - The client asks for `<zip>.esidx` once as in §2.5.2 but doesn't wait for a `202`: the first play goes ahead without
-  the index, and a server that started building has it ready for the next play.
+  the index, and a server that started building has it ready for the next play. With the Wait for Server Index
+  setting (`EJS_streamIndexWait = true`) it waits as in §2.5.2 instead (same for 7z/RAR, §2.5.4).
 - A restart point's stored CRC is checked when its piece is inflated; a mismatch stops the game with the "damaged"
   message instead of giving the core wrong data.
 - No manifest: a plain `EJS_gameUrl` zip gets its zip index by range (§2.5) and is then handled the same way, when it
@@ -391,7 +394,13 @@ with the player's own decoders. The player reads the member list by Range (no ma
   player probe part 2, 3, … next to it (one 1-byte Range request each, until one is missing) and read all parts as
   one file. 7z parts are a plain byte split; RAR volumes are walked one after another and a member split across them
   is read piece by piece. The seek index is `<first part URL>.esidx`. Without one, big compressed members are unpacked
-  in the page before the start (the whole-archive unpacker only takes one URL).
+  in the page before the start (the whole-archive unpacker only takes one URL). In a manifest a split archive is one
+  file whose `parts` list each part's `url` and `size` in order (sizes add up to `size`); its index entry is
+  `<path>.esidx` with the `url` of `<first part>.esidx`.
+- **Manifests:** a manifest's boot 7z/RAR (or zip without a `zip` field) gets its member list by Range the same way.
+- **Index lookup** is §2.5.2's: `<archive URL>.esidx`, answered by the same auto-indexer (`indexer.mjs` builds 7z,
+  RAR5 and split archives too, 202 + progress while it works). The client asks once and loads whole when the index
+  isn't ready, unless Wait for Server Index is on.
 - A 7z with other coders (PPMd, BZip2, Deflate64, BCJ2, big BCJ folders), encrypted headers or members, or RAR4 loads
   whole and is unpacked as before. Their seek indexes are designed in
   [seek-index-v2.md](seek-index-v2.md) and not built yet.

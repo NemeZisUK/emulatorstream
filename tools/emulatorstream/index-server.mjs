@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// EmulatorStream.js seek index server: answers only "<prefix>/<zip path>.esidx" (HTTP Range, ETag/If-Range, 202 +
+// EmulatorStream.js seek index server: answers only "<prefix>/<archive path>.esidx" (HTTP Range, ETag/If-Range, 202 +
 // progress while the auto-indexer builds it). Meant to sit behind the host's reverse proxy and login check.
 // Usage: node tools/emulatorstream/index-server.mjs --games DIR --index-dir DIR [--prefix /emulatorstream/idx] [--port 3000] [--host 127.0.0.1] [--no-auto]
 //                  [--hints-dir DIR] [--hints-prefix /emulatorstream/hints] [--cors ORIGIN[,ORIGIN…]|*]
@@ -8,11 +8,14 @@
 //   --index-dir DIR  where indexes are kept and built (outside the game folder)
 //   --prefix P       URL path the proxy forwards (kept in the URL)
 //   --no-auto        serve existing indexes only, never build
+//   --step KIB       restart point spacing for zips (default 256); --archive-step KIB for 7z/RAR (default 1024)
+//   --min-size MIB   only index members/streams at least this big (default 8)
+// Indexed: zip, 7z, RAR and split archives by their first part (name.7z.001, name.part1.rar)
 //   --hints-dir DIR  DOS launch hints (docs/dos-launch.md): "<hints prefix>/<zip path>.json" from DIR, checked before serving
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { AutoIndexer } from "./indexer.mjs";
+import { AutoIndexer, INDEX_REQUEST_RE } from "./indexer.mjs";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
 
 const args = process.argv.slice(2);
@@ -31,7 +34,8 @@ const host = opt("--host", "127.0.0.1");
 const corsOpt = opt("--cors", null);
 const cors = corsOpt === "*" ? "*" : corsOpt ? corsOpt.split(",").map((s) => s.trim()).filter(Boolean) : null;
 const log = (line) => console.log(new Date().toISOString() + " " + line);
-const indexer = new AutoIndexer({ gamesDir: games, indexDir, auto: !args.includes("--no-auto"), log });
+const num = (name) => (opt(name, null) !== null ? Number(opt(name)) : undefined);
+const indexer = new AutoIndexer({ gamesDir: games, indexDir, auto: !args.includes("--no-auto"), stepKiB: num("--step"), archiveStepKiB: num("--archive-step"), minSizeMiB: num("--min-size"), log });
 
 const etagOf = (st) => `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
 
@@ -84,7 +88,7 @@ function handle(req, res) {
     let urlPath;
     try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400, headers).end(); done(400, 0); return; }
     if (hintsDir && urlPath.startsWith(hintsPrefix)) { serveHint(req, res, urlPath, headers, done); return; }
-    const zip = urlPath.startsWith(prefix) && /\.zip\.esidx$/i.test(urlPath) ? resolveSafe(games, urlPath.slice(prefix.length, -".esidx".length)) : null;
+    const zip = urlPath.startsWith(prefix) && INDEX_REQUEST_RE.test(urlPath) ? resolveSafe(games, urlPath.slice(prefix.length, -".esidx".length)) : null;
     const s = zip ? indexer.status(zip) : null;
     if (s && s.job) {
         const body = JSON.stringify({ emulatorstream: "indexing", ...s.job, retryMs: 1000 });

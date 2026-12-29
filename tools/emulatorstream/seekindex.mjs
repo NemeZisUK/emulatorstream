@@ -13,9 +13,10 @@
 //   --add-to FILE     add the index to this manifest (as a streamed "support" file next to the zip)
 //   --url URL         with --add-to: the index file's "url" (when it isn't served next to the zip)
 //   --quiet
-// node tools/emulatorstream/seekindex.mjs build-all <dir> --out-dir DIR [--step KIB] [--min-size MIB] [--force]
-//   indexes every zip under <dir> into the same relative paths under DIR; skips zips whose index is up to date
-//   and remembers zips with nothing to index (<zip>.esidx.none)
+// node tools/emulatorstream/seekindex.mjs build-all <dir> --out-dir DIR [--step KIB] [--archive-step KIB] [--min-size MIB] [--force]
+//   indexes every zip, 7z, RAR and split archive under <dir> into the same relative paths under DIR; skips archives
+//   whose index is up to date and remembers ones with nothing to index (<archive>.esidx.none).
+//   --step is the zip spacing (default 256), --archive-step the 7z/RAR spacing (default 1024)
 // node tools/emulatorstream/seekindex.mjs verify <zip> [--index FILE] [--every N]
 //   restarts inflating from every Nth restart point (default 1) and checks 4 KiB against the stored CRC
 // node tools/emulatorstream/seekindex.mjs info <index>
@@ -24,10 +25,12 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { zipIndex } from "./manifest.mjs";
 import { isMain } from "./ismain.mjs";
-import { build7zIndex, verify7zIndex, info7z } from "./seekindex7z.mjs";
-import { buildRarIndex, verifyRarIndex, infoRar } from "./seekindexrar.mjs";
-import { ARCHIVE_RAR5 } from "../../data/src/seekindex2.js";
-import { archiveKind } from "./volumes.mjs";
+import { build7zIndex, verify7zIndex, info7z, read7zFile, indexableFolders } from "./seekindex7z.mjs";
+import { buildRarIndex, verifyRarIndex, infoRar, readRarFile, indexableGroups } from "./seekindexrar.mjs";
+import { ARCHIVE_RAR5, MAGIC2 } from "../../data/src/seekindex2.js";
+import { archiveKind, volumeParts, isIndexedArchive } from "./volumes.mjs";
+
+export { isIndexedArchive };
 
 export const MAGIC = Buffer.from("ESIDX\0\x01\0", "latin1");
 const WIN = 32768;
@@ -384,22 +387,39 @@ export function verifyIndex(zipFile, indexFile, every = 1) {
 
 const statOrNull = (f) => { try { return fs.statSync(f); } catch { return null; } };
 
+// Size and newest mtime of an archive, all parts of a split one together; null when it isn't there
+export function archiveStat(file) {
+    const st = statOrNull(file);
+    if (!st || !st.isFile()) return null;
+    const parts = archiveKind(file) ? volumeParts(file) : null;
+    if (!parts || parts.length < 2) return { size: st.size, mtimeMs: st.mtimeMs };
+    let size = 0, mtimeMs = 0;
+    for (const p of parts) {
+        const s = fs.statSync(p);
+        size += s.size;
+        mtimeMs = Math.max(mtimeMs, s.mtimeMs);
+    }
+    return { size, mtimeMs };
+}
+
+// Archive size stored in a v1 (zip) or v2 (7z/RAR) index header, -1 when it isn't an index
 function headerZipSize(indexFile) {
     const fd = fs.openSync(indexFile, "r");
     try {
         const b = Buffer.alloc(HEADER);
-        if (fs.readSync(fd, b, 0, HEADER, 0) < HEADER || !b.subarray(0, 8).equals(MAGIC)) return -1;
+        if (fs.readSync(fd, b, 0, HEADER, 0) < HEADER) return -1;
+        if (!b.subarray(0, 8).equals(MAGIC) && !b.subarray(0, 8).equals(Buffer.from(MAGIC2))) return -1;
         return Number(b.readBigUInt64LE(8));
     } finally { fs.closeSync(fd); }
 }
 
 /**
- * "fresh" = index matches the zip (size in the header, written after the zip), "none" = the zip was checked and has
- * nothing to index (marker <index>.none), "missing" = build one, "nozip" = the zip doesn't exist
+ * "fresh" = index matches the archive (size in the header, written after the archive), "none" = the archive was
+ * checked and has nothing to index (marker <index>.none), "missing" = build one, "nozip" = the archive doesn't exist
  */
 export function indexState(zipFile, indexFile) {
-    const zst = statOrNull(zipFile);
-    if (!zst || !zst.isFile()) return "nozip";
+    const zst = archiveStat(zipFile);
+    if (!zst) return "nozip";
     const ist = statOrNull(indexFile);
     if (ist && ist.mtimeMs >= zst.mtimeMs && headerZipSize(indexFile) === zst.size) return "fresh";
     try {
@@ -409,39 +429,77 @@ export function indexState(zipFile, indexFile) {
     return "missing";
 }
 
+/**
+ * Uncompressed bytes an index build would decode: { count, total } (count 0 = nothing to index). Reads only the
+ * archive's directory.
+ */
+export async function indexWork(file, minSizeMiB = DEFAULT_MIN_SIZE_MIB) {
+    const kind = archiveKind(file);
+    if (kind === "7z") {
+        const idx = await read7zFile(file);
+        const fs7 = idx ? indexableFolders(idx, minSizeMiB) : [];
+        return { count: fs7.length, total: fs7.reduce((n, { f }) => n + f.unpackSize, 0) };
+    }
+    if (kind === "rar") {
+        const idx = await readRarFile(file);
+        const gs = idx ? indexableGroups(idx, minSizeMiB) : [];
+        return { count: gs.length, total: gs.reduce((n, g) => n + g.entries.reduce((k, e) => k + e.size, 0), 0) };
+    }
+    const ms = indexableMembers(file, minSizeMiB);
+    return { count: ms.length, total: ms.reduce((n, m) => n + m.size, 0) };
+}
+
+// Builds a zip (v1), 7z or RAR5 (v2) index; null when there is nothing to index
+export async function buildAnyIndex(file, outFile, o = {}) {
+    const kind = archiveKind(file);
+    const opts = { ...o, stepKiB: kind ? o.archiveStepKiB ?? o.stepKiB : o.stepKiB };
+    if (kind === "7z") return build7zIndex(file, outFile, opts);
+    if (kind === "rar") return buildRarIndex(file, outFile, opts);
+    return buildIndex(file, outFile, opts);
+}
+
 // Builds the index, or writes the "nothing to index" marker. Creates the output folder.
-export function buildOrMark(zipFile, indexFile, o = {}) {
+export async function buildOrMark(zipFile, indexFile, o = {}) {
     fs.mkdirSync(path.dirname(indexFile), { recursive: true });
-    const zst = fs.statSync(zipFile);
-    const r = buildIndex(zipFile, indexFile, o);
+    const zst = archiveStat(zipFile);
+    if (!zst) throw new Error("archive not found");
+    const r = await buildAnyIndex(zipFile, indexFile, o);
     if (r) { fs.rmSync(indexFile + ".none", { force: true }); return r; }
-    fs.rmSync(indexFile, { force: true });
-    fs.writeFileSync(indexFile + ".none", JSON.stringify({ zipSize: zst.size, zipMtimeMs: Math.floor(zst.mtimeMs) }) + "\n");
+    markNone(zipFile, indexFile, zst);
     return null;
 }
 
-function* zipsUnder(dir, rel = "") {
+// Writes the "nothing to index" marker for an archive
+export function markNone(zipFile, indexFile, zst = archiveStat(zipFile)) {
+    fs.mkdirSync(path.dirname(indexFile), { recursive: true });
+    fs.rmSync(indexFile, { force: true });
+    fs.writeFileSync(indexFile + ".none", JSON.stringify({ zipSize: zst.size, zipMtimeMs: Math.floor(zst.mtimeMs) }) + "\n");
+}
+
+function* archivesUnder(dir, rel = "") {
     for (const d of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
         const r = rel ? rel + "/" + d.name : d.name;
-        if (d.isDirectory()) yield* zipsUnder(dir, r);
-        else if (d.isFile() && /\.zip$/i.test(d.name)) yield r;
+        if (d.isDirectory()) yield* archivesUnder(dir, r);
+        else if (d.isFile() && isIndexedArchive(d.name)) yield r;
     }
 }
 
-export function buildAll(dir, outDir, o = {}) {
+export async function buildAll(dir, outDir, o = {}) {
     const counts = { built: 0, fresh: 0, none: 0, failed: 0 };
-    for (const rel of zipsUnder(dir)) {
+    for (const rel of archivesUnder(dir)) {
         const zip = path.join(dir, rel), idx = path.join(outDir, rel + ".esidx");
         const state = o.force ? "missing" : indexState(zip, idx);
         if (state === "fresh" || state === "none") { counts[state]++; continue; }
         const t0 = Date.now();
         try {
-            if (!indexableMembers(zip, o.minSizeMiB ?? DEFAULT_MIN_SIZE_MIB).length) { buildOrMark(zip, idx, o); counts.none++; continue; }
-            const r = buildOrMark(zip, idx, { ...o, quiet: true });
+            if (!(await indexWork(zip, o.minSizeMiB ?? DEFAULT_MIN_SIZE_MIB)).count) { markNone(zip, idx); counts.none++; continue; }
+            const r = await buildOrMark(zip, idx, { ...o, quiet: true });
+            if (!r) { counts.none++; continue; }
             counts.built++;
             if (!o.quiet) console.log(`${rel}: ${(r.size / 1048576).toFixed(1)} MB index (${(r.size / r.zipSize * 100).toFixed(1)} %), ${((Date.now() - t0) / 1000).toFixed(0)} s`);
         } catch (e) {
             counts.failed++;
+            fs.rmSync(idx + ".tmp", { force: true });
             console.error(`${rel}: ${e.message}`);
         }
     }
@@ -498,7 +556,7 @@ async function main(argv) {
     } else if (cmd === "build-all") {
         if (o._.length !== 1 || !o["out-dir"]) throw new Error("build-all: give one folder and --out-dir");
         const t0 = Date.now();
-        const c = buildAll(o._[0], o["out-dir"], { stepKiB: o.step ? +o.step : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, force: o.force, quiet: o.quiet });
+        const c = await buildAll(o._[0], o["out-dir"], { stepKiB: o.step ? +o.step : undefined, archiveStepKiB: o["archive-step"] ? +o["archive-step"] : undefined, minSizeMiB: o["min-size"] ? +o["min-size"] : undefined, force: o.force, quiet: o.quiet });
         console.log(`${c.built} built, ${c.fresh} already up to date, ${c.none} with nothing to index, ${c.failed} failed (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
         if (c.failed) process.exitCode = 1;
     } else if (cmd === "verify") {
@@ -517,7 +575,7 @@ async function main(argv) {
         const idx = readIndex(o._[0]);
         console.log(JSON.stringify({ zipSize: idx.zipSize, step: idx.step, members: idx.members.map((m) => ({ dataOffset: m.dataOffset, csize: m.csize, size: m.size, crc32: m.crc32, points: m.count })) }, null, 2));
     } else {
-        console.error("usage: seekindex.mjs build <zip>... [--out-dir DIR] [--step KIB] [--min-size MIB] [--add-to MANIFEST] [--url URL]\n       seekindex.mjs build-all <dir> --out-dir DIR [--step KIB] [--min-size MIB] [--force]\n       seekindex.mjs verify <zip> [--index FILE] [--every N]\n       seekindex.mjs info <index>");
+        console.error("usage: seekindex.mjs build <zip>... [--out-dir DIR] [--step KIB] [--min-size MIB] [--add-to MANIFEST] [--url URL]\n       seekindex.mjs build-all <dir> --out-dir DIR [--step KIB] [--archive-step KIB] [--min-size MIB] [--force]\n       seekindex.mjs verify <zip> [--index FILE] [--every N]\n       seekindex.mjs info <index>");
         process.exitCode = 2;
     }
 }

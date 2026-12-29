@@ -220,6 +220,34 @@ async function withServer(extra, fn) {
     eq([e.files[1].size, e.files[1].url], [11, "https://i.example/idx/Dos%20Game.zip.esidx"], "index: --index-dir + --index-url");
     const { manifest: n } = await generate([path.join(tmp, "zip/Game.zip")], { noHash: true });
     eq(n.files.length, 1, "no index, no extra file");
+    mk("idx7/Big Game.7z", bytes(300, 1));
+    mk("idx7/Big Game.7z.esidx", "7z index");
+    const { manifest: s7 } = await generate([path.join(tmp, "idx7/Big Game.7z")], { noHash: true });
+    eq(s7.files.map((f) => [f.path, f.url]), [["Big Game.7z", undefined], ["Big Game.7z.esidx", undefined]], "index: 7z sidecar");
+}
+
+// ---------- split archives ----------
+{
+    mk("split/Full Game.7z.001", bytes(1000, 1));
+    mk("split/Full Game.7z.002", bytes(1000, 2));
+    mk("split/Full Game.7z.003", bytes(500, 3));
+    mk("split/Full Game.7z.001.esidx", "split index");
+    const { manifest: m } = await generate([path.join(tmp, "split/Full Game.7z.001")], { noHash: true });
+    eq(m.files[0], { path: "Full Game.7z", size: 2500, parts: [{ url: "Full%20Game.7z.001", size: 1000 }, { url: "Full%20Game.7z.002", size: 1000 }, { url: "Full%20Game.7z.003", size: 500 }] }, "split 7z: one file with its parts");
+    eq([m.boot, m.files[1].path, m.files[1].url], ["Full Game.7z", "Full Game.7z.esidx", "Full%20Game.7z.001.esidx"], "split 7z: boot + index named after part 1");
+    eq(validate(m).errors, [], "split 7z: validates");
+    eq(await checkDir(m, path.join(tmp, "split")), [], "split 7z: checkDir");
+    const { manifest: d } = await generate([path.join(tmp, "split")], { noHash: true, boot: "Full Game.7z.001" });
+    eq(d.files.map((f) => f.path), ["Full Game.7z", "Full Game.7z.esidx"], "split 7z: folder input, parts and index listed once");
+    mk("splitr/Game.part01.rar", bytes(700, 4));
+    mk("splitr/Game.part02.rar", bytes(70, 5));
+    const { manifest: r } = await generate([path.join(tmp, "splitr/Game.part01.rar")], { noHash: true });
+    eq([r.files.length, r.files[0].path, r.files[0].size, r.files[0].parts.length], [1, "Game.part01.rar", 770, 2], "split RAR: logical name = part 1");
+    const bad = { emulatorstream: 1, files: [{ path: "a.7z", size: 10, parts: [{ url: "a.7z.001", size: 4 }, { url: "a.7z.002", size: 5 }] }] };
+    ok(validate(bad).errors.some((e) => /add up/.test(e)), "split: part sizes must add up");
+    ok(validate({ emulatorstream: 1, files: [{ path: "a.7z", size: 4, parts: [{ size: 4 }] }] }).errors.some((e) => /url/.test(e)), "split: part needs url");
+    mk("split/Full Game.7z.002", bytes(999, 2));
+    ok((await checkDir(m, path.join(tmp, "split"))).some((e) => /part Full%20Game\.7z\.002/.test(e)), "split: checkDir sees a changed part");
 }
 
 // RetroAchievements hashes (rahash/rahash.js). Mega CD hash = md5 of the first 512 bytes of the data track.

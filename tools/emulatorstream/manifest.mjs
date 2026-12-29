@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAutoSwap } from "../../data/src/discswap.js";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
 import { isMain } from "./ismain.mjs";
+import { volumeParts, isIndexedArchive } from "./volumes.mjs";
 
 export const PROTOCOL_VERSION = 1;
 export const BLOCK_SIZES = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304];
@@ -37,7 +38,7 @@ const ROLES = ["rom", "bios", "parent", "patch", "support"];
 const AUTH_TYPES = ["none", "cookie", "bearer", "signed"];
 const KNOWN_TOP = new Set(["emulatorstream", "id", "title", "system", "core", "base", "boot", "files", "discs",
     "generated", "auth", "expires", "blockSize", "autoSwap", "raHash", "dosLaunch"]);
-const KNOWN_FILE = new Set(["path", "url", "size", "role", "sha1", "crc32", "md5", "etag", "stream", "zip"]);
+const KNOWN_FILE = new Set(["path", "url", "size", "role", "sha1", "crc32", "md5", "etag", "stream", "zip", "parts"]);
 const DISC_EXT = new Set([".chd", ".cue", ".iso", ".pbp", ".cso", ".ccd", ".gdi", ".mds", ".img", ".adf", ".ipf",
     ".dsk", ".d64", ".g64", ".fdi", ".d88", ".hdm", ".xdf", ".st", ".msa", ".stx", ".zip", ".7z"]);
 const BOOT_ORDER = [".m3u", ".cue", ".gdi", ".ccd", ".chd", ".pbp", ".cso", ".iso"];
@@ -305,13 +306,41 @@ export async function generate(inputs, o = {}) {
         if (!set.has(m.boot)) throw new Error(`boot file not in the game: ${m.boot}`);
         if (path.extname(bootFile).toLowerCase() === ".m3u") discs = refsOf(bootFile, []).map((f) => toPosix(path.relative(root, f)));
     }
+
+    // Split archives (name.7z.001…, name.partN.rar): one file by its logical name with its parts in order
+    const splits = new Map();
+    for (const [rel, f] of [...set]) {
+        const parts = volumeParts(f);
+        if (!parts || parts.length < 2) continue;
+        const relParts = parts.map((p) => toPosix(path.relative(root, p)));
+        if (relParts.some((p) => p.startsWith(".."))) continue;
+        const logical = /\.7z\.0*1$/i.test(rel) ? rel.replace(/\.0*1$/, "") : rel;
+        if (logical !== rel && set.has(logical)) { warnings.push(`${rel}: split archive clashes with ${logical}, listed part by part`); continue; }
+        splits.set(rel, { logical, relParts, abs: parts });
+        for (const p of relParts.slice(1)) set.delete(p);
+    }
+    for (const [rel, sp] of splits) {
+        if (m.boot === rel) m.boot = sp.logical;
+        if (discs) discs = discs.map((d) => (d === rel ? sp.logical : d));
+    }
     if (discs) m.discs = discs.map((p, i) => ({ name: discName(p, i), path: p }));
 
-    const order = [...set.keys()].sort((a, b) => (a === m.boot ? -1 : b === m.boot ? 1 : naturalSort(a, b)));
+    const logicalOf = (rel) => splits.get(rel)?.logical ?? rel;
+    const order = [...set.keys()].sort((a, b) => (logicalOf(a) === m.boot ? -1 : logicalOf(b) === m.boot ? 1 : naturalSort(a, b)));
     m.files = [];
+    const indexNames = new Map();
     for (const rel of order) {
         const f = set.get(rel);
+        const sp = splits.get(rel);
+        if (sp) {
+            const sizes = sp.abs.map((p) => fs.statSync(p).size);
+            const entry = { path: sp.logical, size: sizes.reduce((n, s) => n + s, 0), parts: sp.relParts.map((p, i) => ({ url: p.split("/").map(encodeURIComponent).join("/"), size: sizes[i] })) };
+            indexNames.set(entry.path, { name: path.basename(f) + ".esidx", dir: path.dirname(f) });
+            m.files.push(entry);
+            continue;
+        }
         const entry = { path: rel, size: fs.statSync(f).size };
+        if (isIndexedArchive(rel)) indexNames.set(rel, { name: path.basename(f) + ".esidx", dir: path.dirname(f) });
         if (!o.noHash) Object.assign(entry, await hashFile(f));
         if (!o.noZipIndex && path.extname(f).toLowerCase() === ".zip") {
             try {
@@ -323,14 +352,21 @@ export async function generate(inputs, o = {}) {
         if (/\.esidx$/i.test(rel)) Object.assign(entry, { role: "support", stream: true });
         m.files.push(entry);
     }
-    // Seek index sidecars (seekindex.mjs): "<zip>.esidx" next to the zip or in --index-dir
+    // Seek index sidecars (seekindex.mjs): "<archive>.esidx" (split: "<first part>.esidx") next to it or in --index-dir
     for (const entry of [...m.files]) {
-        if (!/\.zip$/i.test(entry.path) || set.has(entry.path + ".esidx")) continue;
-        const name = path.basename(entry.path) + ".esidx";
-        const f = path.join(o.indexDir ? path.resolve(o.indexDir) : path.dirname(set.get(entry.path)), name);
+        const at = indexNames.get(entry.path);
+        if (!at || set.has(entry.path + ".esidx")) continue;
+        const name = at.name;
+        const f = path.join(o.indexDir ? path.resolve(o.indexDir) : at.dir, name);
         if (!fs.existsSync(f)) continue;
         const ie = { path: entry.path + ".esidx", size: fs.statSync(f).size, role: "support", stream: true };
         if (o.indexUrl) ie.url = o.indexUrl.replace(/\/?$/, "/") + encodeURIComponent(name);
+        else if (name !== path.posix.basename(ie.path)) {
+            // Split archive: the index file is named after the first part
+            const besideRel = path.posix.join(path.posix.dirname(entry.path), name);
+            ie.url = besideRel.split("/").map(encodeURIComponent).join("/");
+            m.files = m.files.filter((x) => x.path !== besideRel);
+        }
         m.files.push(ie);
     }
     if (o.raHash) addRaHashes(m, set, o, warnings);
@@ -399,6 +435,18 @@ export function validate(m) {
             if (k in f && !(typeof f[k] === "string" && f[k].length === n && /^[0-9a-f]+$/.test(f[k]))) err(`${at}.${k} must be ${n} lower-case hex digits`);
         if ("etag" in f && typeof f.etag !== "string") err(`${at}.etag must be a string`);
         if ("stream" in f && typeof f.stream !== "boolean") err(`${at}.stream must be true or false`);
+        if ("parts" in f) {
+            const ps = f.parts;
+            if (!Array.isArray(ps) || !ps.length || ps.length > 999) err(`${at}.parts must be an array of 1-999 parts`);
+            else {
+                ps.forEach((p, j) => {
+                    if (!p || typeof p.url !== "string" || !p.url) err(`${at}.parts[${j}].url must be a string`);
+                    if (!Number.isSafeInteger(p?.size) || p.size <= 0) err(`${at}.parts[${j}].size must be a whole number > 0`);
+                });
+                if (Number.isSafeInteger(f.size) && ps.reduce((n, p) => n + (p?.size || 0), 0) !== f.size) err(`${at}.parts sizes must add up to size`);
+                if ("url" in f) warn(`${at}: url is ignored when parts are given`);
+            }
+        }
         if ("zip" in f) {
             const ents = f.zip?.entries;
             if (!Array.isArray(ents)) { err(`${at}.zip.entries must be an array`); return; }
@@ -466,7 +514,17 @@ export function validate(m) {
 export async function checkDir(m, dir, withHash) {
     const errors = [];
     for (const f of m.files) {
-        const full = path.join(dir, ...f.path.split("/"));
+        if (Array.isArray(f.parts)) {
+            for (const p of f.parts) {
+                const full = path.join(dir, ...decodeURIComponent(p.url).split("/"));
+                if (!fs.existsSync(full)) errors.push(`missing: ${f.path} part ${p.url}`);
+                else if (fs.statSync(full).size !== p.size) errors.push(`${f.path} part ${p.url}: size ${fs.statSync(full).size}, manifest says ${p.size}`);
+            }
+            continue;
+        }
+        // A relative url names the file on disk (e.g. a split archive's index); otherwise the path does
+        const rel = typeof f.url === "string" && !/^([a-z][a-z0-9+.-]*:|\/)/i.test(f.url) ? decodeURIComponent(f.url) : f.path;
+        const full = path.join(dir, ...rel.split("/"));
         if (!fs.existsSync(full)) { errors.push(`missing: ${f.path}`); continue; }
         const size = fs.statSync(full).size;
         if (size !== f.size) errors.push(`${f.path}: size ${size}, manifest says ${f.size}`);
@@ -490,7 +548,9 @@ async function get(url, headers) {
 
 export async function probe(m, base, origin) {
     const results = [];
-    for (const f of m.files) {
+    // Each part of a split archive is checked as a file of its own
+    const files = m.files.flatMap((f) => (Array.isArray(f.parts) ? f.parts.map((p, i) => ({ ...f, path: `${f.path}#part${i + 1}`, url: p.url, size: p.size, etag: undefined })) : [f]));
+    for (const f of files) {
         const url = fileUrl(m, f, base);
         const errors = [], notes = [];
         const h = origin ? { Origin: origin } : {};

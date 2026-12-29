@@ -53,7 +53,7 @@ On top of that:
 
 ## 3. Settings
 
-Five settings, each with a host default and a player choice. **The player's choice wins unless the host locks
+Six settings, each with a host default and a player choice. **The player's choice wins unless the host locks
 it.** Player choices are saved per game together with the other settings.
 
 | Setting | Host variable | Values | Default | Restart? |
@@ -63,6 +63,7 @@ it.** Player choices are saved per game together with the other settings.
 | Background Preload | `EJS_streamPreload` | `true` / `false` | `false` | no |
 | Auto Disc Swap | `EJS_autoDiscSwap` | `true` / `false` | `true` | no |
 | Network Badge | `EJS_streamBadge` | `"auto"`, `"on"`, `"off"` | `"auto"` | no |
+| Wait for Server Index | `EJS_streamIndexWait` | `true` / `false` | `false` | yes |
 
 Modes:
 
@@ -80,13 +81,20 @@ after the whole loads. While it runs a blocking read from the core comes first, 
 (1 MiB chunk in flight). Turning it off keeps what already arrived. Messages: "Preloading game into memory (N)",
 "Game loaded into memory", "Game too big to preload (…)".
 
+**Wait for Server Index** is for big zip, 7z and RAR archives whose seek index the server builds on demand (§2.5.2
+of the protocol). Off: the first play asks once, the server starts building, and the archive loads whole (as long
+as it fits the RAM budget); later plays stream. On: the player waits and shows "Preparing game for first play NN%
+(about N min)" until the index is ready, then streams. The spacing between restart points is a server setting
+(`seekindex.mjs --step` for zips, `--archive-step` for 7z/RAR, default 256 KiB / 1 MiB; `server.mjs` config
+`indexes.stepKiB` / `indexes.archiveStepKiB`).
+
 ### Locking
 
 ```js
 EJS_streamLock = true;                 // every streaming setting fixed to the host's value
 EJS_streamLock = ["mode", "preload"];  // only these (also "mode,preload")
 ```
-Lock names: `mode`, `cacheSize`, `preload`, `autoDiscSwap`, `badge`. Locked settings are hidden from the player's
+Lock names: `mode`, `cacheSize`, `preload`, `autoDiscSwap`, `badge`, `indexWait`. Locked settings are hidden from the player's
 menu; the Streaming section itself stays, for its "Stream info…" panel.
 
 ### Streaming status

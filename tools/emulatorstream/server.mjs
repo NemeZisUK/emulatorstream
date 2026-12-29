@@ -11,7 +11,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AutoIndexer } from "./indexer.mjs";
+import { AutoIndexer, INDEX_REQUEST_RE } from "./indexer.mjs";
 import { createSaveStoreHandler } from "./savestore-server.mjs";
 import { createRaProxyHandler } from "./ra-proxy.mjs";
 import { sendFile, resolveSafe } from "./httpfile.mjs";
@@ -41,7 +41,7 @@ const SECTIONS = {
     site: { dir: "path", path: "prefix", build: "bool", rebuildMinutes: "number", title: "string", systems: "strings", map: "strings", bios: "bios", hash: "bool" },
     library: { dir: "path", path: "prefix" },
     bios: { dir: "path", path: "prefix" },
-    indexes: { dir: "path", path: "prefix", auto: "bool", stepKiB: "number", minSizeMiB: "number" },
+    indexes: { dir: "path", path: "prefix", auto: "bool", stepKiB: "number", archiveStepKiB: "number", minSizeMiB: "number" },
     hints: { dir: "path", path: "prefix" },
     saves: { dir: "path", path: "prefix", accounts: "accounts", accountsFile: "path", open: "bool" },
     retroAchievements: { proxy: "bool", path: "urlpath" },
@@ -112,7 +112,7 @@ export function loadConfig(raw, baseDir = process.cwd()) {
         player: sec.player === false ? null : { dir: sec.player?.dir ?? path.join(REPO, "data"), path: sec.player?.path ?? "/data/" },
         library: sec.library ? { dir: sec.library.dir, path: sec.library.path ?? "/games/" } : null,
         bios: sec.bios ? { dir: sec.bios.dir, path: sec.bios.path ?? "/bios/" } : null,
-        indexes: sec.indexes ? { dir: sec.indexes.dir, path: sec.indexes.path ?? "/emulatorstream/idx/", auto: sec.indexes.auto ?? true, stepKiB: sec.indexes.stepKiB, minSizeMiB: sec.indexes.minSizeMiB } : null,
+        indexes: sec.indexes ? { dir: sec.indexes.dir, path: sec.indexes.path ?? "/emulatorstream/idx/", auto: sec.indexes.auto ?? true, stepKiB: sec.indexes.stepKiB, archiveStepKiB: sec.indexes.archiveStepKiB, minSizeMiB: sec.indexes.minSizeMiB } : null,
         hints: sec.hints ? { dir: sec.hints.dir, path: sec.hints.path ?? "/emulatorstream/hints/" } : null,
         saves: sec.saves ? { dir: sec.saves.dir, path: sec.saves.path ?? "/saves/", accounts: null, open: sec.saves.open === true } : null,
         ra: sec.retroAchievements && sec.retroAchievements.proxy !== false ? { path: sec.retroAchievements.path ?? "/ra" } : null,
@@ -242,7 +242,7 @@ export function createServer(cfg, { log = (l) => console.log(`${new Date().toISO
     if (cfg.indexes) fs.mkdirSync(cfg.indexes.dir, { recursive: true });
     if (cfg.saves) fs.mkdirSync(cfg.saves.dir, { recursive: true });
     if (cfg.site?.build) fs.mkdirSync(cfg.site.dir, { recursive: true });
-    const indexer = cfg.indexes ? new AutoIndexer({ gamesDir: cfg.library.dir, indexDir: cfg.indexes.dir, auto: cfg.indexes.auto, stepKiB: cfg.indexes.stepKiB, minSizeMiB: cfg.indexes.minSizeMiB, log }) : null;
+    const indexer = cfg.indexes ? new AutoIndexer({ gamesDir: cfg.library.dir, indexDir: cfg.indexes.dir, auto: cfg.indexes.auto, stepKiB: cfg.indexes.stepKiB, archiveStepKiB: cfg.indexes.archiveStepKiB, minSizeMiB: cfg.indexes.minSizeMiB, log }) : null;
     const saveStore = cfg.saves ? createSaveStoreHandler({ dir: cfg.saves.dir, prefix: cfg.saves.path, tokens: cfg.saves.accounts }) : null;
     const raProxy = cfg.ra ? createRaProxyHandler({ prefix: cfg.ra.path, log: (m) => log(`ra ${m}`) }) : null;
 
@@ -359,8 +359,8 @@ export function createServer(cfg, { log = (l) => console.log(`${new Date().toISO
 
         // Seek indexes: under the index path (library layout) or next to the zip in the library URL space
         let zip = null;
-        if (kind === "idx" && /\.zip\.esidx$/i.test(urlPath)) zip = resolveSafe(cfg.library.dir, urlPath.slice(cfg.indexes.path.length, -".esidx".length));
-        else if (kind === "lib" && indexer && /\.zip\.esidx$/i.test(urlPath)) zip = resolveSafe(cfg.library.dir, urlPath.slice(cfg.library.path.length, -".esidx".length));
+        if (kind === "idx" && INDEX_REQUEST_RE.test(urlPath)) zip = resolveSafe(cfg.library.dir, urlPath.slice(cfg.indexes.path.length, -".esidx".length));
+        else if (kind === "lib" && indexer && INDEX_REQUEST_RE.test(urlPath)) zip = resolveSafe(cfg.library.dir, urlPath.slice(cfg.library.path.length, -".esidx".length));
         if (kind === "idx" || zip) {
             const s = zip ? indexer.status(zip) : null;
             if (s && s.job) {

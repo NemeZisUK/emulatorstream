@@ -160,6 +160,7 @@ function readConfig() { return {
     streamMode: window.EJS_streamMode,
     streamLock: window.EJS_streamLock,
     streamPreload: window.EJS_streamPreload,
+    streamIndexWait: window.EJS_streamIndexWait,
     streamBadge: window.EJS_streamBadge,
     streamPauseNotice: window.EJS_streamPauseNotice,
     seekIndexBase: window.EJS_seekIndexBase,

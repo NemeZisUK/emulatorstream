@@ -61,14 +61,14 @@ fs.writeFileSync(path.join(games, "broken.zip"), Buffer.from("not a zip at all")
 // ---------- build-all ----------
 {
     const out = path.join(tmp, "idx-all");
-    const c = buildAll(games, out, { quiet: true });
+    const c = await buildAll(games, out, { quiet: true });
     ok(c.built === 2 && c.none === 1 && c.failed === 1, "build-all counts", JSON.stringify(c));
     ok(fs.existsSync(path.join(out, "big game.zip.esidx")) && fs.existsSync(path.join(out, "sub", "two.zip.esidx")), "build-all mirrors folders");
     ok(fs.existsSync(path.join(out, "small.zip.esidx.none")), "build-all marks zips with nothing to index");
     ok(readIndex(path.join(out, "big game.zip.esidx")).step === 256 * 1024, "default step 256 KiB");
     const v = verifyIndex(path.join(games, "big game.zip"), path.join(out, "big game.zip.esidx"));
     ok(v.checked > 50 && v.failed === 0, "build-all index verifies", JSON.stringify(v));
-    const c2 = buildAll(games, out, { quiet: true });
+    const c2 = await buildAll(games, out, { quiet: true });
     ok(c2.built === 0 && c2.fresh === 2 && c2.none === 1, "build-all skips up-to-date", JSON.stringify(c2));
     const cli = spawnSync(process.execPath, [path.join(here, "seekindex.mjs"), "build-all", games], { encoding: "utf8" });
     ok(cli.status !== 0 && /--out-dir/.test(cli.stderr), "build-all requires --out-dir");
@@ -159,6 +159,85 @@ try {
     ok(logLines.some((l) => /\[indexer\] built big game\.zip/.test(l)), "server logs the build");
 } finally {
     srv.kill();
+}
+
+// ---------- 7z, RAR5 and split archives (made with the local 7-Zip / WinRAR, skipped when missing) ----------
+{
+    const sevenZip = ["C:\\Program Files\\7-Zip\\7z.exe", "/usr/bin/7z", "/usr/bin/7zz"].find((p) => fs.existsSync(p));
+    const rar = ["C:\\Program Files\\WinRAR\\Rar.exe", "/usr/local/bin/rar", "/usr/bin/rar"].find((p) => fs.existsSync(p));
+    const ag = path.join(tmp, "agames"), src = path.join(tmp, "asrc");
+    fs.mkdirSync(path.join(ag, "sub"), { recursive: true });
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, "disc.bin"), mixed(12 << 20, 7));
+    fs.writeFileSync(path.join(src, "tiny.txt"), "hello");
+    const made = [];
+    if (sevenZip) {
+        spawnSync(sevenZip, ["a", "-t7z", "-bd", "-m0=lzma2", "-mx1", path.join(ag, "game.7z"), "disc.bin", "tiny.txt"], { cwd: src, stdio: "ignore" });
+        spawnSync(sevenZip, ["a", "-t7z", "-bd", "-m0=lzma2", "-mx1", path.join(ag, "small.7z"), "tiny.txt"], { cwd: src, stdio: "ignore" });
+        spawnSync(sevenZip, ["a", "-t7z", "-bd", "-m0=lzma2", "-mx1", "-v300k", path.join(ag, "sub", "split.7z"), "disc.bin"], { cwd: src, stdio: "ignore" });
+        made.push("game.7z", "small.7z", "sub/split.7z.001");
+    }
+    if (rar) {
+        spawnSync(rar, ["a", "-ma5", "-m1", "-idq", path.join(ag, "game.rar"), "disc.bin", "tiny.txt"], { cwd: src, stdio: "ignore" });
+        spawnSync(rar, ["a", "-ma5", "-m1", "-idq", "-v300k", path.join(ag, "vol.rar"), "disc.bin"], { cwd: src, stdio: "ignore" });
+        made.push("game.rar", fs.readdirSync(ag).find((n) => /^vol\.part0*1\.rar$/.test(n)));
+    }
+    if (!made.length) console.log("skip 7z/RAR indexer tests (no 7-Zip or WinRAR)");
+    else {
+        const { verify7zIndex } = await import("./seekindex7z.mjs");
+        const { verifyRarIndex } = await import("./seekindexrar.mjs");
+        const verifyAny = (a, i) => (/\.rar$/i.test(a) ? verifyRarIndex(a, i, 4) : verify7zIndex(a, i, 4));
+        const out = path.join(tmp, "aidx");
+        const c = await buildAll(ag, out, { quiet: true });
+        const want = { built: made.filter((m) => m !== "small.7z").length, none: made.includes("small.7z") ? 1 : 0 };
+        ok(c.built === want.built && c.none === want.none && c.failed === 0, "build-all 7z/RAR counts", JSON.stringify(c));
+        for (const m of made.filter((x) => x !== "small.7z")) {
+            const f = path.join(out, ...m.split("/")) + ".esidx";
+            ok(fs.existsSync(f), `build-all indexed ${m}`);
+            if (fs.existsSync(f)) {
+                const v = await verifyAny(path.join(ag, ...m.split("/")), f);
+                ok(v.checked > 0 && v.failed === 0, `${m} index verifies`, JSON.stringify(v));
+            }
+        }
+        ok(!fs.readdirSync(out, { recursive: true }).some((n) => /\.(7z\.0*[2-9]|part0*([2-9]|1\d)\.rar)\.esidx/.test(n)), "later parts get no index of their own");
+        const c2 = await buildAll(ag, out, { quiet: true });
+        ok(c2.built === 0 && c2.fresh === want.built, "build-all 7z/RAR up to date", JSON.stringify(c2));
+        // A changed part makes the split index stale
+        if (made.includes("sub/split.7z.001")) {
+            const p2 = path.join(ag, "sub", "split.7z.002");
+            const t = new Date(Date.now() + 5000);
+            fs.utimesSync(p2, t, t);
+            ok(indexState(path.join(ag, "sub", "split.7z.001"), path.join(out, "sub", "split.7z.001.esidx")) === "missing", "touched part 2 → split index stale");
+        }
+
+        // auto-index through the dev server, spacing from --archive-step
+        const aport = port + 5, aidx = path.join(tmp, "aidx-srv");
+        const asrv = spawn(process.execPath, [path.join(here, "dev-server.mjs"), "--port", String(aport), "--root", tmp, "--games", ag, "--index-dir", aidx, "--auto-index", "--archive-step", "512"], { stdio: ["ignore", "pipe", "pipe"] });
+        const aget = (rel) => fetch(`http://127.0.0.1:${aport}/games/` + rel.split("/").map(encodeURIComponent).join("/"), { headers: { Range: "bytes=0-0" } });
+        try {
+            for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${aport}/`); break; } catch { await sleep(100); } }
+            for (const m of made) {
+                let r = await aget(m + ".esidx");
+                const first = r.status;
+                await r.body?.cancel();
+                const t0 = Date.now();
+                while (r.status === 202 && Date.now() - t0 < 120000) { await sleep(200); r = await aget(m + ".esidx"); await r.body?.cancel(); }
+                if (m === "small.7z") ok((first === 202 || first === 404) && r.status === 404 && fs.existsSync(path.join(aidx, "small.7z.esidx.none")), "auto-index: small 7z → marker + 404", `${first} ${r.status}`);
+                else {
+                    ok(first === 202 && r.status === 206, `auto-index: ${m} 202 → 206`, `${first} ${r.status}`);
+                    const f = path.join(aidx, ...m.split("/")) + ".esidx";
+                    const step = fs.existsSync(f) ? fs.readFileSync(f).readUInt32LE(24) : 0;
+                    ok(step === 512 * 1024, `auto-index: ${m} uses --archive-step`, step);
+                }
+            }
+            const r = await aget("sub/split.7z.002.esidx");
+            ok(r.status === 404, "auto-index: no index for part 2", r.status);
+            await r.body?.cancel();
+            ok(!fs.readdirSync(ag, { recursive: true }).some((n) => /esidx/.test(n)), "auto-index: nothing written to the game folder");
+        } finally {
+            asrv.kill();
+        }
+    }
 }
 
 // --index-dir inside the game folder is refused

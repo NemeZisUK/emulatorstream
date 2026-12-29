@@ -76,7 +76,7 @@ hints)
     echo "hints: $(find "$dest/hints" -name '*.zip.json' | wc -l) installed"
     ;;
 prebuild)
-    # Index every zip in a library folder now (sub folder of LIBRARY given in $tgz's place), skipping fresh ones
+    # Index every zip, 7z and RAR in a library folder now (sub folder of LIBRARY given in $tgz's place), skipping fresh ones
     sub=${tgz:-}
     docker exec esindex node tools/emulatorstream/seekindex.mjs build-all "/library/roms/$sub" --out-dir "/idx/roms/$sub"
     ;;

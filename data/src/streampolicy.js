@@ -65,9 +65,9 @@ export function tooBigMessage(size, budget, mode) {
 export const STREAM_MODES = ["auto", "stream", "whole"];
 export const CACHE_CHOICES = ["auto", "32", "64", "128", "256"];
 export const BADGE_MODES = ["auto", "on", "off"];
-export const SETTING_KEYS = ["mode", "cacheSize", "preload", "autoDiscSwap", "badge"];
+export const SETTING_KEYS = ["mode", "cacheSize", "preload", "autoDiscSwap", "badge", "indexWait"];
 // Player setting ids (saved per game with the other settings)
-export const SETTING_IDS = { mode: "ejs_stream_mode", cacheSize: "ejs_stream_cache", preload: "ejs_stream_preload", autoDiscSwap: "ejs_auto_disc_swap", badge: "ejs_stream_badge" };
+export const SETTING_IDS = { mode: "ejs_stream_mode", cacheSize: "ejs_stream_cache", preload: "ejs_stream_preload", autoDiscSwap: "ejs_auto_disc_swap", badge: "ejs_stream_badge", indexWait: "ejs_stream_index_wait" };
 
 // EJS_streamLock: true = every setting, or a list (array or comma string) of SETTING_KEYS
 export function lockedSettings(lock) {
@@ -82,7 +82,8 @@ const onOff = (v) => (v === "enabled" ? true : v === "disabled" ? false : undefi
 /**
  * Effective streaming settings: the player's saved choice wins unless the host locked that setting, then the
  * host's value, then the default. host = emulator config, player = { mode, cacheSize, preload, autoDiscSwap }
- * as saved by the settings menu (strings). Returns { mode, cacheMB (null = auto), preload, autoDiscSwap, badge, locked, source }.
+ * as saved by the settings menu (strings). Returns { mode, cacheMB (null = auto), preload, autoDiscSwap, badge, indexWait,
+ * locked, source }.
  */
 export function streamSettings(host = {}, player = {}) {
     const locked = lockedSettings(host.streamLock);
@@ -107,6 +108,7 @@ export function streamSettings(host = {}, player = {}) {
         preload: pick("preload", onOff(player.preload), typeof host.streamPreload === "boolean" ? host.streamPreload : undefined, false),
         autoDiscSwap: pick("autoDiscSwap", onOff(player.autoDiscSwap), typeof host.autoDiscSwap === "boolean" ? host.autoDiscSwap : undefined, true),
         badge: pick("badge", BADGE_MODES.includes(player.badge) ? player.badge : undefined, BADGE_MODES.includes(host.streamBadge) ? host.streamBadge : undefined, "auto"),
+        indexWait: pick("indexWait", onOff(player.indexWait), typeof host.streamIndexWait === "boolean" ? host.streamIndexWait : undefined, false),
         locked: SETTING_KEYS.filter((k) => locked.has(k)),
         source
     };

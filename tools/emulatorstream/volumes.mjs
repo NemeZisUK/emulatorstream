@@ -31,6 +31,12 @@ export function archiveKind(file) {
     return null;
 }
 
+// Archives that get a seek index: zip, 7z, RAR, and the first part of a split 7z/RAR (later parts belong to it)
+const LATER_RAR_PART = /\.part0*([2-9]|[1-9]\d+)\.rar$/i;
+export function isIndexedArchive(name) {
+    return /\.(zip|7z|rar|7z\.0*1)$/i.test(name || "") && !LATER_RAR_PART.test(name);
+}
+
 // An archive, or all parts of a split one, as one read-only file
 export class ArchiveFile {
     constructor(file) {

@@ -28,10 +28,11 @@ $arg5 = ""
 if ($Action -eq "install") {
     $stage = Join-Path $env:TEMP ("esindex-app-" + [guid]::NewGuid().ToString("n"))
     New-Item -ItemType Directory -Path (Join-Path $stage "tools\emulatorstream"), (Join-Path $stage "data\src") | Out-Null
-    foreach ($f in "index-server.mjs", "indexer.mjs", "seekindex.mjs", "manifest.mjs") {
+    # Everything index-server.mjs imports (zip, 7z and RAR5 indexes)
+    foreach ($f in "index-server.mjs", "indexer.mjs", "seekindex.mjs", "seekindex7z.mjs", "seekindexrar.mjs", "volumes.mjs", "manifest.mjs", "ismain.mjs") {
         Copy-Item (Join-Path $repo "tools\emulatorstream\$f") (Join-Path $stage "tools\emulatorstream")
     }
-    foreach ($f in "discswap.js", "doslaunch.js", "inflate.js") {
+    foreach ($f in "discswap.js", "doslaunch.js", "inflate.js", "archive7z.js", "lzma.js", "bcj.js", "lzmastream.js", "seekindex2.js", "archiverar.js", "rar5stream.js") {
         Copy-Item (Join-Path $repo "data\src\$f") (Join-Path $stage "data\src")
     }
     [IO.File]::WriteAllText((Join-Path $stage "package.json"), "{ `"type`": `"module`" }`n")
