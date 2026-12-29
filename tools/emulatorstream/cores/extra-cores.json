@@ -288,7 +288,7 @@
     },
     {
         "name": "xmil",
-        "extensions": ["2d", "2hd", "d88", "88d", "dx1", "tfd", "hdm", "xdf", "dup", "cmd", "m3u", "zip"],
+        "extensions": ["2d", "2hd", "d88", "88d", "dx1", "tfd", "hdm", "xdf", "dup", "cmd", "tap", "m3u", "zip"],
         "makeoptions": {
             "arguments": ["TARGET_NAME=xmil"],
             "buildpath": "./libretro",

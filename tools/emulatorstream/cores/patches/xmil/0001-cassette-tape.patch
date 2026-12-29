@@ -1,0 +1,815 @@
+EmulatorStream.js: cassette tape (CMT) support for xmil (Sharp X1).
+
+Upstream io/cmt.c is a stub, so .tap games could never load. This adds:
+- a read-only tape deck driven by the Z80 clock (any sample rate; "TAPE" and old .tap layouts),
+  PPI port B bit 1 = tape data, bit 0 = low once after a stop; E9/EA/EB sub-CPU commands incl.
+  play/stop/FF/REW/APSS (instant wind); deck state kept in save states
+- .tap and .m3u content (m3u: 1st disk -> drive 0, 2nd -> drive 1, 1st tape -> deck); disk
+  control swaps tapes without touching the floppy; tape-only content boots through the IPL
+- X1_TAPE_FAST (default 8x): extra frames while the tape plays, not drawn, audio dropped
+- X1_TAPE_AUTORUN (default ON): disk + tape = tape BASIC game, types LOAD then RUN once BASIC says Ok
+diff --git a/io/cmt.c b/io/cmt.c
+index 306e3c8..cb3ada1 100644
+--- a/io/cmt.c
++++ b/io/cmt.c
+@@ -1,10 +1,283 @@
+ #include	"compiler.h"
++#include	"z80core.h"
+ #include	"pccore.h"
+ #include	"iocore.h"
++#include	<stdio.h>
++#include	<stdlib.h>
++#include	<string.h>
+ 
++/*
++ * Cassette tape (CMT) playback for X1 .tap images (EmulatorStream.js).
++ *
++ * The tape is a stream of 1-bit samples (MSB first) at a fixed rate. The
++ * deck position is driven by the Z80 clock, so the program sees the bits at
++ * the right speed no matter how often it polls PPI port B bit 1.
++ *
++ * Two image layouts are read:
++ *   new: "TAPE", name[17], reserved[5], protect, format, rate(LE32),
++ *        size in bits(LE32), position(LE32), data at 0x28
++ *   old: rate(LE32), data at 0x04
++ *
++ * Recording is not supported: the tape always reports write protect.
++ */
++
++#if defined(CMT_DEBUG)
++#define	CMTLOG(...)		fprintf(stderr, __VA_ARGS__)
++#else
++#define	CMTLOG(...)
++#endif
++
++#define	CMT_STOP		0x01
++#define	CMT_PLAY		0x02
++#define	CMT_FF			0x03
++#define	CMT_REW			0x04
++#define	CMT_APSS_FF		0x05
++#define	CMT_APSS_REW	0x06
++
++static	UINT8	*tape_data = NULL;
++static	UINT32	tape_size = 0;			/* bytes of sample data */
++static	UINT32	tape_bits = 0;			/* samples in the loaded image */
++static	UINT32	tape_rate = 0;			/* samples per second */
++
++static void tape_free(void) {
++
++	if (tape_data) {
++		free(tape_data);
++	}
++	tape_data = NULL;
++	tape_size = 0;
++	tape_bits = 0;
++	tape_rate = 0;
++}
++
++static UINT32 le32(const UINT8 *p) {
++
++	return((UINT32)p[0] | ((UINT32)p[1] << 8) |
++			((UINT32)p[2] << 16) | ((UINT32)p[3] << 24));
++}
++
++static REG8 tape_bit(UINT32 pos) {
++
++	return((tape_data[pos >> 3] >> (7 - (pos & 7))) & 1);
++}
++
++/* move the deck to "now" on the CPU clock */
++static void tape_advance(void) {
++
++	SINT32	now;
++	UINT32	elapsed;
++	unsigned long long	acc;
++	UINT32	clk;
++
++	now = CPU_CLOCKCOUNT;
++	elapsed = (UINT32)(now - cmt.lastclock);
++	cmt.lastclock = now;
++	if ((!cmt.playing) || (!tape_data)) {
++		return;
++	}
++	clk = pccore.realclock;
++	if (!clk) {
++		clk = 4000000;
++	}
++	acc = (unsigned long long)elapsed * cmt.rate + cmt.frac;
++	cmt.pos += (UINT32)(acc / clk);
++	cmt.frac = (UINT32)(acc % clk);
++	if (cmt.pos >= cmt.bits) {
++		cmt.pos = cmt.bits;
++		cmt.playing = 0;
++		cmt.cmd = CMT_STOP;
++		cmt.brk = 1;
++	}
++}
++
++/* APSS: a gap is a run of one level at least half a second long */
++static UINT32 tape_gaplen(void) {
++
++	UINT32	len;
++
++	len = cmt.rate / 2;
++	return((len) ? len : 1);
++}
++
++/* length of the run of equal samples starting at pos */
++static UINT32 run_fwd(UINT32 pos) {
++
++	UINT32	n;
++	REG8	b;
++
++	b = tape_bit(pos);
++	n = 1;
++	while (((pos + n) < cmt.bits) && (tape_bit(pos + n) == b)) {
++		n++;
++	}
++	return(n);
++}
++
++/* length of the run of equal samples ending just before pos */
++static UINT32 run_back(UINT32 pos) {
++
++	UINT32	n;
++	REG8	b;
++
++	b = tape_bit(pos - 1);
++	n = 1;
++	while ((n < pos) && (tape_bit(pos - n - 1) == b)) {
++		n++;
++	}
++	return(n);
++}
++
++/* forward: to the end of the next gap; back: to the end of the previous gap */
++static void tape_apss(BOOL forward) {
++
++	UINT32	gap;
++	UINT32	pos;
++	UINT32	run;
++
++	gap = tape_gaplen();
++	pos = cmt.pos;
++	if (forward) {
++		if (pos < cmt.bits) {
++			run = run_fwd(pos);
++			if (run >= gap) {
++				pos += run;			/* leave the gap we are in */
++			}
++		}
++		while (pos < cmt.bits) {
++			run = run_fwd(pos);
++			pos += run;
++			if (run >= gap) {
++				break;
++			}
++		}
++	}
++	else {
++		if (pos > 0) {
++			run = run_back(pos);
++			if (run >= gap) {
++				pos -= run;			/* step back over the gap behind us */
++			}
++		}
++		while (pos > 0) {
++			run = run_back(pos);
++			if (run >= gap) {
++				break;
++			}
++			pos -= run;
++		}
++	}
++	if (pos > cmt.bits) {
++		pos = cmt.bits;
++	}
++	cmt.pos = pos;
++	cmt.frac = 0;
++}
++
++
++/* tape image */
++
++BRESULT cmt_settape(const OEMCHAR *path) {
++
++	FILE	*fp;
++	long	len;
++	UINT8	*buf;
++	UINT32	rate;
++	UINT32	bits;
++	UINT32	pos;
++	UINT32	off;
++
++	cmt_eject();
++	fp = fopen(path, "rb");
++	if (fp == NULL) {
++		return(FAILURE);
++	}
++	fseek(fp, 0, SEEK_END);
++	len = ftell(fp);
++	fseek(fp, 0, SEEK_SET);
++	if (len <= 4) {
++		fclose(fp);
++		return(FAILURE);
++	}
++	buf = (UINT8 *)malloc((size_t)len);
++	if (buf == NULL) {
++		fclose(fp);
++		return(FAILURE);
++	}
++	if (fread(buf, 1, (size_t)len, fp) != (size_t)len) {
++		free(buf);
++		fclose(fp);
++		return(FAILURE);
++	}
++	fclose(fp);
++
++	if ((len >= 0x28) && (!memcmp(buf, "TAPE", 4))) {
++		rate = le32(buf + 0x1c);
++		bits = le32(buf + 0x20);
++		/* 0x24 = where the last user left the tape: a new tape starts rewound */
++		pos = 0;
++		off = 0x28;
++	}
++	else {
++		rate = le32(buf);
++		bits = 0;
++		pos = 0;
++		off = 4;
++	}
++	if ((rate < 1000) || (rate > 192000)) {
++		free(buf);
++		return(FAILURE);
++	}
++	if ((bits == 0) || (bits > (UINT32)(len - off) * 8)) {
++		bits = (UINT32)(len - off) * 8;
++	}
++	if (pos >= bits) {
++		pos = 0;
++	}
++	memmove(buf, buf + off, (size_t)(len - off));
++	tape_data = buf;
++	tape_size = (UINT32)(len - off);
++	tape_bits = bits;
++	tape_rate = rate;
++	cmt.inserted = 1;
++	cmt.rate = rate;
++	cmt.bits = bits;
++	cmt.pos = pos;
++	cmt.frac = 0;
++	cmt.playing = 0;
++	cmt.lastclock = CPU_CLOCKCOUNT;
++	return(SUCCESS);
++}
++
++void cmt_eject(void) {
++
++	tape_free();
++	cmt.inserted = 0;
++	cmt.playing = 0;
++	cmt.rate = 0;
++	cmt.bits = 0;
++	cmt.pos = 0;
++	cmt.frac = 0;
++}
++
++BOOL cmt_isinserted(void) {
++
++	return((tape_data != NULL) ? TRUE : FALSE);
++}
++
++BOOL cmt_isplaying(void) {
++
++	return((tape_data && cmt.playing) ? TRUE : FALSE);
++}
++
++
++/* i/o */
+ 
+ REG8 cmt_read(void) {
+ 
++	tape_advance();
++	if ((cmt.playing) && (tape_data) && (cmt.pos < cmt.bits)) {
++		return((REG8)(tape_bit(cmt.pos) << 1));
++	}
+ 	return(0);
+ }
+ 
+@@ -13,57 +286,115 @@ void cmt_write(REG8 dat) {
+ 	(void)dat;
+ }
+ 
++REG8 cmt_test(void) {
++
++	if (cmt.brk) {
++		cmt.brk = 0;
++		return(0);
++	}
++	return(1);
++}
++
+ void cmt_ctrl(REG8 cmd) {
+ 
++	tape_advance();
+ 	switch(cmd) {
+ 		case 0x00:				/* EJECT */
+-		case 0x01:				/* STOP */
+-			/* cmt.stop = 1; */
+-			iocore.s.ppib &= ~0x01;
++		case CMT_STOP:
++		default:				/* REC and unknown: read-only deck */
++			cmt.playing = 0;
++			cmt.brk = 1;
+ 			break;
+-#if 0
+-		case 0x02:				/* PLAY */
+-		case 0x03:				/* FF */
+-		case 0x04:				/* REW */
+-		case 0x05:				/* APSS_FF */
+-		case 0x06:				/* APSS_REW */
+-		case 0x0a:				/* REC */
++
++		case CMT_PLAY:
++			if (tape_data && (cmt.pos < cmt.bits)) {
++				cmt.playing = 1;
++				cmt.lastclock = CPU_CLOCKCOUNT;
++			}
++			else {
++				cmt.playing = 0;
++				cmd = CMT_STOP;
++				cmt.brk = 1;
++			}
++			break;
++
++		case CMT_FF:
++		case CMT_REW:
++		case CMT_APSS_FF:
++		case CMT_APSS_REW:
++			/* winding is instant: wind, then the deck stops */
++			cmt.playing = 0;
++			if (tape_data) {
++				if (cmd == CMT_FF) {
++					cmt.pos = cmt.bits;
++				}
++				else if (cmd == CMT_REW) {
++					cmt.pos = 0;
++				}
++				else {
++					tape_apss((cmd == CMT_APSS_FF) ? TRUE : FALSE);
++				}
++				cmt.frac = 0;
++			}
++			cmd = CMT_STOP;
++			cmt.brk = 1;
+ 			break;
+-#endif	/* 0 */
+ 	}
+ 	cmt.cmd = (UINT8)cmd;
++	CMTLOG("CMT: cmd %02x -> %02x, pos %u/%u\n", (unsigned)cmd, cmt.cmd, cmt.pos, cmt.bits);
+ }
+ 
++/* E9 status: bit0 = 1 not at the end, bit1 = 1 tape in, bit2 = 1 can record */
+ REG8 cmt_tape_stat(void) {
+ 
+-	return(0);
++	REG8	ret;
++
++	tape_advance();
++	if (!tape_data) {
++		return(0);
++	}
++	ret = 0x02;
++	if (cmt.pos < cmt.bits) {
++		ret |= 0x01;
++	}
++	CMTLOG("CMT: tape status %02x\n", ret);
++	return(ret);
+ }
+ 
+ REG8 cmt_ctrl_stat(void) {
+ 
++	tape_advance();
+ 	return(cmt.cmd);
+ }
+ 
+-#if 0
+-REG8 cmt_test(void) {
+-
+-	if (cmt.stop) {
+-		cmt.stop = 0;
+-		return(0);
+-	}
+-	else {
+-		return(1);
+-	}
+-}
+-#endif
+-
+ 
+ /* reset */
+ 
+ void cmt_reset(void) {
+ 
+ 	cmt.cmd = 0;
+-	/* cmt.stop = 1; */
+-	iocore.s.ppib &= ~0x01;
++	cmt.playing = 0;
++	cmt.brk = 0;
++	cmt.frac = 0;
++	cmt.lastclock = CPU_CLOCKCOUNT;
++	cmt.inserted = (tape_data != NULL) ? 1 : 0;
++	if (tape_data && (cmt.pos > cmt.bits)) {
++		cmt.pos = 0;
++	}
+ }
+ 
++/* after a state load: the tape image itself is not in the state */
++void cmt_statload(void) {
++
++	if (!tape_data) {
++		cmt.playing = 0;
++		cmt.inserted = 0;
++		return;
++	}
++	cmt.inserted = 1;
++	cmt.bits = tape_bits;
++	cmt.rate = tape_rate;
++	if (cmt.pos > cmt.bits) {
++		cmt.pos = cmt.bits;
++	}
++}
+diff --git a/io/cmt.h b/io/cmt.h
+index c1762c0..7f2b7aa 100644
+--- a/io/cmt.h
++++ b/io/cmt.h
+@@ -1,7 +1,15 @@
+ 
++/* the deck state is saved in save states; the tape image is not */
+ typedef struct {
+-	UINT8	cmd;
+-	/* UINT8	stop; */
++	UINT8	cmd;			/* last E9 command (E9/EA) */
++	UINT8	playing;		/* motor on, tape moving */
++	UINT8	brk;			/* port B bit 0 low once after a stop */
++	UINT8	inserted;
++	UINT32	rate;			/* samples per second */
++	UINT32	bits;			/* samples on the tape */
++	UINT32	pos;			/* current sample */
++	UINT32	frac;			/* clock remainder, in rate * clocks */
++	SINT32	lastclock;		/* CPU clock of the last update */
+ } CMT;
+ 
+ 
+@@ -18,6 +26,12 @@ REG8 cmt_test(void);
+ 
+ void cmt_reset(void);
+ 
++BRESULT cmt_settape(const OEMCHAR *path);
++void cmt_eject(void);
++BOOL cmt_isinserted(void);
++BOOL cmt_isplaying(void);
++void cmt_statload(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/io/ppi.c b/io/ppi.c
+index 36dc485..d3b622f 100644
+--- a/io/ppi.c
++++ b/io/ppi.c
+@@ -25,13 +25,11 @@ static REG8 getportb(void) {
+ #endif	/* 0 */
+ 
+ 	ppib = iocore.s.ppib;
+-	ret = ppib;
+-
+-	/* ret |= cmt_test(); */				/* THUNDER BALL */
++	ret = (REG8)((ppib & (~0x03)) | cmt_test());	/* THUNDER BALL */
+ 
+ 	iocore.s.ppib = (UINT8)((ppib & (~0x40)) | 0x01);
+ 
+-	/* ret |= cmt_read(); */
++	ret |= cmt_read();
+ 
+ #if defined(MAINFRAMES_OLD)
+ 	clock = CPU_CLOCKCOUNT - iocore.e.framestartclock;
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index adb0e85..0ec8d96 100755
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -32,6 +32,8 @@
+ #include "sdlkbd.h"
+ #include "fddfile.h"
+ #include "z80core.h"
++#include "sound.h"
++#include "vram.h"
+ 
+ #ifdef _WIN32
+ char slash = '\\';
+@@ -90,10 +92,104 @@ long GetTicks(void)
+   return (framecount * 100) / 6;
+ }
+ 
++/* EmulatorStream.js: .tap tapes and .m3u playlists (disks + tape) */
++#include <strings.h>
++void log_printf(const char *format, ...);
++static int tape_autorun = 1;
++static int autotype_state;		/* 0 off, 1 waiting for Ok, 2 settle, 3 typing */
++static int autotype_timer;
++static int autotype_idx;
++
++static int has_ext(const char *path, const char *ext)
++{
++   const char *dot;
++   if (!path)
++      return 0;
++   dot = strrchr(path, '.');
++   return dot && !strcasecmp(dot + 1, ext);
++}
++
++static int is_tape(const char *path)
++{
++   return has_ext(path, "tap");
++}
++
++static int load_m3u(const char *path)
++{
++   FILE *fp;
++   char line[1024], dir[512], full[1024];
++   const char *sep;
++   int n = 0;
++
++   fp = fopen(path, "r");
++   if (!fp)
++      return 0;
++   dir[0] = 0;
++   sep = strrchr(path, '/');
++   if (!sep)
++      sep = strrchr(path, '\\');
++   if (sep && (size_t)(sep - path) < sizeof(dir) - 1)
++   {
++      memcpy(dir, path, sep - path + 1);
++      dir[sep - path + 1] = 0;
++   }
++   while (fgets(line, sizeof(line), fp) && n < MAX_DISK_IMAGES - 1)
++   {
++      char *s = line, *e;
++      while (*s == ' ' || *s == '\t')
++         s++;
++      e = s + strlen(s);
++      while (e > s && (e[-1] == '\r' || e[-1] == '\n' || e[-1] == ' ' || e[-1] == '\t'))
++         *--e = 0;
++      if (!*s || *s == '#')
++         continue;
++      if (*s == '/' || (s[0] && s[1] == ':'))
++         snprintf(full, sizeof(full), "%s", s);
++      else
++         snprintf(full, sizeof(full), "%s%s", dir, s);
++      images[n++] = strdup(full);
++   }
++   fclose(fp);
++   return n;
++}
++
+ int pre_main(const char *floppy)
+ {
+-   xmil_main(floppy); 
++   int i, drive = 0;
++   const char *first = NULL;
++
++   (void)floppy;
++   for (i = 0; i < cur_disk_num; i++)
++      if (!is_tape(images[i])) { first = images[i]; cur_disk_idx = i; break; }
+ 
++   xmil_main(first);
++
++   /* second disk in drive 1, first tape in the deck */
++   autotype_state = 0;
++   for (i = 0; i < cur_disk_num; i++)
++   {
++      if (is_tape(images[i]))
++      {
++         if (!cmt_isinserted())
++         {
++            if (cmt_settape(images[i]) == SUCCESS)
++               log_printf("CMT: tape %s\n", images[i]);
++            else
++               log_printf("CMT: cannot read tape %s\n", images[i]);
++            if (!first)
++               cur_disk_idx = i;
++         }
++      }
++      else if (drive++ == 1)
++         diskdrv_setfdd(1, images[i], 0);
++   }
++   /* disk + tape = tape BASIC game: type the run command once BASIC is ready */
++   if (first && cmt_isinserted() && tape_autorun)
++   {
++      autotype_state = 1;
++      autotype_timer = 0;
++      autotype_idx = 0;
++   }
+    return 0;
+ }
+ 
+@@ -141,6 +237,8 @@ void retro_set_environment(retro_environment_t cb)
+       },
+       { "X1_AUDIO_DELAYMS", "Audio buffer (ms); 250|100|150|200|300|350|500|750|1000" },
+       { "X1_CPU_CLOCK", "Cpu clock (MHz); 4|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20" },
++      { "X1_TAPE_FAST", "Fast tape loading; 8x|16x|4x|2x|OFF" },
++      { "X1_TAPE_AUTORUN", "Auto start tape BASIC games; ON|OFF" },
+ 
+       { NULL, NULL },
+    };
+@@ -168,10 +266,107 @@ static int get_booleanvar(const char *name, const char *true_string) {
+   return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && strcmp(var.value, true_string) == 0;
+ }
+ 
++static int get_booleanvar(const char *name, const char *true_string);
++static int tape_fast = 8;
++
++/* auto start: LOAD, then RUN once the tape has loaded and BASIC says Ok again */
++static const char *const autotype_text[] = { "LOAD\n", "RUN\n" };
++static const char *autotype_pos;
++static int autotype_shift, autotype_code;
++static int autotype_oks, autotype_played;
++
++static int autotype_keycode(char c, int *shift)
++{
++   static const char row1[] = "1234567890-";
++   static const char rowq[] = "qwertyuiop";
++   static const char rowa[] = "asdfghjkl";
++   static const char rowz[] = "zxcvbnm,./";
++   const char *p;
++   *shift = 0;
++   if (c >= 'A' && c <= 'Z') c += 32;
++   if (c == '\n') return 0x1c;
++   if (c == ' ') return 0x34;
++   if (c == ':') return 0x27;
++   if (c == '"') { *shift = 1; return 0x02; }
++   if ((p = strchr(row1, c))) return 0x01 + (int)(p - row1);
++   if ((p = strchr(rowq, c))) return 0x10 + (int)(p - rowq);
++   if ((p = strchr(rowa, c))) return 0x1d + (int)(p - rowa);
++   if ((p = strchr(rowz, c))) return 0x29 + (int)(p - rowz);
++   return -1;
++}
++
++/* "Ok" prompts on the text screen */
++static int text_count_ok(void)
++{
++   int i, n = 0;
++   for (i = 0; i + 2 < 0x800; i++)
++      if (TRAM_ANK(i) == 'O' && TRAM_ANK(i + 1) == 'k' &&
++          (TRAM_ANK(i + 2) == ' ' || TRAM_ANK(i + 2) == 0))
++         n++;
++   return n;
++}
++
++static void autotype_tick(void)
++{
++   switch (autotype_state)
++   {
++   case 1:		/* BASIC booting */
++      if (++autotype_timer > 60 * 90) { autotype_state = 0; break; }
++      if (autotype_timer > 30 && !cmt_isplaying() && text_count_ok())
++      { autotype_state = 2; autotype_timer = 0; }
++      break;
++   case 2:		/* settle */
++      if (++autotype_timer >= 20)
++      { autotype_state = 3; autotype_timer = 0; autotype_pos = autotype_text[autotype_idx]; }
++      break;
++   case 4:		/* LOAD running: wait for the tape to play, stop, and a new Ok */
++      if (cmt_isplaying())
++         autotype_played = 1;
++      if (++autotype_timer > 60 * 600) { autotype_state = 0; log_printf("CMT: auto start gave up\n"); break; }
++      if (autotype_played && !cmt_isplaying() && text_count_ok() > autotype_oks)
++      { autotype_state = 2; autotype_timer = 0; }
++      break;
++   case 3:		/* typing */
++      if (autotype_timer == 0)
++      {
++         if (!*autotype_pos)
++         {
++            autotype_idx++;
++            if (autotype_idx >= (int)(sizeof(autotype_text) / sizeof(autotype_text[0])))
++            { autotype_state = 0; log_printf("CMT: auto start typed\n"); break; }
++            autotype_state = 4; autotype_played = 0; autotype_oks = text_count_ok();
++            break;
++         }
++         autotype_code = autotype_keycode(*autotype_pos, &autotype_shift);
++         if (autotype_code >= 0)
++         {
++            if (autotype_shift) keystat_senddata(0x70);
++            keystat_senddata((REG8)autotype_code);
++         }
++      }
++      else if (autotype_timer == 3 && autotype_code >= 0)
++      {
++         keystat_senddata((REG8)(autotype_code | 0x80));
++         if (autotype_shift) keystat_senddata(0x70 | 0x80);
++      }
++      if (++autotype_timer >= 6) { autotype_timer = 0; autotype_pos++; }
++      break;
++   }
++}
++
+ static void update_variables(void)
+ {
+    struct retro_variable var = {0};
+ 
++   var.key = "X1_TAPE_FAST";
++   var.value = NULL;
++   tape_fast = 8;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      tape_fast = strcmp(var.value, "OFF") ? atoi(var.value) : 1;
++   if (tape_fast < 1 || tape_fast > 16)
++      tape_fast = 8;
++   tape_autorun = !get_booleanvar("X1_TAPE_AUTORUN", "OFF");
++
+    int audiorate = 44100;
+ 
+    var.key = "X1_AUDIO_RATE";
+@@ -362,7 +557,7 @@ void retro_get_system_info(struct retro_system_info *info)
+    info->library_name = "x1";
+    info->library_version = "0.60";
+    info->need_fullpath = true;
+-   info->valid_extensions = "dx1|zip|2d|2hd|tfd|d88|88d|hdm|xdf|dup|cmd";
++   info->valid_extensions = "dx1|zip|2d|2hd|tfd|d88|88d|hdm|xdf|dup|cmd|tap|m3u";
+ }
+ 
+ void retro_get_system_av_info(struct retro_system_av_info *info)
+@@ -446,9 +641,15 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+ 
+    full_path = info->path;
+-   images[0] = strdup(full_path);
+    cur_disk_idx = 0;
+-   cur_disk_num = full_path ? 1 : 0;
++   cur_disk_num = 0;
++   if (full_path && has_ext(full_path, "m3u"))
++      cur_disk_num = load_m3u(full_path);
++   if (!cur_disk_num && full_path)
++   {
++      images[0] = strdup(full_path);
++      cur_disk_num = 1;
++   }
+ 
+    strcpy(RPATH,full_path);
+ 
+@@ -507,6 +708,13 @@ size_t retro_get_memory_size(unsigned id)
+ }
+ 
+ bool set_eject_state(bool ejected) {
++  if (cur_disk_idx < cur_disk_num && is_tape(images[cur_disk_idx])) {
++    if (ejected)
++      cmt_eject();
++    else
++      cmt_settape(images[cur_disk_idx]);
++    return 1;
++  }
+   if (ejected || cur_disk_idx >= cur_disk_num) {
+     fddfile_eject(0);
+   } else {
+@@ -518,6 +726,8 @@ bool set_eject_state(bool ejected) {
+ /* TODO: support FDD 1. */
+ 
+ bool get_eject_state (void) {
++  if (cur_disk_idx < cur_disk_num && is_tape(images[cur_disk_idx]))
++    return !cmt_isinserted();
+   return !fddfile_diskready(0);
+ }
+ 
+@@ -674,7 +884,20 @@ void retro_run(void)
+ 
+ 
+    update_input();
++   autotype_tick();
+ 
++   if (tape_fast > 1 && cmt_isplaying())
++   {
++      int i;
++      for (i = 1; i < tape_fast && cmt_isplaying(); i++)
++      {
++         const SINT32 *pcm;
++         pccore_exec(FALSE);
++         pcm = sound_pcmlock();
++         if (pcm)
++            sound_pcmunlock(pcm);
++      }
++   }
+    pccore_exec(TRUE);
+    sound_play_cb(NULL, NULL,SNDSZ*4);
+ 
+diff --git a/statsave.c b/statsave.c
+index 8482793..71dc71a 100644
+--- a/statsave.c
++++ b/statsave.c
+@@ -726,6 +726,7 @@ const SFENTRY	*tblterm;
+ 			ret |= STATFLAG_WARNING;
+ 		}
+ 	}
++	cmt_statload();
+ 	statflag_close(sffh);
+ 
+ 	memio_update();

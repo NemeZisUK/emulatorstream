@@ -103,7 +103,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Panasonic / Philips | **3DO**, **CD-i** | Opera; SAME CDi |
 | Commodore | **Amiga**, **Amiga CD32**, **CDTV**, C64, C128, VIC-20, Plus/4 and C16, PET | PUAE; VICE (x64, x64sc, x128, xvic, xplus4, xpet) |
 | Atari | **ST / STE / TT / Falcon** ★ (floppy incl. IPF, STX, MSA, ST), **800 / XL / XE** ★² (disks, carts, tapes; free AltirraOS built in), 2600, 5200, 7800, Lynx, Jaguar | Hatari ★; Atari800 ★²; Stella 2014, a5200 + Atari800², ProSystem, Handy, Virtual Jaguar |
-| Sharp | **X68000** ★, **X1 / X1 turbo** ★⁵ (disks; tape images don't load yet) | px68k ★; X Millennium ★⁵ |
+| Sharp | **X68000** ★, **X1 / X1 turbo** ★⁵ (disks + `.tap` tapes, fast loading; tape BASIC games as an `.m3u` of BASIC disk + tape start by themselves) | px68k ★; X Millennium ★⁵ |
 | NEC computers | **PC-98** ★⁵ (floppy and hard disk images; CD-only sets need a DOS boot disk), **PC-88** ★⁵ | Neko Project II kai ★⁵; QUASI88 ★⁵ |
 | PC | **DOS** (zipped games and CD images, launch hints, seek index) | DOSBox Pure |
 | Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹, **SAM Coupé** ★⁴ (ROM built in, no save states), **Enterprise 64/128** ★⁴ (ROMs built in), **Thomson MO5 / TO7-TO9** ★⁴ (ROMs built in; add `_mo5` or `_to8` etc. to the file name to pick the model, TO8 otherwise) | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹; SimCoupe ★⁴; ep128emu ★⁴; Theodore ★⁴ |
