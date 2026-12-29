@@ -1289,6 +1289,45 @@ class EmulatorJS {
     /**
      * Extract file names from downloaded ROM data and start game
      */
+    /**
+     * A loose .m3u game URL: fetch the files it lists from the same folder and write them next to it.
+     * Returns false (after showing the error) when one of them can't be downloaded.
+     */
+    async downloadPlaylistFiles(romData) {
+        const url = this.playlistUrl;
+        const files = (romData.files || []).filter((f) => !f.filename.endsWith("/"));
+        if (!url || files.length !== 1 || !/\.m3u$/i.test(files[0].filename)) return true;
+        const FS = this.gameManager.FS;
+        const name = files[0].filename;
+        let entries;
+        try {
+            entries = parseM3u(FS.readFile("/" + name, { encoding: "utf8" }));
+        } catch (e) {
+            return true;
+        }
+        const dir = name.includes("/") ? name.slice(0, name.lastIndexOf("/") + 1) : "";
+        const base = new URL(url, typeof location !== "undefined" ? location.href : undefined);
+        const done = new Set();
+        for (const entry of entries) {
+            const rel = entry.path.replace(/\\/g, "/");
+            if (!rel || done.has(rel) || /^[a-z][a-z0-9+.-]*:|^\//i.test(rel) || rel.split("/").includes("..")) continue;
+            done.add(rel);
+            const target = dir + rel;
+            if (FS.analyzePath("/" + target).exists) continue;
+            const fileUrl = new URL(rel.split("/").map(encodeURIComponent).join("/"), base).href;
+            const res = await this.downloadFile(fileUrl, this.downloadType.rom.name,
+                (progress) => this.frontend.setLoadingText("Download Game Data", progress),
+                true, { responseType: "arraybuffer", method: "GET" }, false, this.downloadType.rom.dontCache, true);
+            const bytes = res && res !== -1 && res.data && res.data.files && res.data.files[0] && res.data.files[0].bytes;
+            if (!bytes) {
+                this.startGameError(this.frontend.localization("Network Error") + ": " + rel);
+                return false;
+            }
+            this.writeStreamFile(target, bytes);
+            if (this.debug) console.log("[EJS ROM] Playlist file " + rel + " (" + bytes.byteLength + " bytes)");
+        }
+        return true;
+    }
     startGameFromDownload(romData) {
         const fileNames = [];
         for (const file of romData.files) {
@@ -1987,7 +2026,10 @@ class EmulatorJS {
                 return;
             }
 
+            const gameUrl = this.config.gameUrl;
+            this.playlistUrl = typeof gameUrl === "string" && !this.toData(gameUrl, true) && /\.m3u$/i.test(gameUrl.split(/[?#]/)[0]) ? gameUrl : null;
             const romData = await this.download(this.config.gameUrl, this.downloadType.rom);
+            if (romData && !(await this.downloadPlaylistFiles(romData))) return;
             await this.downloadBios();
             await this.downloadStartState();
             await this.download(this.config.gameParentUrl, this.downloadType.parent);
