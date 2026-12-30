@@ -115,6 +115,7 @@ them while the loader is loading). Unset = default.
 | `EJS_freeBios` | `true` | `false` = never fall back to the shipped free BIOS files (EmuTOS, C-BIOS). |
 | `EJS_dontExtractBIOS` | `false` | `true` = pass a BIOS zip to the core unopened. |
 | `EJS_biosHelpUrl` | none | Page about BIOS files on your site; the BIOS panel gets a **Help** button that opens it (§3.15). |
+| `EJS_biosUrl` for Doom (`EJS_core = "doom"`) | none | The IWAD an add-on PWAD needs (`DOOM2.WAD`, a zip of IWADs, or a list). It goes into `prboom/`, where the core looks; an IWAD with an unusual file name is told apart by its lumps and renamed (`doom2.wad`, `doom.wad`, `heretic.wad`). Full games (an IWAD as the game, or a zip with one in it) need nothing here. |
 | `EJS_gameRegion` | from the file name | `"E"`, `"U"`, `"J"` (or several, `"EU"`; `"W"` = all) for the BIOS region check when the file name has no region tag (§3.15). |
 
 ### 3.4 Saves and states
@@ -464,9 +465,10 @@ From the page: `EJS_emulator.patchesInfo()` (`{ offered, locked, selected, defau
 path, summary, rows: [{ id, label, detail, usable, reason, match }] }`), `setPatch(id)` (`"none"` = original; false when
 locked or not usable; used at the next start) and the `patch` event (same object).
 
-### 3.20 Mouse (Amiga, Atari ST, X68000, DOS)
+### 3.20 Mouse (Amiga, Atari ST, X68000, DOS, PC-98, Doom)
 
-These four cores read a mouse: PUAE, Hatari, px68k and DOSBox Pure. For them:
+These cores read a mouse: PUAE, Hatari, px68k, DOSBox Pure, Neko Project II kai and PrBoom (its "Mouse Active When
+Using Gamepad" option is on by default, so mouse look works alongside a pad). For them:
 
 - **Real mouse.** **Lock Mouse** is on by default: click the game to capture the pointer, Esc lets it go. While it's
   captured, the right button goes to the game instead of opening the player's right-click menu.

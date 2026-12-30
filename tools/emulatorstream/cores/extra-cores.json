@@ -308,6 +308,11 @@
         "makeoptions": {
             "arguments": ["HAVE_THREADS=0"]
         },
+        "options": {
+            "settings": {
+                "prboom-mouse_on": "enabled"
+            }
+        },
         "repo": "https://github.com/libretro/libretro-prboom",
         "commit": "a9eee3cf7f2a2223d35cc7c31a45d1e3a8a30849"
     },

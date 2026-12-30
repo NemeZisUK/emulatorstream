@@ -228,5 +228,32 @@ check("isDiscName", B.isDiscName("x.CHD?sig=1") && !B.isDiscName("x.zip"));
     check("unneeded nothing usable -> keep all", B.unneededBios("px68k", [{ path: "keropi/x.dat", md5: "y", known: false }], {}).length === 0);
 }
 
+// Doom IWADs: told apart by their lumps, renamed to the name prboom looks for
+{
+    const wad = (magic, lumps) => {
+        const dir = 12, b = new Uint8Array(dir + lumps.length * 16);
+        b.set(new TextEncoder().encode(magic), 0);
+        const v = new DataView(b.buffer);
+        v.setInt32(4, lumps.length, true);
+        v.setInt32(8, dir, true);
+        lumps.forEach((n, i) => b.set(new TextEncoder().encode(n), dir + i * 16 + 8));
+        return b;
+    };
+    const d2 = B.identify(wad("IWAD", ["PLAYPAL", "MAP01", "D_RUNNIN"]));
+    check("iwad doom2", d2.kind === "doom2-iwad" && d2.name === "doom2.wad" && !d2.known, d2);
+    check("iwad doom", B.identify(wad("IWAD", ["E1M1", "D_E1M1"])).kind === "doom-iwad");
+    check("iwad heretic", B.identify(wad("IWAD", ["E1M1", "MUS_E1M1"])).kind === "heretic-iwad");
+    check("pwad not an iwad", B.identify(wad("PWAD", ["MAP01", "D_RUNNIN"])).kind === undefined);
+    check("broken dir not an iwad", B.sniffIwad(new Uint8Array([73, 87, 65, 68, 5, 0, 0, 0, 255, 255, 0, 0])) === null);
+    const f = (path, bytes) => ({ path, ...B.identify(bytes) });
+    let p = B.planBios("prboom", [f("prboom/MyDoom2.WAD", wad("IWAD", ["MAP01", "D_RUNNIN"]))], {});
+    check("prboom sniffed doom2 renamed", moved(p, "prboom/MyDoom2.WAD", "prboom/doom2.wad") && slotOf(p, "prboom/doom2.wad").how === "recognised", p);
+    p = B.planBios("prboom", [f("prboom/TNT.WAD", wad("IWAD", ["MAP01", "D_RUNNIN"]))], {});
+    check("prboom tnt keeps its name", p.moves.length === 0 && slotOf(p, "prboom/tnt.wad"), p);
+    p = B.planBios("prboom", [f("prboom/DOOM.WAD", wad("IWAD", ["E1M1", "D_E1M1"]))], {});
+    check("prboom DOOM.WAD in place", p.moves.length === 0 && slotOf(p, "prboom/doom.wad"), p);
+    check("prboom nothing = builtin, nothing missing", B.planBios("prboom", [], {}).status === "builtin" && !B.planBios("prboom", [], {}).missing);
+}
+
 console.log((fail ? "FAILED " : "OK ") + pass + "/" + (pass + fail));
 process.exit(fail ? 1 : 0);

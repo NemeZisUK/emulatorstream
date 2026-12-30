@@ -89,6 +89,14 @@ export const TOUCH_LAYOUTS = {
         shoulder("Return", "return", "left", 3, 9, -90), { ...shoulder("Keys", "keys", "right", 3, 14, -90), "label": "KEYBOARD" }
     ],
     "pico8": [...twoButtons(["O", "o", 0], ["X", "x", 8]), DPAD, center("Pause", "pause", 30, 3)],
+    // Same RetroPad buttons as controllayouts.js; fire under the thumb
+    "doom": [
+        ...diamond(["Next", "weapon", 13], ["Run", "run", 1], ["Use", "use", 8], ["Fire", "fire", 9])
+            .map(b => ({ ...b, "label": { weapon: "NEXT WEAPON", run: "RUN", use: "USE / OK", fire: "FIRE" }[b.id] })),
+        DPAD, { ...center("Map", "map", -5, 2), "label": "MAP" }, { ...center("Menu", "menu", 60, 3), "label": "MENU" },
+        { ...shoulder("◀", "strafe_left", "left", 3, 10, -90), "label": "STRAFE LEFT" },
+        { ...shoulder("▶", "strafe_right", "right", 3, 11, -90), "label": "STRAFE RIGHT" }
+    ],
     // Same RetroPad buttons as controllayouts.js
     "vectrex": [...diamond(["4", "b4", 1], ["1", "b1", 8], ["3", "b3", 9], ["2", "b2", 0]), DPAD],
     "odyssey2": [

@@ -7,7 +7,10 @@ let pass = 0, fail = 0;
 const check = (name, ok) => { if (ok) pass++; else { fail++; console.log("FAIL", name); } };
 
 // Key names → codes, as emulator.keyLookup does for the keys used here
-const CODES = { "": 0, "enter": 13, "shift": 16, "tab": 9, "up arrow": 38, "down arrow": 40, "left arrow": 37, "right arrow": 39 };
+const CODES = {
+    "": 0, "enter": 13, "shift": 16, "tab": 9, "up arrow": 38, "down arrow": 40, "left arrow": 37, "right arrow": 39,
+    "ctrl": 17, "space": 32, "caps lock": 20, "comma": 188, "period": 190
+};
 const toCode = (v) => {
     if (typeof v === "number") return v;
     v = String(v === undefined ? "" : v).toLowerCase();
@@ -127,7 +130,12 @@ check("msx button 2 right", pad("msx", "bluemsx", "BUTTON 2") === "BUTTON_2" && 
 check("msx menu order", layoutFor("msx", "bluemsx").buttons[0].label === "BUTTON 1");
 check("x68000 A bottom", pad("x68000", "px68k", "A") === "BUTTON_1" && id("x68000", "px68k", "A") === 8);
 check("dos retropad", pad("dos", "dosbox_pure", "B") === "BUTTON_1" && pad("dos", "dosbox_pure", "A") === "BUTTON_2");
-check("select shift everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift" || b.key === ""; }));
+// Doom keeps the PC game's keys: Shift runs, Tab shows the map
+check("doom fire RT ctrl", pad("doom", "prboom", "FIRE") === "RIGHT_BOTTOM_SHOULDER" && keyOf("doom", "prboom", "FIRE") === "ctrl" && id("doom", "prboom", "FIRE") === 9);
+check("doom use bottom", pad("doom", "prboom", "USE / OK") === "BUTTON_1" && id("doom", "prboom", "USE / OK") === 8);
+check("doom map tab", keyOf("doom", "prboom", "MAP") === "tab" && keyOf("doom", "prboom", "RUN") === "shift");
+check("doom left stick wasd", keyOf("doom", "prboom", "MOVE FORWARD") === "w" && pad("doom", "prboom", "MOVE FORWARD") === "LEFT_STICK_Y:-1");
+check("select shift everywhere", Object.keys(LAYOUTS).filter(n => n !== "doom").every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift" || b.key === ""; }));
 check("start enter everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "START"); return !b || b.key === "enter"; }));
 
 // buildDefaults

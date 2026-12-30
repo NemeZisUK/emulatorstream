@@ -365,7 +365,16 @@ export const CORES = {
         need: [{ all: ["quasi88/n88.rom", "quasi88/n88n.rom", "quasi88/n88sub.rom"] }]
     },
     // xmil boots disks with its built-in IPL; the "ROM type" option picks IPLROM.X1 (X1) or IPLROM.X1T (turbo)
-    xmil: { system: "Sharp X1", builtin: "built-in IPL (real IPLROM.X1 recommended)", slots: names(["IPLROM.X1", "IPLROM.X1T"], "xmil/") }
+    xmil: { system: "Sharp X1", builtin: "built-in IPL (real IPLROM.X1 recommended)", slots: names(["IPLROM.X1", "IPLROM.X1T"], "xmil/") },
+    // Full games boot on their own; an add-on PWAD needs the IWAD it was made for (the core looks in prboom/)
+    prboom: {
+        system: "Doom engine",
+        builtin: "none needed for full games (add-on WADs need their IWAD here)",
+        slots: [
+            slot("prboom/doom2.wad", "doom2-iwad"), slot("prboom/doom.wad", "doom-iwad"), slot("prboom/heretic.wad", "heretic-iwad"),
+            ...names(["plutonia.wad", "tnt.wad", "doom2f.wad", "doomu.wad", "doom1.wad", "heretic1.wad", "freedoom1.wad", "freedoom2.wad"], "prboom/")
+        ]
+    }
 };
 
 const DISC_EXT = /\.(cue|chd|iso|ccd|toc|m3u|pbp|cso|mds|nrg|gdi|cdi)$/i;
@@ -384,6 +393,28 @@ export function sniff(bytes) {
     return null;
 }
 
+// Doom engine IWAD: which game it is, from the lumps in its directory
+export function sniffIwad(bytes) {
+    if (!bytes || bytes.length < 12 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== "IWAD") return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const count = view.getInt32(4, true), dir = view.getInt32(8, true);
+    if (count <= 0 || dir < 12 || dir + count * 16 > bytes.length) return null;
+    const lumps = new Set();
+    for (let i = 0; i < count; i++) {
+        let name = "";
+        for (let j = 0; j < 8; j++) {
+            const c = bytes[dir + i * 16 + 8 + j];
+            if (!c) break;
+            name += String.fromCharCode(c);
+        }
+        lumps.add(name.toUpperCase());
+    }
+    if (lumps.has("MAP01") && lumps.has("D_RUNNIN")) return { name: "doom2.wad", kind: "doom2-iwad", region: "", desc: "Doom II IWAD (not in the list)", sniffed: true };
+    if (lumps.has("E1M1") && lumps.has("MUS_E1M1")) return { name: "heretic.wad", kind: "heretic-iwad", region: "", desc: "Heretic IWAD (not in the list)", sniffed: true };
+    if (lumps.has("E1M1") && lumps.has("D_E1M1")) return { name: "doom.wad", kind: "doom-iwad", region: "", desc: "Doom IWAD (not in the list)", sniffed: true };
+    return null;
+}
+
 export function identify(bytes) {
     const hash = md5(bytes);
     const known = KNOWN.get(hash);
@@ -393,7 +424,7 @@ export function identify(bytes) {
         const bare = KNOWN.get(md5(bytes.subarray(512)));
         if (bare) return { md5: hash, ...bare, known: true, header: 512 };
     }
-    const guess = sniff(bytes);
+    const guess = sniff(bytes) || sniffIwad(bytes);
     return guess ? { md5: hash, ...guess, known: false } : { md5: hash, known: false };
 }
 

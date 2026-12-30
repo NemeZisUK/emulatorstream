@@ -34,5 +34,6 @@
     "sam-coupe": ["simcp"],
     "enterprise": ["ep128emu"],
     "thomson-mo5": ["theodore"],
-    "thomson-to": ["theodore"]
+    "thomson-to": ["theodore"],
+    "doom": ["prboom"]
 }

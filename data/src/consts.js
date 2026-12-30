@@ -67,6 +67,7 @@ export const cores = {
     "pc98": ["np2kai"],
     "pc88": ["quasi88"],
     "x1": ["xmil"],
+    "doom": ["prboom"],
     "3ds": ["azahar"]
 };
 
@@ -106,5 +107,6 @@ export const biosSubdir = {
     "px68k": "keropi",
     "np2kai": "np2kai",
     "quasi88": "quasi88",
-    "xmil": "xmil"
+    "xmil": "xmil",
+    "prboom": "prboom"
 };

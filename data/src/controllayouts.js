@@ -199,6 +199,22 @@ export const LAYOUTS = {
     "atari5200": retropad(),
     // fake-08: O = bottom, X = right, Start = pause menu
     "pico8": [[0, "O", "x", BOTTOM], [8, "X", "c", RIGHT], [3, "PAUSE", "enter", START], ...DPAD],
+    // prboom's classic gamepad actions on a modern pad: fire on RT, use on the bottom button (also menu OK),
+    // strafe on the right button (also menu back), left stick moves + strafes, right stick turns + looks;
+    // keyboard: arrows or WASD, Ctrl fire, Space use, Tab map
+    "doom": [
+        [9, "FIRE", "ctrl", RT], [8, "USE / OK", "space", BOTTOM], [0, "STRAFE / BACK", "z", RIGHT], [1, "RUN", "shift", LT],
+        [12, "PREVIOUS WEAPON", "q", LEFT], [13, "NEXT WEAPON", "e", TOP],
+        [10, "STRAFE LEFT", "comma", LB], [11, "STRAFE RIGHT", "period", RB],
+        [14, "TOGGLE RUN", "caps lock", L3], [15, "180 TURN", "x", R3],
+        [2, "MAP", "tab", SELECT], [3, "MENU", "enter", START],
+        [4, "FORWARD", "up arrow", "DPAD_UP"], [5, "BACK", "down arrow", "DPAD_DOWN"],
+        [6, "TURN LEFT", "left arrow", "DPAD_LEFT"], [7, "TURN RIGHT", "right arrow", "DPAD_RIGHT"],
+        [19, "MOVE FORWARD", "w", "LEFT_STICK_Y:-1"], [18, "MOVE BACK", "s", "LEFT_STICK_Y:+1"],
+        [17, "STRAFE LEFT (STICK)", "a", "LEFT_STICK_X:-1"], [16, "STRAFE RIGHT (STICK)", "d", "LEFT_STICK_X:+1"],
+        [23, "LOOK UP", "i", "RIGHT_STICK_Y:-1"], [22, "LOOK DOWN", "k", "RIGHT_STICK_Y:+1"],
+        [21, "TURN LEFT (STICK)", "j", "RIGHT_STICK_X:-1"], [20, "TURN RIGHT (STICK)", "l", "RIGHT_STICK_X:+1"]
+    ],
     // atari800 core defaults (computer mode, and its 5200 mode)
     "atari800": retropad({ 0: "FIRE", 8: "FIRE 2", 1: "SPACE", 9: "RETURN", 2: "SELECT", 3: "START", 10: "OPTION", 12: "ESC", 13: "HELP", 14: "KEYBOARD" }),
     "atari5200:atari800": retropad({ 0: "FIRE 1", 8: "FIRE 2", 1: "#", 9: "*", 2: "PAUSE", 3: "START", 10: "0", 11: "1", 12: "2", 13: "3", 14: "7", 15: "KEYBOARD" }),

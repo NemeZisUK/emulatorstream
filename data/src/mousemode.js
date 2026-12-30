@@ -1,5 +1,5 @@
 /**
- * Mouse support for computer systems (Amiga, Atari ST, X68000, DOS): which cores take a mouse, the Mouse settings,
+ * Mouse support for computer systems (Amiga, Atari ST, X68000, DOS, PC-98) and Doom: which cores take a mouse, the Mouse settings,
  * gamepad-as-mouse movement and touch trackpad gestures. No DOM here; frontend.js and emulator.js do the wiring.
  */
 
@@ -9,7 +9,8 @@ export const MOUSE_CORES = {
     hatari: { system: "atarist" },
     px68k: { system: "x68000" },
     dosbox_pure: { system: "dos" },
-    np2kai: { system: "pc98" }
+    np2kai: { system: "pc98" },
+    prboom: { system: "doom" }
 };
 
 /** Mouse info for a core, or null when the core has no mouse to drive */

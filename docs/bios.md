@@ -541,3 +541,20 @@ Needed: no. Without a BIOS: built-in IPL (real IPLROM.X1 recommended).
 | `xmil/IPLROM.X1` | X1 IPL ROM `eeeea1cd29c6e0e8b094790ae969bfa7` |
 | `xmil/IPLROM.X1T` | X1 turbo IPL ROM `851e4a5936f17d13f8c39a980cf00d77`<br>X1 turbo IPL ROM (alt dump) `56c28adcf1f3a2f87cf3d57c378013f5` |
 
+### Doom engine (`prboom`)
+
+Needed: no. Without a BIOS: none needed for full games (add-on WADs need their IWAD here).
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `prboom/doom2.wad` | any (no hash listed) |
+| `prboom/doom.wad` | any (no hash listed) |
+| `prboom/heretic.wad` | any (no hash listed) |
+| `prboom/plutonia.wad` | any (no hash listed) |
+| `prboom/tnt.wad` | any (no hash listed) |
+| `prboom/doom2f.wad` | any (no hash listed) |
+| `prboom/doomu.wad` | any (no hash listed) |
+| `prboom/doom1.wad` | any (no hash listed) |
+| `prboom/heretic1.wad` | any (no hash listed) |
+| `prboom/freedoom1.wad` | any (no hash listed) |
+| `prboom/freedoom2.wad` | any (no hash listed) |
