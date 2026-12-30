@@ -579,6 +579,8 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         }
     }
     saveSaveFiles() {
+        // Hosts may call this on a timer while the game is still loading; the core can't save before it runs
+        if (!this.EJS.started || this.EJS.failedToStart) return;
         this.functions.saveSaveFiles();
         this.syncPureSave("out");
         this.EJS.callEvent("saveSaveFiles", this.getSaveFile(false));
@@ -595,11 +597,12 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         return this.functions.getControllerPortInfo();
     }
     getSaveFile(save) {
+        if (!this.EJS.started || this.EJS.failedToStart) return null;
         if (save !== false) {
             this.saveSaveFiles();
         }
-        const exists = this.FS.analyzePath(this.getSaveFilePath()).exists;
-        return (exists ? this.FS.readFile(this.getSaveFilePath()) : null);
+        const path = this.getSaveFilePath();
+        return (path && this.FS.analyzePath(path).exists ? this.FS.readFile(path) : null);
     }
     loadSaveFiles() {
         this.clearEJSResetTimer();
