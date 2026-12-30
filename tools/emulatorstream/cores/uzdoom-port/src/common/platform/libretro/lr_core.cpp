@@ -1,0 +1,433 @@
+/*
+** lr_core.cpp
+** libretro API of the EmulatorStream UZDoom core: content, frame loop, clock.
+**
+** The engine never owns the main loop here: retro_run() runs exactly one
+** iteration of D_DoomLoop (stackless), so the same code works in wasm
+** without stack switching.
+**
+** Copyright 2026 EmulatorStream contributors
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <locale.h>
+#include <sys/stat.h>
+
+#include <fstream>
+
+#include "lr_core.h"
+#include "m_argv.h"
+#include "zstring.h"
+#include "version.h"
+
+extern FArgs *Args;
+extern FString progdir;
+
+// ---------------------------------------------------------------------------
+// shared state
+
+namespace LR
+{
+	retro_environment_t environ_cb;
+	retro_hw_render_callback hw_render;
+	unsigned width = 640, height = 480;
+	bool use_gles = true;
+	bool frame_presented;
+	std::string system_dir, save_dir, data_dir, user_dir;
+}
+
+static retro_video_refresh_t video_cb;
+static retro_audio_sample_t audio_cb;
+static retro_audio_sample_batch_t audio_batch_cb;
+static retro_input_poll_t input_poll_cb;
+static retro_input_state_t input_state_cb;
+static retro_log_printf_t log_cb;
+
+static const unsigned kSampleRate = 48000;
+static const double kFps = 60.0;
+
+static bool context_alive;
+static bool engine_started;
+static bool engine_running;
+static bool shutdown_sent;
+
+static std::vector<std::string> engine_argv;
+static std::vector<char *> engine_argv_ptrs;
+
+void LR::Log(retro_log_level level, const char *fmt, ...)
+{
+	char buf[2048];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(buf, sizeof buf, fmt, ap);
+	va_end(ap);
+	if (log_cb) log_cb(level, "[uzdoom] %s", buf);
+	else fprintf(stderr, "[uzdoom] %s", buf);
+}
+
+// ---------------------------------------------------------------------------
+// virtual clock: advanced by retro_run, so game speed follows the frontend
+
+static uint64_t clock_ns = 1'000'000'000ull; // start at 1 s (0 means "unset" in i_time.cpp)
+
+extern "C" uint64_t Libretro_GetTimeNS(void) { return clock_ns; }
+extern "C" void Libretro_AdvanceTimeNS(uint64_t ns) { clock_ns += ns; }
+
+// ---------------------------------------------------------------------------
+// GL entry points
+
+typedef void (*bindfb_fn)(unsigned target, unsigned framebuffer);
+static bindfb_fn real_glBindFramebuffer;
+
+// The engine binds framebuffer 0 for the screen; in libretro that is the frontend's FBO.
+static void lr_glBindFramebuffer(unsigned target, unsigned framebuffer)
+{
+	if (framebuffer == 0 && LR::hw_render.get_current_framebuffer)
+		framebuffer = (unsigned)LR::hw_render.get_current_framebuffer();
+	real_glBindFramebuffer(target, framebuffer);
+}
+
+extern "C" void *Libretro_GetProcAddress(const char *name)
+{
+	if (!LR::hw_render.get_proc_address) return nullptr;
+	void *p = (void *)LR::hw_render.get_proc_address(name);
+	if (p && strcmp(name, "glBindFramebuffer") == 0)
+	{
+		real_glBindFramebuffer = (bindfb_fn)p;
+		return (void *)lr_glBindFramebuffer;
+	}
+	return p;
+}
+
+// ---------------------------------------------------------------------------
+// content: one WAD/pk3 or an .m3u list (IWAD + add-ons)
+
+static std::string LowerExt(const std::string &path)
+{
+	size_t dot = path.find_last_of('.');
+	size_t slash = path.find_last_of("/\\");
+	if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) return "";
+	std::string e = path.substr(dot + 1);
+	for (auto &c : e) c = (char)tolower((unsigned char)c);
+	return e;
+}
+
+static std::string DirOf(const std::string &path)
+{
+	size_t slash = path.find_last_of("/\\");
+	return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+}
+
+static bool IsIwadFile(const std::string &path)
+{
+	std::string ext = LowerExt(path);
+	if (ext == "ipk3" || ext == "ipk7" || ext == "iwad") return true;
+	FILE *f = fopen(path.c_str(), "rb");
+	if (!f) return false;
+	char magic[4] = {};
+	size_t n = fread(magic, 1, 4, f);
+	fclose(f);
+	return n == 4 && memcmp(magic, "IWAD", 4) == 0;
+}
+
+// Start options an .m3u may carry, one per line ("-warp 1 1", "+map E1M1").
+static std::vector<std::string> m3u_options;
+
+static bool TakeM3uOption(const std::string &line)
+{
+	static const char *allowed[] = { "-warp", "-skill", "+map", "-fast", "-nomonsters", "-respawn" };
+	if (line.empty() || (line[0] != '-' && line[0] != '+')) return false;
+	std::string word = line.substr(0, line.find_first_of(" \t"));
+	for (auto a : allowed)
+	{
+		if (word == a)
+		{
+			size_t pos = 0;
+			while (pos < line.size())
+			{
+				size_t s = line.find_first_not_of(" \t", pos);
+				if (s == std::string::npos) break;
+				size_t e = line.find_first_of(" \t", s);
+				m3u_options.push_back(line.substr(s, e == std::string::npos ? std::string::npos : e - s));
+				pos = e == std::string::npos ? line.size() : e;
+			}
+			return true;
+		}
+	}
+	LR::Log(RETRO_LOG_WARN, "m3u: ignoring option line '%s'\n", line.c_str());
+	return true;
+}
+
+static std::vector<std::string> ReadM3u(const std::string &path)
+{
+	std::vector<std::string> out;
+	std::ifstream in(path);
+	std::string line, base = DirOf(path);
+	while (std::getline(in, line))
+	{
+		while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+		size_t s = line.find_first_not_of(" \t");
+		if (s == std::string::npos) continue;
+		line = line.substr(s);
+		if (line[0] == '#') continue;
+		if (TakeM3uOption(line)) continue;
+		if (line[0] != '/' && !(line.size() > 1 && line[1] == ':')) line = base + "/" + line;
+		out.push_back(line);
+	}
+	return out;
+}
+
+static void MakeDir(const std::string &path)
+{
+	mkdir(path.c_str(), 0755);
+}
+
+static bool BuildArgs(const char *content)
+{
+	std::vector<std::string> files;
+	m3u_options.clear();
+	if (LowerExt(content) == "m3u") files = ReadM3u(content);
+	else files.push_back(content);
+
+	std::string iwad;
+	std::vector<std::string> pwads, dehs;
+	for (auto &f : files)
+	{
+		std::string ext = LowerExt(f);
+		if (iwad.empty() && IsIwadFile(f)) iwad = f;
+		else if (ext == "deh" || ext == "bex") dehs.push_back(f);
+		else pwads.push_back(f);
+	}
+
+	engine_argv.clear();
+	engine_argv.push_back("uzdoom");
+	if (!iwad.empty()) { engine_argv.push_back("-iwad"); engine_argv.push_back(iwad); }
+	if (!pwads.empty())
+	{
+		engine_argv.push_back("-file");
+		for (auto &p : pwads) engine_argv.push_back(p);
+	}
+	for (auto &d : dehs) { engine_argv.push_back("-deh"); engine_argv.push_back(d); }
+	for (auto &o : m3u_options) engine_argv.push_back(o);
+
+	engine_argv.push_back("-config");
+	engine_argv.push_back(LR::user_dir + "/uzdoom.ini");
+	engine_argv.push_back("-savedir");
+	engine_argv.push_back(LR::user_dir + "/savegames");
+
+	// libretro owns the window, timing and IWAD choice
+	const char *fixed[] = {
+		"+vid_preferbackend", LR::use_gles ? "2" : "0",
+		"+queryiwad", "0",
+		"+showendoom", "0",
+		"+vid_vsync", "0",
+		"+vid_maxfps", "0",
+	};
+	for (auto s : fixed) engine_argv.push_back(s);
+
+	engine_argv_ptrs.clear();
+	for (auto &a : engine_argv) engine_argv_ptrs.push_back(&a[0]);
+	engine_argv_ptrs.push_back(nullptr);
+
+	std::string line;
+	for (auto &a : engine_argv) { line += a; line += ' '; }
+	LR::Log(RETRO_LOG_INFO, "args: %s\n", line.c_str());
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// GL context
+
+static void context_reset(void)
+{
+	LR::Log(RETRO_LOG_INFO, "GL context ready (%s)\n", LR::use_gles ? "GLES" : "GL core");
+	if (engine_started)
+		LR::Log(RETRO_LOG_WARN, "GL context was recreated while running; not supported yet\n");
+	context_alive = true;
+}
+
+static void context_destroy(void)
+{
+	context_alive = false;
+}
+
+static bool SetupHwRender(void)
+{
+	struct { retro_hw_context_type type; unsigned major, minor; bool gles; } tries[] = {
+		{ RETRO_HW_CONTEXT_OPENGLES3, 3, 0, true },
+		{ RETRO_HW_CONTEXT_OPENGL_CORE, 3, 3, true },
+	};
+	for (auto &t : tries)
+	{
+		memset(&LR::hw_render, 0, sizeof LR::hw_render);
+		LR::hw_render.context_type = t.type;
+		LR::hw_render.version_major = t.major;
+		LR::hw_render.version_minor = t.minor;
+		LR::hw_render.context_reset = context_reset;
+		LR::hw_render.context_destroy = context_destroy;
+		LR::hw_render.depth = true;
+		LR::hw_render.stencil = true;
+		LR::hw_render.bottom_left_origin = true;
+		if (LR::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &LR::hw_render))
+		{
+			LR::use_gles = t.gles;
+			return true;
+		}
+	}
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// libretro API
+
+RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+
+RETRO_API void retro_set_environment(retro_environment_t cb)
+{
+	LR::environ_cb = cb;
+	retro_log_callback logging;
+	if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging)) log_cb = logging.log;
+}
+
+RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
+RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { audio_cb = cb; }
+RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
+RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
+RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
+
+RETRO_API void retro_init(void)
+{
+	// The engine parses numbers with '.' regardless of the user's locale.
+	setlocale(LC_NUMERIC, "C");
+}
+
+RETRO_API void retro_deinit(void) {}
+
+RETRO_API void retro_get_system_info(struct retro_system_info *info)
+{
+	memset(info, 0, sizeof *info);
+	info->library_name = "UZDoom";
+	info->library_version = "5.0.5-es";
+	info->valid_extensions = "wad|iwad|pwad|pk3|ipk3|pk7|ipk7|pke|zip|7z|deh|bex|m3u";
+	info->need_fullpath = true;
+	info->block_extract = true;
+}
+
+RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
+{
+	memset(info, 0, sizeof *info);
+	info->geometry.base_width = LR::width;
+	info->geometry.base_height = LR::height;
+	info->geometry.max_width = 1920;
+	info->geometry.max_height = 1080;
+	info->geometry.aspect_ratio = (float)LR::width / (float)LR::height;
+	info->timing.fps = kFps;
+	info->timing.sample_rate = kSampleRate;
+}
+
+RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
+
+RETRO_API void retro_reset(void)
+{
+	// TODO cp5: map to the engine's "restart" console command.
+}
+
+RETRO_API bool retro_load_game(const struct retro_game_info *game)
+{
+	if (!game || !game->path)
+	{
+		LR::Log(RETRO_LOG_ERROR, "no content\n");
+		return false;
+	}
+
+	const char *dir = nullptr;
+	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) && dir) LR::system_dir = dir;
+	else LR::system_dir = DirOf(game->path);
+	dir = nullptr;
+	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir) LR::save_dir = dir;
+	else LR::save_dir = LR::system_dir;
+
+	LR::data_dir = LR::system_dir + "/uzdoom";
+	LR::user_dir = LR::save_dir + "/uzdoom";
+	MakeDir(LR::user_dir);
+	MakeDir(LR::user_dir + "/savegames");
+
+	enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
+	LR::environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt);
+
+	if (!SetupHwRender())
+	{
+		LR::Log(RETRO_LOG_ERROR, "frontend has no OpenGL ES 3 / OpenGL 3.3 context\n");
+		return false;
+	}
+
+	if (!BuildArgs(game->path)) return false;
+	return true;
+}
+
+RETRO_API bool retro_load_game_special(unsigned, const struct retro_game_info *, size_t) { return false; }
+
+static void EngineStopped(int exitcode)
+{
+	engine_running = false;
+	D_Libretro_Shutdown(exitcode);
+	LR::Log(RETRO_LOG_INFO, "engine exited (%d)\n", exitcode);
+	if (!shutdown_sent)
+	{
+		shutdown_sent = true;
+		LR::environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+	}
+}
+
+RETRO_API void retro_run(void)
+{
+	if (input_poll_cb) input_poll_cb();
+
+	LR::frame_presented = false;
+
+	if (context_alive && !engine_started)
+	{
+		engine_started = true;
+		progdir = (LR::data_dir + "/").c_str();
+		Args = new FArgs((int)engine_argv.size(), engine_argv_ptrs.data());
+		int exitcode = 0;
+		engine_running = D_Libretro_Start(exitcode);
+		if (!engine_running) EngineStopped(exitcode);
+	}
+	else if (engine_running)
+	{
+		Libretro_AdvanceTimeNS((uint64_t)(1e9 / kFps));
+		int exitcode = 0;
+		if (!D_Libretro_Frame(exitcode)) EngineStopped(exitcode);
+	}
+
+	if (LR::frame_presented) video_cb(RETRO_HW_FRAME_BUFFER_VALID, LR::width, LR::height, 0);
+	else video_cb(nullptr, LR::width, LR::height, 0);
+
+	// Sound comes in cp4; keep the frontend's audio clock fed.
+	static int16_t silence[(kSampleRate / 60 + 1) * 2];
+	if (audio_batch_cb) audio_batch_cb(silence, (size_t)(kSampleRate / kFps));
+}
+
+RETRO_API void retro_unload_game(void)
+{
+	if (engine_running)
+	{
+		engine_running = false;
+		D_Libretro_Shutdown(0);
+	}
+}
+
+RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+
+// Engine savegames only (no save states).
+RETRO_API size_t retro_serialize_size(void) { return 0; }
+RETRO_API bool retro_serialize(void *, size_t) { return false; }
+RETRO_API bool retro_unserialize(const void *, size_t) { return false; }
+RETRO_API void retro_cheat_reset(void) {}
+RETRO_API void retro_cheat_set(unsigned, bool, const char *) {}
+RETRO_API void *retro_get_memory_data(unsigned) { return nullptr; }
+RETRO_API size_t retro_get_memory_size(unsigned) { return 0; }
