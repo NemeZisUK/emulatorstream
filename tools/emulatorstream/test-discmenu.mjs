@@ -2,7 +2,7 @@
 // Unit tests for the Disks menu helpers (data/src/discmenu.js).
 // node tools/emulatorstream/test-discmenu.mjs
 import {
-    discWord, shortDiscNames, parseM3u, discLabels, formatMB, discFileState, stepIndex, EJS_DriveTracker, EJS_DiscMenu,
+    discWord, shortDiscNames, parseM3u, parseCmd, parsePlaylist, PLAYLIST_RE, discLabels, formatMB, discFileState, stepIndex, EJS_DriveTracker, EJS_DiscMenu,
     DRIVE_CORES, NEXT_DISC_CONTROL, PREV_DISC_CONTROL, CONTROL_COUNT
 } from "../../data/src/discmenu.js";
 
@@ -53,6 +53,11 @@ check("windows path", eq(shortDiscNames(["C:\\x\\A (Disc 1).cue"]), ["Disc 1"]))
 check("m3u lines", eq(parseM3u("a.cue\r\n# comment\n\nb.cue|Second disc\n"), [{ path: "a.cue", label: "" }, { path: "b.cue", label: "Second disc" }]));
 check("m3u empty", eq(parseM3u(""), []));
 check("m3u null", eq(parseM3u(null), []));
+check("cmd quoted + bare", eq(parseCmd('np2kai "Arcus (Disk A).hdm" "Arcus (Disk B).hdm"\r\n'), [{ path: "Arcus (Disk A).hdm", label: "" }, { path: "Arcus (Disk B).hdm", label: "" }]));
+check("cmd bare words + options skipped", eq(parseCmd("np2kai -x a.hdm b.fdi"), [{ path: "a.hdm", label: "" }, { path: "b.fdi", label: "" }]));
+check("cmd empty", eq(parseCmd(""), []) && eq(parseCmd(null), []));
+check("playlist by extension", parsePlaylist("x.CMD", 'np2kai "a.hdm"').length === 1 && parsePlaylist("x.m3u", "a.hdm\nb.hdm").length === 2);
+check("playlist regex", PLAYLIST_RE.test("Game.cmd") && PLAYLIST_RE.test("Game.M3U") && !PLAYLIST_RE.test("Game.hdm"));
 
 // labels
 check("manifest names win", eq(discLabels({ count: 2, discs: [{ name: "Allied", path: cnc[0] }, { name: "Soviet", path: cnc[1] }] }), ["Allied", "Soviet"]));

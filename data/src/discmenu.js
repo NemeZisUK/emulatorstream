@@ -63,6 +63,21 @@ export function parseM3u(text) {
     });
 }
 
+// np2kai .cmd file: one command line, program name first, then quoted or bare file names: [{ path, label }]
+export function parseCmd(text) {
+    const words = [];
+    const re = /"([^"]*)"|(\S+)/g;
+    let m;
+    while ((m = re.exec(String(text || "")))) words.push(m[1] !== undefined ? m[1] : m[2]);
+    return words.slice(1).filter((w) => w && !w.startsWith("-")).map((w) => ({ path: w, label: "" }));
+}
+
+// Disk list of a playlist file by its extension (.m3u or .cmd)
+export function parsePlaylist(name, text) {
+    return /\.cmd$/i.test(String(name || "").split(/[?#]/)[0]) ? parseCmd(text) : parseM3u(text);
+}
+export const PLAYLIST_RE = /\.(m3u|cmd)$/i;
+
 /**
  * One name per disc: manifest name > m3u label > short file name > "Disc N".
  * opts: { count, discs (manifest discs[]), m3u (parseM3u result), word }

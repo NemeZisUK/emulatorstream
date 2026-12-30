@@ -191,6 +191,7 @@ export const KNOWN = new Map(DUMPS.map(([hash, name, desc, kind, region]) => [ha
 
 // Slot = a file name the core reads. kinds: dumps that belong there; region: needed region letter;
 // fallback: kinds copied in when the slot is still empty (a stand-in, e.g. another region's PS1 BIOS)
+// onlyExt: game extensions the slot is used for; for other games its file is removed (plan.drop)
 const slot = (as, kinds, extra) => Object.assign({ as, kinds: kinds ? [].concat(kinds) : [as.split("/").pop()] }, extra);
 const names = (list, dir) => list.map((n) => slot((dir || "") + n, [n]));
 
@@ -348,12 +349,14 @@ export const CORES = {
     ep128emu: { system: "Enterprise 64/128", builtin: "built-in Enterprise ROMs", slots: [] },
     theodore: { system: "Thomson MO/TO", builtin: "built-in Thomson ROMs", slots: [] },
     simcp: { system: "SAM Coupé", builtin: "built-in SAM ROM", slots: [] },
-    // np2kai runs without bios.rom/font.rom (built-in compatible BIOS + basic font), but most games want the real ones
+    // np2kai runs without bios.rom/font.rom (built-in compatible BIOS + basic font), but most games want the real ones.
+    // The IDE BIOS stops floppies from booting (black screen after the memory check), so it's for hard disk games only.
     np2kai: {
         system: "NEC PC-98",
         builtin: "built-in compatible BIOS (real bios.rom + font.rom recommended)",
-        slots: names(["bios.rom", "font.rom", "font.bmp", "itf.rom", "sound.rom", "d8000.rom",
+        slots: names(["bios.rom", "font.rom", "font.bmp", "itf.rom", "sound.rom",
             "2608_bd.wav", "2608_sd.wav", "2608_top.wav", "2608_hh.wav", "2608_tom.wav", "2608_rim.wav"], "np2kai/")
+            .concat([slot("np2kai/d8000.rom", "d8000.rom", { onlyExt: ["hdi", "nhd", "thd", "hdd", "hdn", "vhd", "slh"] })])
     },
     quasi88: {
         system: "NEC PC-88",
@@ -474,6 +477,8 @@ export function planBios(core, files, ctx) {
     const moves = [], copies = [];
     const taken = new Set();
     const pathOf = new Map(files.map((f) => [f, f.path]));
+    const off = new Set(table.slots.filter((s) => s.onlyExt && !s.onlyExt.includes(lower(ctx.ext || ""))));
+    const slots = table.slots.filter((s) => !off.has(s));
     const fits = (s, f) => f.kind && s.kinds.includes(f.kind) && (!s.region || (f.region || "").includes(s.region));
     const place = (s, f, how) => {
         const at = pathOf.get(f);
@@ -487,28 +492,30 @@ export function planBios(core, files, ctx) {
         filled.set(s.as, { slot: s.as, from: f.path, md5: f.md5, desc: f.desc || "", how: f.free && how !== "stand-in" ? "free" : how, known: !!f.known, free: !!f.free });
     };
     // 1. File already has the slot's name (exact path, or same file name), and isn't known to be something else
-    for (const s of table.slots) {
+    for (const s of slots) {
         const f = files.find((x) => !taken.has(x) && (lower(x.path) === lower(s.as) || lower(base(x.path)) === lower(base(s.as))) && (!x.kind || fits(s, x) || !x.known));
         if (f) place(s, f, f.known ? "verified" : "unverified");
     }
     // 2. Recognised dumps go to the slot for their kind + region
     for (const f of files) {
         if (taken.has(f) || !f.kind) continue;
-        const s = table.slots.find((x) => !filled.has(x.as) && fits(x, f));
+        const s = slots.find((x) => !filled.has(x.as) && fits(x, f));
         if (s) place(s, f, f.known ? "verified" : "recognised");
     }
     // 3. One unrecognised file for a core with a single main slot
     const unknown = files.filter((f) => !taken.has(f) && !f.kind);
-    if (table.unknownAs && !filled.has(table.unknownAs) && unknown.length) {
-        const s = table.slots.find((x) => x.as === table.unknownAs);
+    if (table.unknownAs && !filled.has(table.unknownAs) && unknown.length && slots.some((x) => x.as === table.unknownAs)) {
+        const s = slots.find((x) => x.as === table.unknownAs);
         place(s, unknown[0], "unverified");
     }
     // 4. Stand-ins for empty slots
-    for (const s of table.slots) {
+    for (const s of slots) {
         if (filled.has(s.as) || !s.fallback) continue;
         const f = files.find((x) => x.kind && s.fallback.includes(x.kind));
         if (f) place(s, f, "stand-in");
     }
+    // 5. Files for slots this game doesn't use
+    const drop = files.filter((f) => !taken.has(f) && [...off].some((s) => lower(base(f.path)) === lower(base(s.as)) || (f.kind && s.kinds.includes(f.kind)))).map((f) => f.path);
     const rule = ruleFor(table, ctx);
     let missing = null;
     if (rule) {
@@ -523,8 +530,8 @@ export function planBios(core, files, ctx) {
     else if (used.every((u) => u.free)) status = "free";
     else if (used.every((u) => u.how !== "unverified")) status = "real";
     else status = "unverified";
-    const unused = files.filter((f) => !taken.has(f)).map((f) => f.path);
-    return { system: table.system, builtin: table.builtin || null, freeBios: FREE[core] ? FREE[core].name : null, moves, copies, used, unused, missing, rule, status };
+    const unused = files.filter((f) => !taken.has(f) && !drop.includes(f.path)).map((f) => f.path);
+    return { system: table.system, builtin: table.builtin || null, freeBios: FREE[core] ? FREE[core].name : null, moves, copies, drop, used, unused, missing, rule, status };
 }
 
 // Known dumps that fit a slot, the one named like the slot first: [{ md5, name, desc, region }]

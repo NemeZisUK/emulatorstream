@@ -47,8 +47,20 @@ const slotOf = (p, as) => p.used.find((u) => u.slot === as);
 // unknown core
 check("unknown core → null", B.planBios("nope", [], {}) === null);
 
+// PC-98: the IDE BIOS is only used for hard disk images
+const np2 = () => [dump("bios.rom", "np2kai/bios.rom"), dump("d8000.rom", "np2kai/d8000.rom")];
+let p = B.planBios("np2kai", np2(), { ext: "hdm" });
+check("np2kai floppy drops d8000", p.drop.length === 1 && p.drop[0] === "np2kai/d8000.rom" && !slotOf(p, "np2kai/d8000.rom"), p.drop);
+check("np2kai floppy keeps bios.rom", !!slotOf(p, "np2kai/bios.rom") && p.status === "real" && !p.unused.length);
+p = B.planBios("np2kai", np2(), { ext: "m3u" });
+check("np2kai m3u drops d8000", p.drop.length === 1, p.drop);
+p = B.planBios("np2kai", np2(), { ext: "hdi" });
+check("np2kai hdi keeps d8000", !p.drop.length && !!slotOf(p, "np2kai/d8000.rom"), p.drop);
+p = B.planBios("np2kai", [dump("d8000.rom", "ide.bin")], { ext: "fdi" });
+check("np2kai renamed IDE BIOS dropped too", p.drop[0] === "ide.bin" && !p.moves.length, p);
+
 // PS1: Simon's scph1000 (J) + scph7502 (E)
-let p = B.planBios("mednafen_psx_hw", [dump("scph1000.bin"), dump("scph7502.bin")], { disc: true });
+p = B.planBios("mednafen_psx_hw", [dump("scph1000.bin"), dump("scph7502.bin")], { disc: true });
 check("psx J moved", moved(p, "scph1000.bin", "scph5500.bin"), p.moves);
 check("psx E moved", moved(p, "scph7502.bin", "scph5502.bin"), p.moves);
 check("psx U stand-in copy", p.copies.length === 1 && p.copies[0].to === "scph5501.bin", p.copies);

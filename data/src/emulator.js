@@ -14,7 +14,7 @@ import { rarListCrc, rarSegments } from "./archiverar.js";
 import { decodeRar5 } from "./rar5stream.js";
 import { ARCHIVE_RAR5 } from "./seekindex2.js";
 import { parseAutoSwap, EJS_DiscSwapper, EJS_DiskPromptDetector } from "./discswap.js";
-import { DRIVE_CORES, EJS_DriveTracker, discLabels, discFileState, parseM3u, stepIndex, discWord, CONTROL_COUNT } from "./discmenu.js";
+import { DRIVE_CORES, EJS_DriveTracker, discLabels, discFileState, parsePlaylist, PLAYLIST_RE, stepIndex, discWord, CONTROL_COUNT } from "./discmenu.js";
 import * as POLICY from "./streampolicy.js";
 import { EJS_StreamStatus, loadingSuffix, streamInfoLines } from "./streamstatus.js";
 import { saveIdentity, stateKey, SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
@@ -1353,18 +1353,18 @@ class EmulatorJS {
      * Extract file names from downloaded ROM data and start game
      */
     /**
-     * A loose .m3u game URL: fetch the files it lists from the same folder and write them next to it.
+     * A loose .m3u / .cmd game URL: fetch the files it lists from the same folder and write them next to it.
      * Returns false (after showing the error) when one of them can't be downloaded.
      */
     async downloadPlaylistFiles(romData) {
         const url = this.playlistUrl;
         const files = (romData.files || []).filter((f) => !f.filename.endsWith("/"));
-        if (!url || files.length !== 1 || !/\.m3u$/i.test(files[0].filename)) return true;
+        if (!url || files.length !== 1 || !PLAYLIST_RE.test(files[0].filename)) return true;
         const FS = this.gameManager.FS;
         const name = files[0].filename;
         let entries;
         try {
-            entries = parseM3u(FS.readFile("/" + name, { encoding: "utf8" }));
+            entries = parsePlaylist(name, FS.readFile("/" + name, { encoding: "utf8" }));
         } catch (e) {
             return true;
         }
@@ -1569,9 +1569,9 @@ class EmulatorJS {
         const count = gm ? Math.max(0, gm.getDiskCount()) : 0;
         if (this.discNameCache && this.discNameCache.count === count) return this.discNameCache;
         let m3u = [];
-        if (String(this.fileName || "").toLowerCase().endsWith(".m3u")) {
+        if (PLAYLIST_RE.test(String(this.fileName || ""))) {
             try {
-                m3u = parseM3u(gm.FS.readFile(this.fileName, { encoding: "utf8" }));
+                m3u = parsePlaylist(this.fileName, gm.FS.readFile(this.fileName, { encoding: "utf8" }));
             } catch (e) {
                 m3u = [];
             }
@@ -2127,7 +2127,7 @@ class EmulatorJS {
             }
 
             const gameUrl = this.config.gameUrl;
-            this.playlistUrl = typeof gameUrl === "string" && !this.toData(gameUrl, true) && /\.m3u$/i.test(gameUrl.split(/[?#]/)[0]) ? gameUrl : null;
+            this.playlistUrl = typeof gameUrl === "string" && !this.toData(gameUrl, true) && PLAYLIST_RE.test(gameUrl.split(/[?#]/)[0]) ? gameUrl : null;
             const romData = await this.download(this.config.gameUrl, this.downloadType.rom);
             if (romData && !(await this.downloadPlaylistFiles(romData))) return;
             await this.downloadBios();
@@ -2448,6 +2448,13 @@ class EmulatorJS {
     applyBiosPlan(plan, root = "/") {
         const FS = this.gameManager.FS;
         const abs = (p) => root + p;
+        for (const p of plan.drop || []) {
+            try {
+                FS.unlink(abs(p));
+            } catch (e) {}
+            this.biosFsPaths.delete(abs(p));
+            console.log("[EJS BIOS] " + p + " not used for this game, removed");
+        }
         // Two passes so a file can move into a name another file is leaving
         const temp = plan.moves.map((m, i) => {
             const t = root + ".ejs-bios-" + i;
