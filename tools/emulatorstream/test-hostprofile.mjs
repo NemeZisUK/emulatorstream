@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -61,6 +61,65 @@ check("EJS_host retrom", detectHost({ host: "Retrom" }) === "retrom");
     check("retrom keeps host threads", c.threads === true && !p.threadsWhenNeeded);
     check("retrom no romm extras", !p.romInfo && !p.dosLaunch && !p.reloadForIsolation && !p.firmware);
     check("retrom restores by path", p.restoresByPath === true && !HOST_PROFILES.romm.restoresByPath && !HOST_PROFILES.gaseous.restoresByPath);
+}
+
+// linuxserver/emulatorjs frontend: relative user/<system>/roms/<file> URLs, saves stay in the browser
+const LSIO_URL = "user/segaMD/roms/Mortal%20Kombat%203%20(USA).zip";
+check("linuxserver rom url", detectHost({ gameUrl: LSIO_URL }) === "linuxserver");
+check("linuxserver ./ url", detectHost({ gameUrl: "./user/psx/roms/Gex%20(USA).chd" }) === "linuxserver");
+check("linuxserver absolute path -> none", detectHost({ gameUrl: "/user/psx/roms/x.chd" }) === null);
+check("linuxserver other folder -> none", detectHost({ gameUrl: "user/psx/bios/scph1001.bin" }) === null);
+check("linuxserver empty name -> none", detectHost({ gameUrl: "user/psx/roms/" }) === null);
+check("EJS_host linuxserver", detectHost({ host: "LinuxServer" }) === "linuxserver");
+check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl: LSIO_URL }) === null);
+{
+    const c = { gameUrl: LSIO_URL };
+    const p = applyHostProfile(c);
+    check("linuxserver profile", p === HOST_PROFILES.linuxserver);
+    check("linuxserver keeps browser saves", c.saveStorage === undefined && c.saveNotice === undefined && !p.ownSaves, c);
+    check("linuxserver starts on load", c.startOnLoad === true);
+    check("linuxserver optional bios + legacy page", p.optionalBios === true && p.legacyPage === true && !HOST_PROFILES.romm.optionalBios);
+    const c2 = { gameUrl: LSIO_URL, startOnLoad: false };
+    applyHostProfile(c2);
+    check("linuxserver keeps host startOnLoad", c2.startOnLoad === false);
+    const c3 = { gameUrl: ROMM_URL, gameId: 1 };
+    applyHostProfile(c3);
+    check("romm doesn't start on load", c3.startOnLoad === undefined);
+}
+{
+    const handlers = {};
+    const saves = [];
+    const enter = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    const parent = { style: {}, getBoundingClientRect: () => ({ height: 45 }) };
+    const ejs = {
+        started: false, gameManager: { saveSaveFiles: () => saves.push(1) },
+        frontend: { elements: { parent, bottomBar: { fullscreen: [enter] } } },
+        on(ev, f) { (handlers[ev] = handlers[ev] || []).push(f); }
+    };
+    const backs = [];
+    const win = { location: { hash: "#game" }, history: { back: () => backs.push(1) } };
+    prepareLegacyPage(ejs, win);
+    check("legacy page fills the window", parent.style.position === "fixed" && parent.style.height === "100%", parent.style);
+    check("legacy page Module shim", typeof win.Module._cmd_savefiles === "function");
+    win.Module._cmd_savefiles();
+    check("shim doesn't save before start", saves.length === 0);
+    ejs.started = true;
+    win.Module._cmd_savefiles();
+    check("shim saves after start", saves.length === 1);
+    handlers.start.forEach((f) => f());
+    check("fullscreen button tagged at start", enter.attrs["data-btn"] === "fullscreen");
+    handlers.exit.forEach((f) => f());
+    check("exit goes back from #game", backs.length === 1);
+    win.location.hash = "#psx---0";
+    handlers.exit.forEach((f) => f());
+    check("exit after leaving #game doesn't go back again", backs.length === 1);
+    const tall = { style: {}, getBoundingClientRect: () => ({ height: 600 }) };
+    const own = { _cmd_savefiles() {} };
+    const win2 = { Module: own, location: { hash: "" }, history: { back() {} } };
+    prepareLegacyPage({ ...ejs, frontend: { elements: { parent: tall } } }, win2);
+    check("sized player left alone", tall.style.position === undefined);
+    check("existing Module kept", win2.Module === own);
+    check("no window ok", prepareLegacyPage(ejs, null) === undefined);
 }
 
 // Save a host wrote back to an older player's path

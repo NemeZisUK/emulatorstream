@@ -9,8 +9,34 @@ export const HOST_PROFILES = {
     // Gaseous Server 2.x: syncs saves/states itself; sets EJS_threads from cores.json, which our release doesn't ship
     gaseous: { name: "gaseous", ownSaves: true, threadsWhenNeeded: true },
     // Retrom: syncs saves/states itself; restores a save by writing it back to the path it was uploaded from
-    retrom: { name: "retrom", ownSaves: true, restoresByPath: true }
+    retrom: { name: "retrom", ownSaves: true, restoresByPath: true },
+    // linuxserver/emulatorjs: its frontend was written for EmulatorJS 3.x; saves stay in the browser like before
+    linuxserver: { name: "linuxserver", startOnLoad: true, legacyPage: true, optionalBios: true }
 };
+
+/**
+ * Page hooks for the linuxserver frontend: it puts the player in an unsized div, clicks the 3.x
+ * fullscreen button at game start and calls Module._cmd_savefiles() when the player leaves.
+ */
+export function prepareLegacyPage(ejs, win = typeof window !== "undefined" ? window : null) {
+    if (!win) return;
+    const parent = ejs.frontend && ejs.frontend.elements && ejs.frontend.elements.parent;
+    if (parent && parent.getBoundingClientRect().height < 100) {
+        Object.assign(parent.style, { position: "fixed", inset: "0", width: "100%", height: "100%" });
+    }
+    if (typeof win.Module === "undefined") {
+        win.Module = { _cmd_savefiles: () => { if (ejs.started && ejs.gameManager) ejs.gameManager.saveSaveFiles(); } };
+    }
+    // Registered before the page's own start handler, which clicks [data-btn="fullscreen"]
+    ejs.on("start", () => {
+        const enter = ejs.frontend.elements.bottomBar && ejs.frontend.elements.bottomBar.fullscreen && ejs.frontend.elements.bottomBar.fullscreen[0];
+        if (enter) enter.setAttribute("data-btn", "fullscreen");
+    });
+    // Exit goes back to the game list, which the frontend shows when the #game hash goes away
+    ejs.on("exit", () => {
+        if (win.location && win.location.hash === "#game" && win.history) win.history.back();
+    });
+}
 
 /**
  * The save file a host wrote back this session somewhere other than where the core looks: the newest file with the
@@ -238,6 +264,7 @@ export function detectHost(config = {}) {
     if (config.gameId != null && /\/api\/roms\/\d+\/content\//.test(url)) return "romm";
     if (/\/api\/v1(?:\.\d+)?\/Games\/\d+\/(?:roms|romgroup)\/\d+\//.test(url)) return "gaseous";
     if (config.gameId != null && /\/rest\/file\/\d+(?:[?#]|$)/.test(url)) return "retrom";
+    if (/^(?:\.\/)?user\/[^/]+\/roms\/[^/]/.test(url)) return "linuxserver";
     return null;
 }
 
@@ -256,5 +283,6 @@ export function applyHostProfile(config = {}) {
         if (config.saveNotice === undefined) config.saveNotice = false;
         if (config.autoSaveState === undefined) config.autoSaveState = false;
     }
+    if (profile.startOnLoad && config.startOnLoad === undefined) config.startOnLoad = true;
     return profile;
 }
