@@ -286,6 +286,45 @@ export function iwadInventory(input, kindHint) {
     };
 }
 
+// Same as iwadInventory, from a WAD directory + only its TEXTURE1/TEXTURE2 lumps (fetched by Range).
+// lumps: [{ name, offset, size }]; textureLumps: { TEXTURE1: bytes, TEXTURE2: bytes }
+export function inventoryFromParts(lumps, textureLumps, kindHint) {
+    const parts = [];
+    let total = 0;
+    const out = lumps.map((l) => {
+        const data = textureLumps && asBytes(textureLumps[l.name]);
+        if (!data || (l.name !== "TEXTURE1" && l.name !== "TEXTURE2")) return { name: l.name, offset: 0, size: l.size };
+        parts.push(data);
+        total += data.length;
+        return { name: l.name, offset: total - data.length, size: data.length };
+    });
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) { bytes.set(p, at); at += p.length; }
+    return iwadInventory({ type: "IWAD", lumps: out, bytes }, kindHint);
+}
+
+// Directory of a WAD from its 12-byte header + the directory bytes: { type, count, dirOffset } / lumps
+export function wadHeader(bytes) {
+    const b = asBytes(bytes);
+    if (!b || b.length < 12) return null;
+    const type = String.fromCharCode(b[0], b[1], b[2], b[3]);
+    if (type !== "IWAD" && type !== "PWAD") return null;
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const count = v.getInt32(4, true), dirOffset = v.getInt32(8, true);
+    if (count < 0 || count > 65536 || dirOffset < 12) return null;
+    return { type, count, dirOffset };
+}
+export function wadDirectory(bytes, count) {
+    const b = asBytes(bytes);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const lumps = [];
+    for (let i = 0; i < count && (i + 1) * 16 <= b.length; i++) {
+        lumps.push({ offset: v.getInt32(i * 16, true), size: v.getInt32(i * 16 + 4, true), name: name8(b, i * 16 + 8) });
+    }
+    return lumps;
+}
+
 // ---------------------------------------------------------------- analysis
 
 // Inspect one PWAD: maps, things, textures it needs (minus the ones it defines itself), lumps of note.

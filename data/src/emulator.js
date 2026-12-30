@@ -24,6 +24,8 @@ import { browserAvailable, importProblem, stateFileName } from "./statebrowser.j
 import { EJS_Cheevos, HARDCORE_BLOCKS, pickAccount, hardcoreWanted, storeAccount, forgetAccount } from "./cheevos.js";
 import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
+import * as WADINFO from "./wadinfo.js";
+import * as DOOMBOOT from "./doomboot.js";
 import { hleSwitch, forceBuiltin, gameRegions, regionCheck, biosSummary } from "./biospanel.js";
 import { buildPatchList, pickPatch, patchSupport, matchState, patchPath, patchSourceCrc, crc32, formatOf, pickerRows, patchSummary, NONE_ID as PATCH_NONE, REASON_TEXT as PATCH_REASON } from "./patches.js";
 import * as CONSTS from "./consts.js";
@@ -1281,6 +1283,7 @@ class EmulatorJS {
         let isoFile = null;
         let supportedFile = null;
         let cueFile = null;
+        this.romFileNames = fileNames.slice();
 
         fileNames.forEach(fileName => {
             const ext = fileName.split(".").pop().toLowerCase();
@@ -3125,50 +3128,139 @@ class EmulatorJS {
         this.callEvent("stateLoaded", { slot: "auto", resumed: true });
         return true;
     }
-    // Doom add-on (PWAD) with no IWAD anywhere the core looks: stop with a message, not the RetroArch menu
-    checkDoomIwad() {
-        if (this.getCore() !== "prboom" || !this.fileName) return true;
-        const FS = this.gameManager.FS;
-        const read = (p, len, pos) => {
-            let s = null;
+    // Host IWAD list: EJS_doomIwads > manifest doomIwads > host profile
+    async doomIwadList() {
+        if (this.config.doomIwads && typeof this.config.doomIwads === "object") return this.config.doomIwads;
+        const m = this.stream && this.stream.manifest;
+        if (m && m.doomIwads && typeof m.doomIwads === "object") return m.doomIwads;
+        const p = this.hostProfile;
+        if (p && p.doomIwads) {
             try {
-                s = FS.open(p, "r");
-                const b = new Uint8Array(len);
-                return FS.read(s, b, 0, len, pos) === len ? b : null;
+                return (await p.doomIwads(this.config, this.hostRom)) || {};
             } catch (e) {
-                return null;
-            } finally {
-                if (s) try { FS.close(s); } catch (e) {}
-            }
-        };
-        const magic = (p) => { const b = read(p, 4, 0); return b ? String.fromCharCode(...b) : ""; };
-        const game = "/" + this.fileName;
-        if (magic(game) !== "PWAD") return true;
-        // A PWAD with its own palette runs on its own
-        const head = read(game, 12, 0);
-        if (head) {
-            const v = new DataView(head.buffer);
-            const n = v.getInt32(4, true), ofs = v.getInt32(8, true);
-            const dir = n > 0 && n < 65536 ? read(game, n * 16, ofs) : null;
-            for (let i = 0; dir && i < n; i++) {
-                if (String.fromCharCode(...dir.subarray(i * 16 + 8, i * 16 + 15)) === "PLAYPAL") return true;
+                console.warn("[EJS DOOM] Could not list the host's IWADs:", e.message);
             }
         }
+        return {};
+    }
+    // IWADs already on the file system outside the game: the IWAD slot and host firmware
+    localIwads(skip) {
+        const FS = this.gameManager.FS;
         const root = this.biosRoot();
-        const gameDir = game.slice(0, game.lastIndexOf("/") + 1);
-        for (const dir of [gameDir, root + "prboom/", root]) {
+        const paths = new Set([...(this.biosFsPaths || [])]);
+        for (const dir of [root + "prboom/", root, "/prboom/"]) {
             let names = [];
             try { names = FS.readdir(dir); } catch (e) { continue; }
-            if (names.some((n) => /\.(wad|iwad)$/i.test(n) && magic(dir + n) === "IWAD")) return true;
+            for (const n of names) if (/\.(wad|iwad)$/i.test(n)) paths.add(dir + n);
         }
-        console.warn("[EmulatorStream] " + this.fileName + " is a Doom add-on (PWAD) and no IWAD was given. Give the IWAD it " +
-            "needs (DOOM2.WAD, DOOM.WAD, TNT.WAD, PLUTONIA.WAD, HERETIC.WAD…) through EJS_biosUrl; it goes in prboom/. See docs/bios.md.");
-        this.startGameError(["IWAD missing", "This add-on needs a Doom IWAD such as DOOM2.WAD"]);
-        return false;
+        const out = [];
+        for (const p of paths) {
+            if (skip.has(p) || !/\.(wad|iwad)$/i.test(p)) continue;
+            try {
+                if (!FS.isFile(FS.lookupPath(p).node.mode)) continue;
+                const bytes = FS.readFile(p);
+                if (String.fromCharCode(...bytes.subarray(0, 4)) === "IWAD") out.push({ path: p, bytes });
+            } catch (e) {}
+        }
+        return out;
+    }
+    // Textures + flats of host IWADs read by Range (header, directory, TEXTURE1/2), so nothing big is fetched
+    async fetchIwadInventories(urls) {
+        const out = {};
+        const range = async (url, from, len) => {
+            const res = await fetch(url, { headers: { Range: "bytes=" + from + "-" + (from + len - 1) } });
+            if (res.status !== 206) throw new Error("no Range support (HTTP " + res.status + ")");
+            return new Uint8Array(await res.arrayBuffer());
+        };
+        for (const [kind, url] of Object.entries(urls)) {
+            try {
+                const head = WADINFO.wadHeader(await range(url, 0, 12));
+                if (!head || head.type !== "IWAD") continue;
+                const lumps = WADINFO.wadDirectory(await range(url, head.dirOffset, head.count * 16), head.count);
+                const tex = {};
+                for (const l of lumps) if ((l.name === "TEXTURE1" || l.name === "TEXTURE2") && l.size > 0) tex[l.name] = await range(url, l.offset, l.size);
+                out[kind] = WADINFO.inventoryFromParts(lumps, tex, kind);
+                if (this.debug) console.log("[EJS DOOM] Read the " + kind + " IWAD's textures by Range");
+            } catch (e) {
+                console.warn("[EJS DOOM] Can't look inside the " + kind + " IWAD: " + e.message);
+            }
+        }
+        return out;
+    }
+    // Fetch a host IWAD (a .wad or an archive holding one) into prboom/; returns its path or null
+    async fetchDoomIwad(iwad) {
+        const before = new Set(this.biosFsPaths || []);
+        await this.download(iwad.url, this.downloadType.bios);
+        const FS = this.gameManager.FS;
+        const added = [...(this.biosFsPaths || [])].filter((p) => !before.has(p) && /\.(wad|iwad)$/i.test(p));
+        const iwads = added.filter((p) => {
+            try { return String.fromCharCode(...FS.readFile(p).subarray(0, 4)) === "IWAD"; } catch (e) { return false; }
+        });
+        return iwads.find((p) => DOOMBOOT.iwadKind(p, null) === iwad.kind) || iwads[0] || null;
+    }
+    // Doom add-ons: find the IWAD the game needs, fetch only that one and boot through a generated playlist
+    async prepareDoom() {
+        if (this.getCore() !== "prboom" || !this.fileName) return true;
+        const FS = this.gameManager.FS;
+        const gameFiles = this.romFileNames && this.romFileNames.length ? this.romFileNames
+            : this.stream ? this.stream.files.filter((f) => f.role !== "bios" && f.role !== "patch").map((f) => f.path) : [this.fileName];
+        const names = gameFiles.filter((n) => DOOMBOOT.ADDON_RE.test(n));
+        const files = names.map((name) => {
+            let bytes = null;
+            if (DOOMBOOT.needsBytes(name)) try { bytes = FS.readFile("/" + name); } catch (e) {}
+            return { name, bytes };
+        });
+        const key = DOOMBOOT.rememberKey(this.config, this.fileName);
+        let remembered = null;
+        try { remembered = localStorage.getItem(key); } catch (e) {}
+        const m = this.stream && this.stream.manifest;
+        const opts = {
+            boot: this.fileName,
+            files,
+            local: this.localIwads(new Set(names.map((n) => "/" + n))),
+            host: await this.doomIwadList(),
+            hint: this.config.doomIwad || (m && m.doomIwad) || null,
+            remembered
+        };
+        let plan = DOOMBOOT.planDoomBoot(opts);
+        if (plan.action === "inventories") {
+            opts.inventories = await this.fetchIwadInventories(plan.urls);
+            opts.inventoriesTried = true;
+            plan = DOOMBOOT.planDoomBoot(opts);
+        }
+        if (plan.action === "ask") {
+            opts.remembered = await this.frontend.askDoomIwad(plan.choices.map((kind) => ({ kind, title: WADINFO.kindTitle(kind) })));
+            try { localStorage.setItem(key, opts.remembered); } catch (e) {}
+            plan = DOOMBOOT.planDoomBoot(opts);
+        }
+        if (plan.detect) console.log("[EJS DOOM] " + this.fileName + ": " + (plan.kind || plan.detect.kind || "unknown") + " (" + plan.detect.confidence + ") — " + plan.detect.reasons.join("; "));
+        if (plan.action === "none") return true;
+        if (plan.action !== "boot") {
+            const title = plan.title || "a Doom IWAD";
+            console.warn("[EmulatorStream] " + this.fileName + " is a Doom add-on for " + title + " and that IWAD wasn't given. List the host's " +
+                "IWADs in EJS_doomIwads ({ doom2: url, tnt: url, … }) or give it through EJS_biosUrl. See docs/embedding.md §3.21.");
+            this.startGameError(["IWAD missing", "This add-on needs " + title]);
+            return false;
+        }
+        let iwadPath = plan.iwad.path;
+        if (!iwadPath) {
+            iwadPath = await this.fetchDoomIwad(plan.iwad);
+            if (!iwadPath) {
+                this.startGameError(["IWAD missing", "This add-on needs " + WADINFO.kindTitle(plan.kind)]);
+                return false;
+            }
+        }
+        const m3u = FS.analyzePath("/" + plan.m3u).exists ? plan.m3u.replace(/\.m3u$/, ".es.m3u") : plan.m3u;
+        this.writeStreamFile(m3u, DOOMBOOT.playlistText("/" + iwadPath.replace(/^\/+/, ""), plan));
+        console.log("[EJS DOOM] Boot " + m3u + ": " + iwadPath + (plan.loads.length ? " + " + plan.loads.join(", ") : "") + (plan.dehs.length ? " + " + plan.dehs.join(", ") : ""));
+        this.doomBoot = { kind: plan.kind, iwad: iwadPath, loads: plan.loads, dehs: plan.dehs, playlist: m3u, reasons: plan.detect.reasons };
+        this.fileName = m3u;
+        if (plan.warning) this.frontend.displayMessage(this.frontend.localization(plan.warning), 7000);
+        return true;
     }
     async startGame() {
         if (!(await this.checkBios())) return;
-        if (!this.checkDoomIwad()) return;
+        if (!(await this.prepareDoom())) return;
         if (this.cheevos) {
             await this.cheevos.resolveAccount();
             if (this.cheevos.accountError) console.warn("[EJS CHEEVOS] EJS_raAccount failed, achievements are off: " + this.cheevos.accountError);

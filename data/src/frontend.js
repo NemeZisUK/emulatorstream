@@ -4202,6 +4202,20 @@ class EJS_Frontend {
         };
         return { popup, close, addButton, text };
     }
+    // Doom add-on that fits more than one IWAD: the player picks once (remembered per game)
+    askDoomIwad(choices) {
+        return new Promise((resolve) => {
+            const p = this.cheevosPopup("Which game is this add-on for?");
+            p.text(this.localization("It could run on any of these. Your choice is remembered for this game."), { small: true });
+            for (const c of choices) {
+                const b = p.addButton(c.title, () => {
+                    p.close();
+                    resolve(c.kind);
+                });
+                b.setAttribute("data-doom-iwad", c.kind);
+            }
+        });
+    }
     // Offered after sign in/out because the core reads the account only when the game starts
     showCheevosReload(message, title = "RetroAchievements") {
         const p = this.cheevosPopup(title);

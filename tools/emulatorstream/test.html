@@ -34,6 +34,9 @@
   if (q.get("threads") === "0") window.EJS_threads = false;
   if (q.get("bios")) window.EJS_biosUrl = q.getAll("bios").length > 1 ? q.getAll("bios") : q.get("bios");
   if (q.get("bioscheck") === "0") window.EJS_biosCheck = false;
+// iwad=doom2=/games/doom/DOOM2.zip (repeatable) -> EJS_doomIwads; doomiwad=tnt -> EJS_doomIwad
+if (q.get("iwad")) window.EJS_doomIwads = Object.fromEntries(q.getAll("iwad").map((s) => [s.slice(0, s.indexOf("=")), s.slice(s.indexOf("=") + 1)]));
+if (q.get("doomiwad")) window.EJS_doomIwad = q.get("doomiwad");
   if (q.get("freebios") === "0") window.EJS_freeBios = false;
   // &filepath=name=url (repeatable) = EJS_paths
   if (q.get("filepath")) window.EJS_paths = Object.fromEntries(q.getAll("filepath").map((s) => [s.slice(0, s.indexOf("=")), s.slice(s.indexOf("=") + 1)]));

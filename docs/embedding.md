@@ -115,7 +115,7 @@ them while the loader is loading). Unset = default.
 | `EJS_freeBios` | `true` | `false` = never fall back to the shipped free BIOS files (EmuTOS, C-BIOS). |
 | `EJS_dontExtractBIOS` | `false` | `true` = pass a BIOS zip to the core unopened. |
 | `EJS_biosHelpUrl` | none | Page about BIOS files on your site; the BIOS panel gets a **Help** button that opens it (§3.15). |
-| `EJS_biosUrl` for Doom (`EJS_core = "doom"`) | none | The IWAD an add-on PWAD needs (`DOOM2.WAD`, a zip of IWADs, or a list). It goes into `prboom/`, where the core looks; an IWAD with an unusual file name is told apart by its lumps and renamed (`doom2.wad`, `doom.wad`, `heretic.wad`). Full games (an IWAD as the game, or a zip with one in it) need nothing here. |
+| `EJS_biosUrl` for Doom (`EJS_core = "doom"`) | none | The IWAD an add-on PWAD needs (`DOOM2.WAD`, a zip of IWADs, or a list). It goes into `prboom/`, where the core looks; an IWAD with an unusual file name is told apart by its lumps and renamed (`doom2.wad`, `doom.wad`, `heretic.wad`). Full games (an IWAD as the game, or a zip with one in it) need nothing here. For a library of add-ons, list all your IWADs once in `EJS_doomIwads` instead (§3.21). |
 | `EJS_gameRegion` | from the file name | `"E"`, `"U"`, `"J"` (or several, `"EU"`; `"W"` = all) for the BIOS region check when the file name has no region tag (§3.15). |
 
 ### 3.4 Saves and states
@@ -488,6 +488,36 @@ From the page: `EJS_emulator.mouseInfo()` (`{ supported, system, settings, padAc
 Setting ids: `mouse-pad` (`off` / `left` / `right` / `dpad`), `mouse-pad-speed`, `mouse-pad-left`, `mouse-pad-right`,
 `mouse-pad-toggle`, `mouse-touch` (`trackpad` / `off`), `mouse-touch-speed` (`slow` / `normal` / `fast`); hosts can
 preset them with `EJS_defaultOptions`. `EJS_mouseControl = false` turns the whole feature off.
+
+### 3.21 Doom add-ons (PWADs)
+
+Keep add-ons (PWADs) and IWADs apart: each add-on is its own game (a bare `.wad`, or a zip with its `.wad`, `.deh` and
+`.txt`), and the host lists its IWADs once. When an add-on starts, the player works out which IWAD it was made for and
+fetches only that one.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `EJS_doomIwads` | none | The host's IWADs: `{ doom2: url, doom: url, tnt: url, plutonia: url, heretic: url, hexen: url }`. Keys are kinds or IWAD file names (`"DOOM2.WAD"`). A URL can be a `.wad` or a zip holding one. Nothing is downloaded until an add-on needs it. A manifest can carry the same object as `doomIwads`. |
+| `EJS_doomIwad` | none | Forces the IWAD for this game (`"tnt"`, `"PLUTONIA.WAD"`), when the host already knows. A manifest can say `doomIwad`. |
+
+How the IWAD is chosen, strongest clue first: `EJS_doomIwad`; a ZDoom `GAMEINFO` `IWAD =` line; the idgames `.txt`
+(`Game:`, `IWAD Needed:`); map names (MAPxx = Doom II family, ExMy = Doom or Heretic, E4/E5 = The Ultimate Doom) and
+monster types; then the textures and flats the maps use, compared with the host's own IWADs. For that last step the
+player reads only the header, directory and TEXTURE1/TEXTURE2 of each candidate `.wad` with Range requests (a few
+hundred KB); zipped IWADs are skipped, and Doom II is used when it's still unclear. Content for Doom II also runs on
+TNT or Plutonia when the host has no Doom II, never the other way round.
+
+- An IWAD in the same zip as the add-on wins (Evilution's `TNT.WAD` + `TNT31.WAD` boots TNT with the fix).
+- IWADs from `EJS_biosUrl` (the `prboom/` slot) and host firmware count as the host's own and are used first.
+- When an add-on fits more than one IWAD equally ("Final Doom"), the player asks once and remembers the answer for that
+  game (localStorage `EmulatorStream-doomIwad:<game id or URL>`).
+- No IWAD for it: the game stops with "IWAD missing: This add-on needs Doom II" (the title of the one it needs). An
+  add-on with its own palette, textures and flats boots on its own.
+- The core is started with a generated playlist next to the add-on (`NERVE.m3u` for `NERVE.WAD`): IWAD first, then the
+  add-on's WADs and pk3s in archive order, then `.deh`/`.bex`. The save folder keeps the add-on's name.
+
+From the page: `EJS_emulator.doomBoot` after start (`{ kind, iwad, loads, dehs, playlist, reasons }`), and the console
+logs the reasons as `[EJS DOOM]` lines.
 
 ## 4. Server checklist
 

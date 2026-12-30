@@ -172,6 +172,8 @@ function readConfig() { return {
     biosUrl: window.EJS_biosUrl,
     biosCheck: window.EJS_biosCheck,
     freeBios: window.EJS_freeBios,
+    doomIwads: window.EJS_doomIwads,
+    doomIwad: window.EJS_doomIwad,
     gameName: window.EJS_gameName,
     color: window.EJS_color,
     theme: window.EJS_theme,
