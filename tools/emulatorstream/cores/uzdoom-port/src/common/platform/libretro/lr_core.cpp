@@ -213,8 +213,17 @@ static bool BuildArgs(const char *content)
 	for (auto &d : dehs) { engine_argv.push_back("-deh"); engine_argv.push_back(d); }
 	for (auto &o : m3u_options) engine_argv.push_back(o);
 
+	// First run only (no ini yet): mouse/right stick may look up and down.
+	std::string ini = LR::user_dir + "/uzdoom.ini";
+	struct stat st;
+	if (stat(ini.c_str(), &st) != 0)
+	{
+		engine_argv.push_back("+freelook");
+		engine_argv.push_back("1");
+	}
+
 	engine_argv.push_back("-config");
-	engine_argv.push_back(LR::user_dir + "/uzdoom.ini");
+	engine_argv.push_back(ini);
 	engine_argv.push_back("-savedir");
 	engine_argv.push_back(LR::user_dir + "/savegames");
 
@@ -236,6 +245,75 @@ static bool BuildArgs(const char *content)
 	for (auto &a : engine_argv) { line += a; line += ' '; }
 	LR::Log(RETRO_LOG_INFO, "args: %s\n", line.c_str());
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// core options
+
+static const char *kResolutionKey = "uzdoom_resolution";
+static const char *kDefaultResolution = "1280x720";
+static const char *kResolutions[] = {
+	"640x360", "640x480", "800x600", "960x540", "960x720", "1024x768", "1280x720",
+	"1280x960", "1366x768", "1600x900", "1600x1200", "1920x1080",
+};
+static const unsigned kMaxWidth = 1920, kMaxHeight = 1200;
+
+static void DeclareOptions(retro_environment_t cb)
+{
+	static retro_core_option_v2_category cats[] = {
+		{ "video", "Video", "Render size." },
+		{ nullptr, nullptr, nullptr },
+	};
+	static retro_core_option_v2_definition defs[2];
+	memset(defs, 0, sizeof defs);
+	defs[0].key = kResolutionKey;
+	defs[0].desc = "Resolution";
+	defs[0].info = "Size the game is drawn at. Wider sizes show more on the sides.";
+	defs[0].category_key = "video";
+	for (unsigned i = 0; i < sizeof kResolutions / sizeof *kResolutions; i++)
+		defs[0].values[i].value = kResolutions[i];
+	defs[0].default_value = kDefaultResolution;
+
+	static retro_core_options_v2 opts = { cats, defs };
+	unsigned version = 0;
+	if (cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 2 &&
+		cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &opts))
+		return;
+
+	static std::string legacy;
+	legacy = std::string("Resolution; ") + kDefaultResolution;
+	for (auto r : kResolutions)
+		if (strcmp(r, kDefaultResolution) != 0) { legacy += '|'; legacy += r; }
+	static retro_variable vars[] = { { kResolutionKey, nullptr }, { nullptr, nullptr } };
+	vars[0].value = legacy.c_str();
+	cb(RETRO_ENVIRONMENT_SET_VARIABLES, vars);
+}
+
+// Reads the resolution option; returns true when the size changed.
+static bool ReadResolution(void)
+{
+	retro_variable var = { kResolutionKey, nullptr };
+	unsigned w = 0, h = 0;
+	if (!LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value ||
+		sscanf(var.value, "%ux%u", &w, &h) != 2)
+		sscanf(kDefaultResolution, "%ux%u", &w, &h);
+	if (w < 320 || h < 200 || w > kMaxWidth || h > kMaxHeight) return false;
+	if (w == LR::width && h == LR::height) return false;
+	LR::width = w;
+	LR::height = h;
+	return true;
+}
+
+static void SendGeometry(void)
+{
+	retro_game_geometry geo = {};
+	geo.base_width = LR::width;
+	geo.base_height = LR::height;
+	geo.max_width = kMaxWidth;
+	geo.max_height = kMaxHeight;
+	geo.aspect_ratio = (float)LR::width / (float)LR::height;
+	LR::environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geo);
+	LR::Log(RETRO_LOG_INFO, "resolution %ux%u\n", LR::width, LR::height);
 }
 
 // ---------------------------------------------------------------------------
@@ -290,13 +368,14 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 	LR::environ_cb = cb;
 	retro_log_callback logging;
 	if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging)) log_cb = logging.log;
+	DeclareOptions(cb);
 }
 
 RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
 RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { audio_cb = cb; }
 RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
 RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
-RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
+RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; LR::InputSetState(cb); }
 
 RETRO_API void retro_init(void)
 {
@@ -321,8 +400,8 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
 	memset(info, 0, sizeof *info);
 	info->geometry.base_width = LR::width;
 	info->geometry.base_height = LR::height;
-	info->geometry.max_width = 1920;
-	info->geometry.max_height = 1080;
+	info->geometry.max_width = kMaxWidth;
+	info->geometry.max_height = kMaxHeight;
 	info->geometry.aspect_ratio = (float)LR::width / (float)LR::height;
 	info->timing.fps = kFps;
 	info->timing.sample_rate = kSampleRate;
@@ -364,6 +443,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 		return false;
 	}
 
+	ReadResolution();
+	LR::InputInit(LR::environ_cb, input_state_cb);
+
 	if (!BuildArgs(game->path)) return false;
 	return true;
 }
@@ -385,6 +467,11 @@ static void EngineStopped(int exitcode)
 RETRO_API void retro_run(void)
 {
 	if (input_poll_cb) input_poll_cb();
+	LR::InputPoll();
+
+	bool updated = false;
+	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated && ReadResolution())
+		SendGeometry();
 
 	LR::frame_presented = false;
 

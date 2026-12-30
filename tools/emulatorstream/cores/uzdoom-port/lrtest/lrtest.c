@@ -4,7 +4,11 @@
  *
  * usage: lrtest <core.so> <content> <frames> [shot-frame ...]
  * env:   LRTEST_SYSTEM, LRTEST_SAVE (dirs), LRTEST_OUT (shot prefix)
- *        LRTEST_KEYS="frame:key:down,..."  (cp3, keyboard events)
+ *        LRTEST_INPUT="from-to:kind:id:value;..."  scripted input, frames inclusive
+ *          kind j = joypad button id held, a = analog (id 0 lx 1 ly 2 rx 3 ry), value -32767..32767
+ *               mx / my = mouse delta per frame, mb = mouse button id held,
+ *               k = keyboard (id = RETROK code): down at 'from', up after 'to'
+ *        LRTEST_OPT="frame:key=value;..."  core option changes (frame 0 = before load)
  *
  * Copyright 2026 EmulatorStream contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -39,6 +43,76 @@ static void core_log(enum retro_log_level level, const char *fmt, ...)
 	fflush(stdout);
 }
 
+/* scripted input + options */
+struct inp { int from, to; char kind[4]; int id, value; };
+static struct inp inputs[256];
+static int ninputs, cur_frame;
+static retro_keyboard_event_t kb_cb;
+
+struct opt { int frame; char key[64], value[64]; };
+static struct opt opts[32];
+static int nopts;
+static char optkeys[32][64], optvals[32][64];
+static int noptvals, opt_updated;
+
+static void parse_inputs(const char *s)
+{
+	while (s && *s && ninputs < 256)
+	{
+		struct inp *p = &inputs[ninputs];
+		if (sscanf(s, "%d-%d:%3[^:]:%d:%d", &p->from, &p->to, p->kind, &p->id, &p->value) == 5) ninputs++;
+		s = strchr(s, ';');
+		if (s) s++;
+	}
+}
+
+static void parse_opts(const char *s)
+{
+	while (s && *s && nopts < 32)
+	{
+		struct opt *o = &opts[nopts];
+		if (sscanf(s, "%d:%63[^=]=%63[^;]", &o->frame, o->key, o->value) == 3) nopts++;
+		s = strchr(s, ';');
+		if (s) s++;
+	}
+}
+
+static void set_opt(const char *key, const char *value)
+{
+	for (int i = 0; i < noptvals; i++)
+		if (!strcmp(optkeys[i], key)) { snprintf(optvals[i], 64, "%s", value); opt_updated = 1; return; }
+	if (noptvals < 32)
+	{
+		snprintf(optkeys[noptvals], 64, "%s", key);
+		snprintf(optvals[noptvals], 64, "%s", value);
+		noptvals++;
+		opt_updated = 1;
+	}
+}
+
+static void apply_opts(int frame)
+{
+	for (int i = 0; i < nopts; i++)
+		if (opts[i].frame == frame)
+		{
+			printf("[OPT] frame %d %s=%s\n", frame, opts[i].key, opts[i].value);
+			set_opt(opts[i].key, opts[i].value);
+		}
+}
+
+static void send_keys(int frame)
+{
+	if (!kb_cb) return;
+	for (int i = 0; i < ninputs; i++)
+	{
+		struct inp *p = &inputs[i];
+		if (strcmp(p->kind, "k")) continue;
+		uint32_t ch = (p->id >= 32 && p->id < 127) ? (uint32_t)p->id : 0;
+		if (frame == p->from) kb_cb(true, (unsigned)p->id, ch, 0);
+		if (frame == p->to + 1) kb_cb(false, (unsigned)p->id, 0, 0);
+	}
+}
+
 static uintptr_t get_fb(void) { return fbo; }
 static retro_proc_address_t get_proc(const char *sym) { return (retro_proc_address_t)eglGetProcAddress(sym); }
 
@@ -66,6 +140,35 @@ static bool environ_cb(unsigned cmd, void *data)
 		printf("[MSG] %s\n", ((struct retro_message *)data)->msg); return true;
 	case RETRO_ENVIRONMENT_SHUTDOWN:
 		shutdown_req = 1; return true;
+	case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+		*(unsigned *)data = 2; return true;
+	case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: {
+		const struct retro_core_options_v2 *o = data;
+		for (const struct retro_core_option_v2_definition *d = o->definitions; d->key; d++)
+		{
+			int known = 0;
+			for (int i = 0; i < noptvals; i++) if (!strcmp(optkeys[i], d->key)) known = 1;
+			if (!known && d->default_value) set_opt(d->key, d->default_value);
+			printf("[OPTDEF] %s default=%s\n", d->key, d->default_value ? d->default_value : "-");
+		}
+		return true;
+	}
+	case RETRO_ENVIRONMENT_GET_VARIABLE: {
+		struct retro_variable *v = data;
+		for (int i = 0; i < noptvals; i++)
+			if (!strcmp(optkeys[i], v->key)) { v->value = optvals[i]; return true; }
+		v->value = NULL;
+		return false;
+	}
+	case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+		*(bool *)data = opt_updated; opt_updated = 0; return true;
+	case RETRO_ENVIRONMENT_SET_GEOMETRY: {
+		const struct retro_game_geometry *g = data;
+		printf("[GEOM] %ux%u aspect=%.3f\n", g->base_width, g->base_height, g->aspect_ratio);
+		return true;
+	}
+	case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
+		kb_cb = ((const struct retro_keyboard_callback *)data)->callback; return true;
 	default:
 		return false;
 	}
@@ -83,7 +186,24 @@ static void audio_cb(int16_t l, int16_t r) { (void)l; (void)r; }
 static size_t audio_batch_cb(const int16_t *d, size_t frames) { (void)d; return frames; }
 static void input_poll_cb(void) {}
 static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id)
-{ (void)port; (void)device; (void)index; (void)id; return 0; }
+{
+	if (port != 0) return 0;
+	int sum = 0;
+	for (int i = 0; i < ninputs; i++)
+	{
+		struct inp *p = &inputs[i];
+		if (cur_frame < p->from || cur_frame > p->to) continue;
+		if (device == RETRO_DEVICE_JOYPAD && !strcmp(p->kind, "j") && (unsigned)p->id == id) return 1;
+		if (device == RETRO_DEVICE_ANALOG && !strcmp(p->kind, "a") && index < 2 && (unsigned)p->id == index * 2 + id) return (int16_t)p->value;
+		if (device == RETRO_DEVICE_MOUSE)
+		{
+			if (!strcmp(p->kind, "mx") && id == RETRO_DEVICE_ID_MOUSE_X) sum += p->value;
+			if (!strcmp(p->kind, "my") && id == RETRO_DEVICE_ID_MOUSE_Y) sum += p->value;
+			if (!strcmp(p->kind, "mb") && (unsigned)p->id == id) return 1;
+		}
+	}
+	return (int16_t)sum;
+}
 
 static void save_shot(const char *prefix, int frame)
 {
@@ -119,6 +239,9 @@ int main(int argc, char **argv)
 	savedir = getenv("LRTEST_SAVE") ? getenv("LRTEST_SAVE") : ".";
 	const char *out = getenv("LRTEST_OUT") ? getenv("LRTEST_OUT") : "shot_";
 	int frames = atoi(argv[3]);
+	parse_inputs(getenv("LRTEST_INPUT"));
+	parse_opts(getenv("LRTEST_OPT"));
+	apply_opts(0);
 
 	/* EGL surfaceless GLES3 context */
 	PFNEGLGETPLATFORMDISPLAYEXTPROC getdpy = (void *)eglGetProcAddress("eglGetPlatformDisplayEXT");
@@ -187,6 +310,9 @@ int main(int argc, char **argv)
 	for (f = 1; f <= frames && !shutdown_req; f++)
 	{
 		struct timespec a, b;
+		cur_frame = f;
+		apply_opts(f);
+		send_keys(f);
 		clock_gettime(CLOCK_MONOTONIC, &a);
 		p_retro_run();
 		clock_gettime(CLOCK_MONOTONIC, &b);

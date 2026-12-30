@@ -38,7 +38,11 @@ loop_inner = sub1(loop_inner, '\t\twantToRestart = false;\n\t\t\treturn;\n',
                   '\t\twantToRestart = false;\n\t\t\treturn true;\n', 'restart return')
 if 'return;' in loop_inner.replace('return true;', ''):
     sys.exit('unexpected return in loop body')
-new = T('''static int DoomLoopLastTic;
+loop_inner = sub1(loop_inner, '\ttry\n\t{\n', '''\ttry\n\t{\n#ifdef __LIBRETRO__\n\t\tif (Libretro_WipeStep()) return false;\n#endif\n''', 'wipe step in loop')
+new = T('''#ifdef __LIBRETRO__
+bool Libretro_WipeStep();
+#endif
+static int DoomLoopLastTic;
 
 static void D_DoomLoop_Begin ()
 {
@@ -296,20 +300,76 @@ wr(p, s)
 # ---------------------------------------------------------------- wipe.cpp
 p = 'src/common/2d/wipe.cpp'
 s = rd(p)
-s = sub1(s, '''	do
+s = sub1(s, '''	wipestart = I_msTime();
+
+	do
 	{
-		if (wiper->Interpolatable() && !cl_capfps)
-''', '''	do
-	{
+''', '''	wipestart = I_msTime();
+
 #ifdef __LIBRETRO__
-		// TODO(step 32): step the wipe one frame per retro_run; for now it
-		// runs inside one frame on the virtual clock.
-		Libretro_AdvanceTimeNS(1'000'000'000ull / 60);
+	// The frontend owns the loop: Libretro_WipeStep draws one wipe frame per retro_run.
+	LibretroWipe.wiper = wiper;
+	LibretroWipe.start = wipestart;
+	LibretroWipe.acc = 0;
+	LibretroWipe.overlay = overlaydrawer;
+	return;
 #endif
-		if (wiper->Interpolatable() && !cl_capfps)
-''', 'wipe loop')
-last_inc = list(re.finditer(r'(?m)^#include .*\n', s))[-1]
-s = s[:last_inc.end()] + '\n#ifdef __LIBRETRO__\nextern "C" void Libretro_AdvanceTimeNS(uint64_t ns);\n#endif\n' + s[last_inc.end():]
+
+	do
+	{
+''', 'wipe start')
+s = sub1(s, 'void PerformWipe(FTexture* startimg', '''#ifdef __LIBRETRO__
+static struct
+{
+	Wiper *wiper;
+	uint64_t start;
+	double acc;
+	std::function<void()> overlay;
+} LibretroWipe;
+#endif
+
+void PerformWipe(FTexture* startimg''', 'wipe state')
+s = s.rstrip('\n') + '''
+
+#ifdef __LIBRETRO__
+// One frame of a pending screen wipe. Returns false when no wipe is running.
+bool Libretro_WipeStep()
+{
+	if (!LibretroWipe.wiper) return false;
+	Wiper *wiper = LibretroWipe.wiper;
+	uint64_t nowtime = I_msTime();
+	double diff_frac = (nowtime - LibretroWipe.start) * 40. / 1000.;
+	LibretroWipe.start = nowtime;
+	bool done;
+	twod->Begin(screen->GetWidth(), screen->GetHeight());
+	if (wiper->Interpolatable() && !cl_capfps)
+	{
+		done = wiper->RunInterpolated(diff_frac);
+	}
+	else
+	{
+		LibretroWipe.acc += diff_frac;
+		int ticks = (int)LibretroWipe.acc;
+		LibretroWipe.acc -= ticks;
+		done = wiper->Run(ticks);
+	}
+	if (LibretroWipe.overlay) LibretroWipe.overlay();
+	twod->End();
+	screen->Update();
+	twod->OnFrameDone();
+	if (done)
+	{
+		delete wiper;
+		LibretroWipe.wiper = nullptr;
+		LibretroWipe.overlay = nullptr;
+		I_FreezeTime(false);
+		GSnd->SetSfxPaused(false, 1);
+		ClearPrevTime();
+	}
+	return true;
+}
+#endif
+'''
 wr(p, s)
 
 # ---------------------------------------------------------------- gl_load.c

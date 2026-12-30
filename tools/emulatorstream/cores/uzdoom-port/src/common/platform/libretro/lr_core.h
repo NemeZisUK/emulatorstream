@@ -32,6 +32,11 @@ namespace LR
 	extern std::string user_dir;     // <save>/uzdoom   : ini, saves, screenshots
 
 	void Log(retro_log_level level, const char *fmt, ...);
+
+	// lr_input.cpp
+	void InputInit(retro_environment_t env, retro_input_state_t state);
+	void InputSetState(retro_input_state_t state);
+	void InputPoll();   // once per retro_run, after the frontend's input poll
 }
 
 extern "C"

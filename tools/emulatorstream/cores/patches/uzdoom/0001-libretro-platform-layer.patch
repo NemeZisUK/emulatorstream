@@ -99,32 +99,85 @@ index 486f0413e..a98b2dfca 100644
  elseif (APPLE)
  	IF ("${INSTALL_RPATH}" STREQUAL "")
 diff --git a/src/common/2d/wipe.cpp b/src/common/2d/wipe.cpp
-index b05f03dd2..0375b2ebf 100644
+index b05f03dd2..b9e405709 100644
 --- a/src/common/2d/wipe.cpp
 +++ b/src/common/2d/wipe.cpp
-@@ -32,6 +32,10 @@
- #include "s_soundinternal.h"
- #include "i_time.h"
+@@ -504,6 +504,16 @@ bool Wiper_Burn::Run(int ticks)
+ }
+ 
  
 +#ifdef __LIBRETRO__
-+extern "C" void Libretro_AdvanceTimeNS(uint64_t ns);
++static struct
++{
++	Wiper *wiper;
++	uint64_t start;
++	double acc;
++	std::function<void()> overlay;
++} LibretroWipe;
 +#endif
 +
- EXTERN_CVAR(Bool, cl_capfps)
+ void PerformWipe(FTexture* startimg, FTexture* endimg, int wipe_type, bool stopsound, std::function<void()> overlaydrawer)
+ {
+ 	// wipe update
+@@ -524,6 +534,15 @@ void PerformWipe(FTexture* startimg, FTexture* endimg, int wipe_type, bool stops
  
- class FBurnTexture : public FTexture
-@@ -526,6 +530,11 @@ void PerformWipe(FTexture* startimg, FTexture* endimg, int wipe_type, bool stops
+ 	wipestart = I_msTime();
  
++#ifdef __LIBRETRO__
++	// The frontend owns the loop: Libretro_WipeStep draws one wipe frame per retro_run.
++	LibretroWipe.wiper = wiper;
++	LibretroWipe.start = wipestart;
++	LibretroWipe.acc = 0;
++	LibretroWipe.overlay = overlaydrawer;
++	return;
++#endif
++
  	do
  	{
-+#ifdef __LIBRETRO__
-+		// TODO(step 32): step the wipe one frame per retro_run; for now it
-+		// runs inside one frame on the virtual clock.
-+		Libretro_AdvanceTimeNS(1'000'000'000ull / 60);
-+#endif
  		if (wiper->Interpolatable() && !cl_capfps)
- 		{
- 			nowtime = I_msTime();
+@@ -561,3 +580,42 @@ void PerformWipe(FTexture* startimg, FTexture* endimg, int wipe_type, bool stops
+ 	ClearPrevTime(); // Make sure this isn't tracked as a part of the delta time.
+ 
+ }
++
++#ifdef __LIBRETRO__
++// One frame of a pending screen wipe. Returns false when no wipe is running.
++bool Libretro_WipeStep()
++{
++	if (!LibretroWipe.wiper) return false;
++	Wiper *wiper = LibretroWipe.wiper;
++	uint64_t nowtime = I_msTime();
++	double diff_frac = (nowtime - LibretroWipe.start) * 40. / 1000.;
++	LibretroWipe.start = nowtime;
++	bool done;
++	twod->Begin(screen->GetWidth(), screen->GetHeight());
++	if (wiper->Interpolatable() && !cl_capfps)
++	{
++		done = wiper->RunInterpolated(diff_frac);
++	}
++	else
++	{
++		LibretroWipe.acc += diff_frac;
++		int ticks = (int)LibretroWipe.acc;
++		LibretroWipe.acc -= ticks;
++		done = wiper->Run(ticks);
++	}
++	if (LibretroWipe.overlay) LibretroWipe.overlay();
++	twod->End();
++	screen->Update();
++	twod->OnFrameDone();
++	if (done)
++	{
++		delete wiper;
++		LibretroWipe.wiper = nullptr;
++		LibretroWipe.overlay = nullptr;
++		I_FreezeTime(false);
++		GSnd->SetSfxPaused(false, 1);
++		ClearPrevTime();
++	}
++	return true;
++}
++#endif
 diff --git a/src/common/platform/libretro/gl_sysfb.h b/src/common/platform/libretro/gl_sysfb.h
 new file mode 100644
 index 000000000..6a56f247c
@@ -12125,10 +12178,10 @@ index 000000000..599791e96
 +};
 diff --git a/src/common/platform/libretro/lr_core.cpp b/src/common/platform/libretro/lr_core.cpp
 new file mode 100644
-index 000000000..cb665f2a4
+index 000000000..efbc2db17
 --- /dev/null
 +++ b/src/common/platform/libretro/lr_core.cpp
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,520 @@
 +/*
 +** lr_core.cpp
 +** libretro API of the EmulatorStream UZDoom core: content, frame loop, clock.
@@ -12344,8 +12397,17 @@ index 000000000..cb665f2a4
 +	for (auto &d : dehs) { engine_argv.push_back("-deh"); engine_argv.push_back(d); }
 +	for (auto &o : m3u_options) engine_argv.push_back(o);
 +
++	// First run only (no ini yet): mouse/right stick may look up and down.
++	std::string ini = LR::user_dir + "/uzdoom.ini";
++	struct stat st;
++	if (stat(ini.c_str(), &st) != 0)
++	{
++		engine_argv.push_back("+freelook");
++		engine_argv.push_back("1");
++	}
++
 +	engine_argv.push_back("-config");
-+	engine_argv.push_back(LR::user_dir + "/uzdoom.ini");
++	engine_argv.push_back(ini);
 +	engine_argv.push_back("-savedir");
 +	engine_argv.push_back(LR::user_dir + "/savegames");
 +
@@ -12367,6 +12429,75 @@ index 000000000..cb665f2a4
 +	for (auto &a : engine_argv) { line += a; line += ' '; }
 +	LR::Log(RETRO_LOG_INFO, "args: %s\n", line.c_str());
 +	return true;
++}
++
++// ---------------------------------------------------------------------------
++// core options
++
++static const char *kResolutionKey = "uzdoom_resolution";
++static const char *kDefaultResolution = "1280x720";
++static const char *kResolutions[] = {
++	"640x360", "640x480", "800x600", "960x540", "960x720", "1024x768", "1280x720",
++	"1280x960", "1366x768", "1600x900", "1600x1200", "1920x1080",
++};
++static const unsigned kMaxWidth = 1920, kMaxHeight = 1200;
++
++static void DeclareOptions(retro_environment_t cb)
++{
++	static retro_core_option_v2_category cats[] = {
++		{ "video", "Video", "Render size." },
++		{ nullptr, nullptr, nullptr },
++	};
++	static retro_core_option_v2_definition defs[2];
++	memset(defs, 0, sizeof defs);
++	defs[0].key = kResolutionKey;
++	defs[0].desc = "Resolution";
++	defs[0].info = "Size the game is drawn at. Wider sizes show more on the sides.";
++	defs[0].category_key = "video";
++	for (unsigned i = 0; i < sizeof kResolutions / sizeof *kResolutions; i++)
++		defs[0].values[i].value = kResolutions[i];
++	defs[0].default_value = kDefaultResolution;
++
++	static retro_core_options_v2 opts = { cats, defs };
++	unsigned version = 0;
++	if (cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 2 &&
++		cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &opts))
++		return;
++
++	static std::string legacy;
++	legacy = std::string("Resolution; ") + kDefaultResolution;
++	for (auto r : kResolutions)
++		if (strcmp(r, kDefaultResolution) != 0) { legacy += '|'; legacy += r; }
++	static retro_variable vars[] = { { kResolutionKey, nullptr }, { nullptr, nullptr } };
++	vars[0].value = legacy.c_str();
++	cb(RETRO_ENVIRONMENT_SET_VARIABLES, vars);
++}
++
++// Reads the resolution option; returns true when the size changed.
++static bool ReadResolution(void)
++{
++	retro_variable var = { kResolutionKey, nullptr };
++	unsigned w = 0, h = 0;
++	if (!LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value ||
++		sscanf(var.value, "%ux%u", &w, &h) != 2)
++		sscanf(kDefaultResolution, "%ux%u", &w, &h);
++	if (w < 320 || h < 200 || w > kMaxWidth || h > kMaxHeight) return false;
++	if (w == LR::width && h == LR::height) return false;
++	LR::width = w;
++	LR::height = h;
++	return true;
++}
++
++static void SendGeometry(void)
++{
++	retro_game_geometry geo = {};
++	geo.base_width = LR::width;
++	geo.base_height = LR::height;
++	geo.max_width = kMaxWidth;
++	geo.max_height = kMaxHeight;
++	geo.aspect_ratio = (float)LR::width / (float)LR::height;
++	LR::environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geo);
++	LR::Log(RETRO_LOG_INFO, "resolution %ux%u\n", LR::width, LR::height);
 +}
 +
 +// ---------------------------------------------------------------------------
@@ -12421,13 +12552,14 @@ index 000000000..cb665f2a4
 +	LR::environ_cb = cb;
 +	retro_log_callback logging;
 +	if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging)) log_cb = logging.log;
++	DeclareOptions(cb);
 +}
 +
 +RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
 +RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { audio_cb = cb; }
 +RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
 +RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
-+RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
++RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; LR::InputSetState(cb); }
 +
 +RETRO_API void retro_init(void)
 +{
@@ -12452,8 +12584,8 @@ index 000000000..cb665f2a4
 +	memset(info, 0, sizeof *info);
 +	info->geometry.base_width = LR::width;
 +	info->geometry.base_height = LR::height;
-+	info->geometry.max_width = 1920;
-+	info->geometry.max_height = 1080;
++	info->geometry.max_width = kMaxWidth;
++	info->geometry.max_height = kMaxHeight;
 +	info->geometry.aspect_ratio = (float)LR::width / (float)LR::height;
 +	info->timing.fps = kFps;
 +	info->timing.sample_rate = kSampleRate;
@@ -12495,6 +12627,9 @@ index 000000000..cb665f2a4
 +		return false;
 +	}
 +
++	ReadResolution();
++	LR::InputInit(LR::environ_cb, input_state_cb);
++
 +	if (!BuildArgs(game->path)) return false;
 +	return true;
 +}
@@ -12516,6 +12651,11 @@ index 000000000..cb665f2a4
 +RETRO_API void retro_run(void)
 +{
 +	if (input_poll_cb) input_poll_cb();
++	LR::InputPoll();
++
++	bool updated = false;
++	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated && ReadResolution())
++		SendGeometry();
 +
 +	LR::frame_presented = false;
 +
@@ -12564,10 +12704,10 @@ index 000000000..cb665f2a4
 +RETRO_API size_t retro_get_memory_size(unsigned) { return 0; }
 diff --git a/src/common/platform/libretro/lr_core.h b/src/common/platform/libretro/lr_core.h
 new file mode 100644
-index 000000000..74489ab62
+index 000000000..7d8ac2ad1
 --- /dev/null
 +++ b/src/common/platform/libretro/lr_core.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,55 @@
 +/*
 +** lr_core.h
 +** Shared state of the EmulatorStream libretro platform layer.
@@ -12602,6 +12742,11 @@ index 000000000..74489ab62
 +	extern std::string user_dir;     // <save>/uzdoom   : ini, saves, screenshots
 +
 +	void Log(retro_log_level level, const char *fmt, ...);
++
++	// lr_input.cpp
++	void InputInit(retro_environment_t env, retro_input_state_t state);
++	void InputSetState(retro_input_state_t state);
++	void InputPoll();   // once per retro_run, after the frontend's input poll
 +}
 +
 +extern "C"
@@ -12620,18 +12765,25 @@ index 000000000..74489ab62
 +void D_Libretro_Shutdown(int exitcode);
 diff --git a/src/common/platform/libretro/lr_input.cpp b/src/common/platform/libretro/lr_input.cpp
 new file mode 100644
-index 000000000..f1e10f0a9
+index 000000000..65714fa0c
 --- /dev/null
 +++ b/src/common/platform/libretro/lr_input.cpp
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,659 @@
 +/*
 +** lr_input.cpp
-+** Input for the libretro platform layer.
-+** cp2 skeleton: engine hooks only; RetroPad / keyboard / mouse arrive in cp3.
++** Input for the libretro platform layer: RetroPad (as a gamepad with sticks
++** and triggers), keyboard (frontend keyboard callback) and mouse.
++**
++** retro_run reads the frontend state once per frame (LR::InputPoll); the
++** engine turns it into events when it asks for them (I_StartTic).
 +**
 +** Copyright 2026 EmulatorStream contributors
 +** SPDX-License-Identifier: GPL-3.0-or-later
 +*/
++
++#include <math.h>
++#include <stdlib.h>
++#include <mutex>
 +
 +#include "lr_core.h"
 +
@@ -12639,15 +12791,549 @@ index 000000000..f1e10f0a9
 +#include "c_buttons.h"
 +#include "c_cvars.h"
 +#include "d_eventbase.h"
++#include "d_gui.h"
 +#include "i_interface.h"
 +#include "keydef.h"
 +#include "m_joy.h"
 +#include "tarray.h"
++#include "v_video.h"
++#include "zstring.h"
 +
 +bool GUICapture;
 +
 +CVAR (Bool, use_mouse, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
 +CVAR (Int, joykey_stop_conflict, 0, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
++
++static retro_input_state_t input_state;
++
++void I_ProcessJoysticks();
++void I_StartupJoysticks();
++static unsigned poll_count;
++
++// ---------------------------------------------------------------------------
++// frame snapshot (filled by LR::InputPoll)
++
++struct PadSnapshot
++{
++	uint32_t buttons;          // RETRO_DEVICE_ID_JOYPAD_* bits
++	int16_t lx, ly, rx, ry;    // analog sticks
++	int16_t lt, rt;            // triggers, 0..32767
++};
++
++static PadSnapshot pad;
++static int mouse_dx, mouse_dy;          // accumulated until the engine reads them
++static uint32_t mouse_buttons;          // bit per KEY_MOUSE1..5
++static int mouse_wheel;                 // +1 up / -1 down pulses not yet sent
++static int pointer_x = -1, pointer_y = -1;
++static bool pointer_moved;
++
++struct KeyEvent { bool down; unsigned keycode; uint32_t character; uint16_t mods; };
++static std::mutex key_lock;
++static TArray<KeyEvent> key_queue;
++
++// ---------------------------------------------------------------------------
++// keyboard: libretro key -> DirectInput scan code used by the engine
++
++static uint8_t RetroKeyToDIK(unsigned k)
++{
++	if (k >= RETROK_a && k <= RETROK_z)
++	{
++		static const uint8_t letters[26] = {
++			0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,
++			0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,0x15,0x2C };
++		return letters[k - RETROK_a];
++	}
++	if (k >= RETROK_1 && k <= RETROK_9) return (uint8_t)(0x02 + (k - RETROK_1));
++	if (k >= RETROK_F1 && k <= RETROK_F10) return (uint8_t)(0x3B + (k - RETROK_F1));
++	switch (k)
++	{
++	case RETROK_0: return 0x0B;
++	case RETROK_ESCAPE: return 0x01;
++	case RETROK_MINUS: return 0x0C;
++	case RETROK_EQUALS: return 0x0D;
++	case RETROK_BACKSPACE: return 0x0E;
++	case RETROK_TAB: return 0x0F;
++	case RETROK_LEFTBRACKET: return 0x1A;
++	case RETROK_RIGHTBRACKET: return 0x1B;
++	case RETROK_RETURN: return 0x1C;
++	case RETROK_LCTRL: return 0x1D;
++	case RETROK_SEMICOLON: return 0x27;
++	case RETROK_QUOTE: return 0x28;
++	case RETROK_BACKQUOTE: return 0x29;
++	case RETROK_LSHIFT: return 0x2A;
++	case RETROK_BACKSLASH: return 0x2B;
++	case RETROK_COMMA: return 0x33;
++	case RETROK_PERIOD: return 0x34;
++	case RETROK_SLASH: return 0x35;
++	case RETROK_RSHIFT: return 0x36;
++	case RETROK_KP_MULTIPLY: return 0x37;
++	case RETROK_LALT: return 0x38;
++	case RETROK_SPACE: return 0x39;
++	case RETROK_CAPSLOCK: return 0x3A;
++	case RETROK_NUMLOCK: return 0x45;
++	case RETROK_SCROLLOCK: return 0x46;
++	case RETROK_KP7: return 0x47;
++	case RETROK_KP8: return 0x48;
++	case RETROK_KP9: return 0x49;
++	case RETROK_KP_MINUS: return 0x4A;
++	case RETROK_KP4: return 0x4B;
++	case RETROK_KP5: return 0x4C;
++	case RETROK_KP6: return 0x4D;
++	case RETROK_KP_PLUS: return 0x4E;
++	case RETROK_KP1: return 0x4F;
++	case RETROK_KP2: return 0x50;
++	case RETROK_KP3: return 0x51;
++	case RETROK_KP0: return 0x52;
++	case RETROK_KP_PERIOD: return 0x53;
++	case RETROK_F11: return 0x57;
++	case RETROK_F12: return 0x58;
++	case RETROK_KP_EQUALS: return 0x8D;
++	case RETROK_KP_ENTER: return 0x9C;
++	case RETROK_RCTRL: return 0x9D;
++	case RETROK_KP_DIVIDE: return 0xB5;
++	case RETROK_PRINT:
++	case RETROK_SYSREQ: return 0xB7;
++	case RETROK_RALT: return 0xB8;
++	case RETROK_PAUSE: return 0xC5;
++	case RETROK_HOME: return 0xC7;
++	case RETROK_UP: return 0xC8;
++	case RETROK_PAGEUP: return 0xC9;
++	case RETROK_LEFT: return 0xCB;
++	case RETROK_RIGHT: return 0xCD;
++	case RETROK_END: return 0xCF;
++	case RETROK_DOWN: return 0xD0;
++	case RETROK_PAGEDOWN: return 0xD1;
++	case RETROK_INSERT: return 0xD2;
++	case RETROK_DELETE: return 0xD3;
++	default: return 0;
++	}
++}
++
++// Menu/console key code: GK_* for special keys, upper-case ASCII otherwise.
++static int RetroKeyToGUI(unsigned k)
++{
++	switch (k)
++	{
++	case RETROK_KP_ENTER: return GK_RETURN;
++	case RETROK_PAGEUP: return GK_PGUP;
++	case RETROK_PAGEDOWN: return GK_PGDN;
++	case RETROK_END: return GK_END;
++	case RETROK_HOME: return GK_HOME;
++	case RETROK_LEFT: return GK_LEFT;
++	case RETROK_RIGHT: return GK_RIGHT;
++	case RETROK_UP: return GK_UP;
++	case RETROK_DOWN: return GK_DOWN;
++	case RETROK_DELETE: return GK_DEL;
++	case RETROK_ESCAPE: return GK_ESCAPE;
++	default: break;
++	}
++	if (k >= RETROK_F1 && k <= RETROK_F12) return GK_F1 + (int)(k - RETROK_F1);
++	if (k < 128) return toupper((int)k);
++	return 0;
++}
++
++static int GuiMods(uint16_t mods)
++{
++	return ((mods & RETROKMOD_SHIFT) ? GKM_SHIFT : 0) |
++		((mods & RETROKMOD_CTRL) ? GKM_CTRL : 0) |
++		((mods & RETROKMOD_ALT) ? GKM_ALT : 0);
++}
++
++static void RETRO_CALLCONV keyboard_cb(bool down, unsigned keycode, uint32_t character, uint16_t mods)
++{
++	std::lock_guard<std::mutex> lock(key_lock);
++	key_queue.Push({ down, keycode, character, mods });
++}
++
++static bool keys_down[RETROK_LAST];
++
++static void ProcessKeyboard()
++{
++	TArray<KeyEvent> q;
++	{
++		std::lock_guard<std::mutex> lock(key_lock);
++		q = std::move(key_queue);
++		key_queue.Clear();
++	}
++	for (auto &k : q)
++	{
++		bool repeat = false;
++		if (k.keycode > 0 && k.keycode < RETROK_LAST)
++		{
++			repeat = k.down && keys_down[k.keycode];
++			keys_down[k.keycode] = k.down;
++		}
++
++		event_t ev = {};
++		if (!GUICapture)
++		{
++			if (repeat || k.keycode == RETROK_UNKNOWN) continue;
++			ev.type = k.down ? EV_KeyDown : EV_KeyUp;
++			ev.data1 = RetroKeyToDIK(k.keycode);
++			if (!ev.data1) continue;
++			if (k.keycode < 256) ev.data2 = (int16_t)k.keycode;
++			ev.data3 = GuiMods(k.mods);
++			D_PostEvent(&ev);
++		}
++		else
++		{
++			if (k.keycode != RETROK_UNKNOWN)
++			{
++				ev.type = EV_GUI_Event;
++				ev.subtype = !k.down ? EV_GUI_KeyUp : repeat ? EV_GUI_KeyRepeat : EV_GUI_KeyDown;
++				ev.data1 = RetroKeyToGUI(k.keycode);
++				ev.data3 = GuiMods(k.mods);
++				if (ev.data1 > 0 && ev.data1 < 128) D_PostEvent(&ev);
++			}
++			if (k.down && k.character >= 32 && k.character != 127 && k.character < 0x10000)
++			{
++				event_t ch = {};
++				ch.type = EV_GUI_Event;
++				ch.subtype = EV_GUI_Char;
++				ch.data1 = (int16_t)k.character;
++				ch.data2 = !!(k.mods & RETROKMOD_ALT);
++				D_PostEvent(&ch);
++			}
++		}
++	}
++}
++
++// ---------------------------------------------------------------------------
++// RetroPad as an engine gamepad (port 1)
++
++enum { AX_LX, AX_LY, AX_RX, AX_RY, AX_LT, AX_RT, NUM_PAD_AXES };
++
++static const EAxisCodes PadAxisCodes[NUM_PAD_AXES][2] = {
++	{ AXIS_CODE_PAD_LTHUMB_RIGHT, AXIS_CODE_PAD_LTHUMB_LEFT },
++	{ AXIS_CODE_PAD_LTHUMB_DOWN, AXIS_CODE_PAD_LTHUMB_UP },
++	{ AXIS_CODE_PAD_RTHUMB_RIGHT, AXIS_CODE_PAD_RTHUMB_LEFT },
++	{ AXIS_CODE_PAD_RTHUMB_DOWN, AXIS_CODE_PAD_RTHUMB_UP },
++	{ AXIS_CODE_PAD_LTRIGGER, AXIS_CODE_NULL },
++	{ AXIS_CODE_PAD_RTRIGGER, AXIS_CODE_NULL },
++};
++
++static const char *PadAxisNames[NUM_PAD_AXES] = {
++	"Left Stick X", "Left Stick Y", "Right Stick X", "Right Stick Y", "Left Trigger", "Right Trigger"
++};
++
++// Digital RetroPad buttons, named by position (B = bottom face button).
++static const struct { unsigned id; EKeyCodes key; } PadButtons[] = {
++	{ RETRO_DEVICE_ID_JOYPAD_B, KEY_PAD_A },
++	{ RETRO_DEVICE_ID_JOYPAD_A, KEY_PAD_B },
++	{ RETRO_DEVICE_ID_JOYPAD_Y, KEY_PAD_X },
++	{ RETRO_DEVICE_ID_JOYPAD_X, KEY_PAD_Y },
++	{ RETRO_DEVICE_ID_JOYPAD_START, KEY_PAD_START },
++	{ RETRO_DEVICE_ID_JOYPAD_SELECT, KEY_PAD_BACK },
++	{ RETRO_DEVICE_ID_JOYPAD_L, KEY_PAD_LSHOULDER },
++	{ RETRO_DEVICE_ID_JOYPAD_R, KEY_PAD_RSHOULDER },
++	{ RETRO_DEVICE_ID_JOYPAD_L3, KEY_PAD_LTHUMB },
++	{ RETRO_DEVICE_ID_JOYPAD_R3, KEY_PAD_RTHUMB },
++	{ RETRO_DEVICE_ID_JOYPAD_UP, KEY_PAD_DPAD_UP },
++	{ RETRO_DEVICE_ID_JOYPAD_DOWN, KEY_PAD_DPAD_DOWN },
++	{ RETRO_DEVICE_ID_JOYPAD_LEFT, KEY_PAD_DPAD_LEFT },
++	{ RETRO_DEVICE_ID_JOYPAD_RIGHT, KEY_PAD_DPAD_RIGHT },
++};
++
++class LibretroPad : public IJoystickConfig
++{
++public:
++	LibretroPad() { SetDefaultConfig(); }
++
++	FString GetName() override { return "RetroPad"; }
++	float GetSensitivity() override { return Multiplier; }
++	void SetSensitivity(float scale) override { Multiplier = scale; }
++
++	bool HasHaptics() override { return false; }
++	float GetHapticsStrength() override { return 0; }
++	void SetHapticsStrength(float) override {}
++
++	int GetNumAxes() override { return NUM_PAD_AXES; }
++	float GetAxisDeadZone(int axis) override { return Axes[axis].DeadZone; }
++	const char *GetAxisName(int axis) override { return PadAxisNames[axis]; }
++	float GetAxisScale(int axis) override { return Axes[axis].Multiplier; }
++	float GetAxisDigitalThreshold(int axis) override { return Axes[axis].DigitalThreshold; }
++	EJoyCurve GetAxisResponseCurve(int axis) override { return Axes[axis].CurvePreset; }
++	float GetAxisResponseCurvePoint(int axis, int point) override
++	{
++		return (point >= 0 && point < 4) ? Axes[axis].Curve.pts[point] : 0.f;
++	}
++
++	void SetAxisDeadZone(int axis, float zone) override { Axes[axis].DeadZone = clamp(zone, 0.f, 1.f); }
++	void SetAxisScale(int axis, float scale) override { Axes[axis].Multiplier = scale; }
++	void SetAxisDigitalThreshold(int axis, float t) override { Axes[axis].DigitalThreshold = t; }
++	void SetAxisResponseCurve(int axis, EJoyCurve preset) override
++	{
++		if (preset < JOYCURVE_DEFAULT || preset >= NUM_JOYCURVE) return;
++		Axes[axis].CurvePreset = preset;
++		Axes[axis].Curve = JOYCURVE[preset];
++	}
++	void SetAxisResponseCurvePoint(int axis, int point, float value) override
++	{
++		if (point < 0 || point >= 4) return;
++		Axes[axis].CurvePreset = JOYCURVE_CUSTOM;
++		Axes[axis].Curve.pts[point] = value;
++	}
++
++	bool GetEnabled() override { return Enabled; }
++	void SetEnabled(bool enabled) override { Enabled = enabled; }
++	bool AllowsEnabledInBackground() override { return false; }
++	bool GetEnabledInBackground() override { return false; }
++	void SetEnabledInBackground(bool) override {}
++
++	bool IsSensitivityDefault() override { return Multiplier == JOYSENSITIVITY_DEFAULT; }
++	bool IsHapticsStrengthDefault() override { return true; }
++	bool IsAxisDeadZoneDefault(int axis) override { return Axes[axis].DeadZone == JOYDEADZONE_DEFAULT; }
++	bool IsAxisScaleDefault(int axis) override { return Axes[axis].Multiplier == JOYSENSITIVITY_DEFAULT; }
++	bool IsAxisDigitalThresholdDefault(int axis) override { return Axes[axis].DigitalThreshold == DefaultThreshold(axis); }
++	bool IsAxisResponseCurveDefault(int axis) override { return Axes[axis].CurvePreset == JOYCURVE_DEFAULT; }
++
++	void SetDefaultConfig() override
++	{
++		Multiplier = JOYSENSITIVITY_DEFAULT;
++		for (int i = 0; i < NUM_PAD_AXES; i++)
++		{
++			Axes[i].DeadZone = JOYDEADZONE_DEFAULT;
++			Axes[i].Multiplier = JOYSENSITIVITY_DEFAULT;
++			Axes[i].DigitalThreshold = DefaultThreshold(i);
++			Axes[i].CurvePreset = JOYCURVE_DEFAULT;
++			Axes[i].Curve = JOYCURVE[JOYCURVE_DEFAULT];
++		}
++	}
++
++	FString GetIdentifier() override { return "LR:RetroPad"; }
++
++	// Called once per engine tic: stick/trigger values and their digital key events.
++	void Process()
++	{
++		double x, y;
++		uint8_t state;
++
++		x = pad.lx / 32767.0; y = pad.ly / 32767.0;
++		Joy_ManageThumbstick(&x, &y, Axes[AX_LX].DeadZone, Axes[AX_LY].DeadZone,
++			Axes[AX_LX].DigitalThreshold, Axes[AX_LY].DigitalThreshold,
++			Axes[AX_LX].Curve, Axes[AX_LY].Curve, &state);
++		Axes[AX_LX].Value = x; Axes[AX_LY].Value = y;
++		Joy_GenerateButtonEvents(Axes[AX_LX].Buttons, state, 4, KEY_PAD_LTHUMB_RIGHT);
++		Axes[AX_LX].Buttons = state;
++
++		x = pad.rx / 32767.0; y = pad.ry / 32767.0;
++		Joy_ManageThumbstick(&x, &y, Axes[AX_RX].DeadZone, Axes[AX_RY].DeadZone,
++			Axes[AX_RX].DigitalThreshold, Axes[AX_RY].DigitalThreshold,
++			Axes[AX_RX].Curve, Axes[AX_RY].Curve, &state);
++		Axes[AX_RX].Value = x; Axes[AX_RY].Value = y;
++		Joy_GenerateButtonEvents(Axes[AX_RX].Buttons, state, 4, KEY_PAD_RTHUMB_RIGHT);
++		Axes[AX_RX].Buttons = state;
++
++		ProcessTrigger(AX_LT, pad.lt, KEY_PAD_LTRIGGER);
++		ProcessTrigger(AX_RT, pad.rt, KEY_PAD_RTRIGGER);
++	}
++
++	void AddAxes(float joyaxes[NUM_AXIS_CODES])
++	{
++		for (int i = 0; i < NUM_PAD_AXES; i++)
++		{
++			float v = float(Axes[i].Value * Multiplier * Axes[i].Multiplier);
++			int code = v > 0 ? PadAxisCodes[i][0] : v < 0 ? PadAxisCodes[i][1] : AXIS_CODE_NULL;
++			if (code != AXIS_CODE_NULL) joyaxes[code] += fabsf(v);
++		}
++	}
++
++	void ReleaseAll()
++	{
++		for (int i = 0; i < NUM_PAD_AXES; i++)
++		{
++			int n = (i == AX_LX || i == AX_RX) ? 4 : 1;
++			int base = i == AX_LX ? KEY_PAD_LTHUMB_RIGHT : i == AX_RX ? KEY_PAD_RTHUMB_RIGHT :
++				i == AX_LT ? KEY_PAD_LTRIGGER : KEY_PAD_RTRIGGER;
++			if (Axes[i].Buttons) Joy_GenerateButtonEvents(Axes[i].Buttons, 0, n, base);
++			Axes[i].Buttons = 0;
++			Axes[i].Value = 0;
++		}
++	}
++
++	bool Enabled = true;
++
++private:
++	struct AxisInfo
++	{
++		float DeadZone, Multiplier, DigitalThreshold;
++		EJoyCurve CurvePreset;
++		CubicBezier Curve;
++		double Value = 0;
++		uint8_t Buttons = 0;
++	};
++	AxisInfo Axes[NUM_PAD_AXES];
++	float Multiplier = JOYSENSITIVITY_DEFAULT;
++
++	static float DefaultThreshold(int axis)
++	{
++		switch (axis)
++		{
++		case AX_LX: case AX_RX: return JOYTHRESH_STICK_X;
++		case AX_LY: case AX_RY: return JOYTHRESH_STICK_Y;
++		default: return JOYTHRESH_TRIGGER;
++		}
++	}
++
++	void ProcessTrigger(int axis, int16_t raw, int key)
++	{
++		uint8_t state;
++		double v = Joy_ManageSingleAxis(raw / 32767.0, Axes[axis].DeadZone,
++			Axes[axis].DigitalThreshold, Axes[axis].Curve, &state);
++		Axes[axis].Value = v;
++		Joy_GenerateButtonEvents(Axes[axis].Buttons, state, 1, key);
++		Axes[axis].Buttons = state;
++	}
++};
++
++static LibretroPad *Pad;
++static uint32_t pad_buttons_sent;
++
++static void ProcessPadButtons()
++{
++	uint32_t now = (Pad && Pad->Enabled && use_joystick) ? pad.buttons : 0;
++	uint32_t changed = now ^ pad_buttons_sent;
++	if (!changed) return;
++	for (auto &b : PadButtons)
++	{
++		uint32_t bit = 1u << b.id;
++		if (changed & bit) Joy_GenerateButtonEvent(!!(now & bit), b.key);
++	}
++	pad_buttons_sent = now;
++}
++
++// ---------------------------------------------------------------------------
++// mouse
++
++static const unsigned MouseIds[5] = {
++	RETRO_DEVICE_ID_MOUSE_LEFT, RETRO_DEVICE_ID_MOUSE_RIGHT, RETRO_DEVICE_ID_MOUSE_MIDDLE,
++	RETRO_DEVICE_ID_MOUSE_BUTTON_4, RETRO_DEVICE_ID_MOUSE_BUTTON_5
++};
++static uint32_t mouse_buttons_sent;
++
++static void PostGuiMouse(int subtype)
++{
++	event_t ev = {};
++	ev.type = EV_GUI_Event;
++	ev.subtype = subtype;
++	int16_t x = (int16_t)(pointer_x < 0 ? 0 : pointer_x), y = (int16_t)(pointer_y < 0 ? 0 : pointer_y);
++	if (screen) screen->ScaleCoordsFromWindow(x, y);
++	ev.data1 = x;
++	ev.data2 = y;
++	D_PostEvent(&ev);
++}
++
++static void ProcessMouse()
++{
++	static const int gui_down[5] = { EV_GUI_LButtonDown, EV_GUI_RButtonDown, EV_GUI_MButtonDown, EV_GUI_BackButtonDown, EV_GUI_FwdButtonDown };
++	static const int gui_up[5] = { EV_GUI_LButtonUp, EV_GUI_RButtonUp, EV_GUI_MButtonUp, EV_GUI_BackButtonUp, EV_GUI_FwdButtonUp };
++
++	bool gui = GUICapture || !use_mouse;
++	uint32_t now = use_mouse ? mouse_buttons : 0;
++	uint32_t changed = now ^ mouse_buttons_sent;
++
++	if (gui)
++	{
++		if (pointer_moved) PostGuiMouse(EV_GUI_MouseMove);
++		for (int i = 0; i < 5; i++)
++			if (changed & (1u << i)) PostGuiMouse((now & (1u << i)) ? gui_down[i] : gui_up[i]);
++		while (mouse_wheel)
++		{
++			event_t ev = {};
++			ev.type = EV_GUI_Event;
++			ev.subtype = mouse_wheel > 0 ? EV_GUI_WheelUp : EV_GUI_WheelDown;
++			D_PostEvent(&ev);
++			mouse_wheel += mouse_wheel > 0 ? -1 : 1;
++		}
++	}
++	else
++	{
++		if (mouse_dx || mouse_dy) PostMouseMove(mouse_dx, mouse_dy);
++		for (int i = 0; i < 5; i++)
++		{
++			if (!(changed & (1u << i))) continue;
++			event_t ev = {};
++			ev.type = (now & (1u << i)) ? EV_KeyDown : EV_KeyUp;
++			ev.data1 = KEY_MOUSE1 + i;
++			D_PostEvent(&ev);
++		}
++		while (mouse_wheel)
++		{
++			event_t ev = {};
++			ev.type = EV_KeyDown;
++			ev.data1 = mouse_wheel > 0 ? KEY_MWHEELUP : KEY_MWHEELDOWN;
++			D_PostEvent(&ev);
++			ev.type = EV_KeyUp;
++			D_PostEvent(&ev);
++			mouse_wheel += mouse_wheel > 0 ? -1 : 1;
++		}
++	}
++	mouse_dx = mouse_dy = 0;
++	pointer_moved = false;
++	mouse_buttons_sent = now;
++}
++
++// ---------------------------------------------------------------------------
++// frontend side
++
++void LR::InputInit(retro_environment_t env, retro_input_state_t state)
++{
++	input_state = state;
++	retro_keyboard_callback kb = { keyboard_cb };
++	env(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &kb);
++	I_StartupJoysticks();
++}
++
++void LR::InputSetState(retro_input_state_t state)
++{
++	input_state = state;
++}
++
++void LR::InputPoll()
++{
++	poll_count++;
++	if (!input_state) return;
++
++	uint32_t b = 0;
++	for (unsigned id = 0; id <= RETRO_DEVICE_ID_JOYPAD_R3; id++)
++		if (input_state(0, RETRO_DEVICE_JOYPAD, 0, id)) b |= 1u << id;
++	pad.buttons = b;
++	pad.lx = input_state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++	pad.ly = input_state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++	pad.rx = input_state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
++	pad.ry = input_state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++	// Analog triggers when the frontend has them, else the digital buttons at full travel.
++	int16_t lt = input_state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_L2);
++	int16_t rt = input_state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_R2);
++	if (!lt && (b & (1u << RETRO_DEVICE_ID_JOYPAD_L2))) lt = 32767;
++	if (!rt && (b & (1u << RETRO_DEVICE_ID_JOYPAD_R2))) rt = 32767;
++	pad.lt = lt < 0 ? 0 : lt;
++	pad.rt = rt < 0 ? 0 : rt;
++
++	mouse_dx += input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
++	mouse_dy += input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
++	uint32_t mb = 0;
++	for (int i = 0; i < 5; i++)
++		if (input_state(0, RETRO_DEVICE_MOUSE, 0, MouseIds[i])) mb |= 1u << i;
++	mouse_buttons = mb;
++	if (input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP)) mouse_wheel++;
++	if (input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN)) mouse_wheel--;
++
++	// Absolute position for menus: -0x7fff..0x7fff across the output.
++	int px = input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
++	int py = input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
++	int wx = (int)((px + 0x7fff) * (int64_t)LR::width / 0xfffe);
++	int wy = (int)((py + 0x7fff) * (int64_t)LR::height / 0xfffe);
++	if ((px || py) && (wx != pointer_x || wy != pointer_y))
++	{
++		pointer_x = wx;
++		pointer_y = wy;
++		pointer_moved = true;
++	}
++}
++
++// ---------------------------------------------------------------------------
++// engine side
 +
 +static void I_CheckGUICapture()
 +{
@@ -12666,12 +13352,26 @@ index 000000000..f1e10f0a9
 +void I_SetMouseCapture() {}
 +void I_ReleaseMouseCapture() {}
 +
-+void I_GetEvent() {}
++void I_GetEvent()
++{
++	static int debug = getenv("UZDOOM_LR_DEBUG") ? 1 : 0;
++	int head = eventhead;
++	ProcessKeyboard();
++	ProcessPadButtons();
++	ProcessMouse();
++	for (; debug && head != eventhead; head = (head + 1) & (MAXEVENTS - 1))
++	{
++		const event_t &e = events[head];
++		LR::Log(RETRO_LOG_DEBUG, "frame %u event type=%d sub=%d d1=%d d2=%d gui=%d\n", poll_count, e.type, e.subtype, e.data1, e.data2, GUICapture);
++	}
++}
++
 +void I_GetWindowEvent() {}
 +
 +void I_StartTic()
 +{
 +	I_CheckGUICapture();
++	I_ProcessJoysticks();
 +	I_GetEvent();
 +}
 +
@@ -12679,22 +13379,45 @@ index 000000000..f1e10f0a9
 +
 +// joysticks ---------------------------------------------------------------
 +
-+void I_StartupJoysticks() {}
-+void I_ShutdownInput() {}
++void I_StartupJoysticks()
++{
++	if (!Pad) Pad = new LibretroPad();
++}
++
++void I_ShutdownInput()
++{
++	delete Pad;
++	Pad = nullptr;
++	pad_buttons_sent = 0;
++	mouse_buttons_sent = 0;
++}
 +
 +void I_GetJoysticks(TArray<IJoystickConfig *> &sticks)
 +{
 +	sticks.Clear();
++	if (Pad)
++	{
++		M_LoadJoystickConfig(Pad);
++		sticks.Push(Pad);
++	}
 +}
 +
 +void I_GetAxes(float axes[NUM_AXIS_CODES])
 +{
 +	for (int i = 0; i < NUM_AXIS_CODES; ++i)
 +		axes[i] = 0.0f;
++	if (use_joystick && Pad && Pad->Enabled)
++		Pad->AddAxes(axes);
 +}
 +
 +void I_Rumble(double, double, double, double) {}
-+void I_ProcessJoysticks() {}
++
++void I_ProcessJoysticks()
++{
++	if (!Pad) return;
++	if (use_joystick && Pad->Enabled) Pad->Process();
++	else Pad->ReleaseAll();
++}
 +
 +void I_JoyConsumeEvent(int, event_t *event)
 +{
@@ -13142,14 +13865,17 @@ index 718d78716..e6667f898 100644
  	int time;
  	while ((time = I_GetTime(ticrate)) <= prevtic)
 diff --git a/src/d_main.cpp b/src/d_main.cpp
-index c02548c70..4b3355b58 100644
+index c02548c70..5fe5d9328 100644
 --- a/src/d_main.cpp
 +++ b/src/d_main.cpp
-@@ -1565,9 +1565,11 @@ void D_ErrorCleanup ()
+@@ -1565,9 +1565,14 @@ void D_ErrorCleanup ()
  //
  //==========================================================================
  
 -void D_DoomLoop ()
++#ifdef __LIBRETRO__
++bool Libretro_WipeStep();
++#endif
 +static int DoomLoopLastTic;
 +
 +static void D_DoomLoop_Begin ()
@@ -13159,7 +13885,7 @@ index c02548c70..4b3355b58 100644
  
  	// Clamp the timer to TICRATE until the playloop has been entered.
  	r_NoInterpolate = true;
-@@ -1576,62 +1578,70 @@ void D_DoomLoop ()
+@@ -1576,62 +1581,73 @@ void D_DoomLoop ()
  	Advisory.SetInvalid();
  
  	vid_cursor->Callback();
@@ -13174,8 +13900,7 @@ index c02548c70..4b3355b58 100644
 -		try
 -		{
 -			GStrings.SetDefaultGender(players[consoleplayer].userinfo.GetGender()); // cannot be done when the CVAR changes because we don't know if it's for the consoleplayer.
-+		GStrings.SetDefaultGender(players[consoleplayer].userinfo.GetGender()); // cannot be done when the CVAR changes because we don't know if it's for the consoleplayer.
- 
+-
 -			// frame syncronous IO operations
 -			if (gametic > lasttic)
 -			{
@@ -13183,7 +13908,11 @@ index c02548c70..4b3355b58 100644
 -				I_StartFrame ();
 -			}
 -			I_SetFrameTime();
--
++#ifdef __LIBRETRO__
++		if (Libretro_WipeStep()) return false;
++#endif
++		GStrings.SetDefaultGender(players[consoleplayer].userinfo.GetGender()); // cannot be done when the CVAR changes because we don't know if it's for the consoleplayer.
+ 
 -			TryRunTics (); // will run at least one tic
 -			// Update display, next frame, with current state.
 -			I_StartTic ();
@@ -13256,13 +13985,13 @@ index c02548c70..4b3355b58 100644
 +			Printf(static_cast<PrintFlag>(PRINT_NONOTIFY | PRINT_BOLD), "\n%s\n", error.what());
  		}
 +		D_ErrorCleanup();
-+	}
+ 	}
 +	catch (CVMAbortException &error)
 +	{
 +		error.MaybePrintMessage();
 +		Printf(static_cast<PrintFlag>(PRINT_NONOTIFY | PRINT_BOLD), "%s", error.stacktrace.GetChars());
 +		D_ErrorCleanup();
- 	}
++	}
 +	return false;
 +}
 +
@@ -13273,7 +14002,7 @@ index c02548c70..4b3355b58 100644
  }
  
  //==========================================================================
-@@ -4120,10 +4130,16 @@ static int D_InitGame(const FIWADInfo* iwad_info, std::vector<FileSys::ResourceN
+@@ -4120,10 +4136,16 @@ static int D_InitGame(const FIWADInfo* iwad_info, std::vector<FileSys::ResourceN
  //
  //==========================================================================
  
@@ -13292,7 +14021,7 @@ index c02548c70..4b3355b58 100644
  
  	NetworkEntityManager::NetIDStart = MAXPLAYERS + 1;
  	GC::AddMarkerFunc(GC_MarkGameRoots);
-@@ -4233,129 +4249,141 @@ static int D_DoomMain_Internal (void)
+@@ -4233,129 +4255,141 @@ static int D_DoomMain_Internal (void)
  	extern void D_ConfirmSendStats();
  	D_ConfirmSendStats();
  
@@ -13492,12 +14221,12 @@ index c02548c70..4b3355b58 100644
 -				if (debug_port_arg) {
 -					debug_port = atoi(debug_port_arg);
 -				}
--			}
--			if (debug_port > 65535 || debug_port < 0) {
--				I_FatalError("Invalid debug port %d (must be between 0 and 65535)", debug_port);
 +			if (debug_port_arg) {
 +				debug_port = atoi(debug_port_arg);
  			}
+-			if (debug_port > 65535 || debug_port < 0) {
+-				I_FatalError("Invalid debug port %d (must be between 0 and 65535)", debug_port);
+-			}
 -			debugServer->Listen(debug_port);
  		}
 +		if (debug_port > 65535 || debug_port < 0) {
@@ -13520,7 +14249,7 @@ index c02548c70..4b3355b58 100644
  
  		D_DoomLoop ();		// this only returns if a 'restart' CCMD is given.
  		//
-@@ -4383,8 +4411,9 @@ void SignalHandler(int signal)
+@@ -4383,8 +4417,9 @@ void SignalHandler(int signal)
  	}
  }
  
@@ -13531,7 +14260,7 @@ index c02548c70..4b3355b58 100644
  	// On Windows, prefer the native win32 backend.
  	// On other platforms, use SDL until the other backends are more mature.
  	auto zwidget = DisplayBackend::TryCreateWin32();
-@@ -4396,12 +4425,12 @@ int GameMain()
+@@ -4396,12 +4431,12 @@ int GameMain()
  		return -1;
  	}
  	DisplayBackend::Set(std::move(zwidget));
@@ -13546,7 +14275,7 @@ index c02548c70..4b3355b58 100644
  		D_UserInfoChanged,
  		D_SendServerInfoChange,
  		D_SendServerFlagChange,
-@@ -4411,20 +4440,11 @@ int GameMain()
+@@ -4411,20 +4446,11 @@ int GameMain()
  	C_InitCVars(0);
  	C_InstallHandlers(&cb);
  	SetConsoleNotifyBuffer();
@@ -13571,7 +14300,7 @@ index c02548c70..4b3355b58 100644
  	// Unless something really bad happened, the game should only exit through this single point in the code.
  	// No more 'exit', please.
  	D_Cleanup();
-@@ -4446,9 +4466,94 @@ int GameMain()
+@@ -4446,9 +4472,94 @@ int GameMain()
  	}
  	delete Args;
  	Args = nullptr;
