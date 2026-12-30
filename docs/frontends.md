@@ -1,5 +1,7 @@
 # Other EmulatorJS frontends: Gaseous Server and Retrom
 
+linuxserver/emulatorjs (EmulatorJS 3.x era, deprecated image) is covered at the [end](#linuxserveremulatorjs).
+
 Drop-in notes for two self-hosted game libraries that embed stock EmulatorJS. Both read the same page API, so swapping
 in our `data/` folder works the same way as on any EmulatorJS site ([embedding.md §2](embedding.md#2-already-running-emulatorjs)).
 For RomM see [romm.md](romm.md).
@@ -126,3 +128,26 @@ path (`changeSettingOption("save-state-slot")` + `loadState()`).
 - **Retrom updates that change its pinned EmulatorJS version** (4.2.3 in 0.8.4) make it delete and re-download the
   `emulator-js` folder at start; with our folder mounted inside it that fails. Run `install.sh revert` before such an
   update and `install.sh install` after.
+## linuxserver/emulatorjs
+
+Tested on `lscr.io/linuxserver/emulatorjs:1.9.2-ls173` (built 2025-06-09; the image is deprecated and `latest` has no
+amd64 build any more), 2026-12-30. Installer and guide: [integrations/linuxserver](../integrations/linuxserver/README.md).
+
+| | linuxserver/emulatorjs |
+|---|---|
+| Licence | GPL-3.0 (Node manager + nginx + IPFS for artwork) |
+| EmulatorJS | 3.1.6 in `/emulatorjs/frontend/data/`; most systems use its own RetroArch web build (`js/libretro.js`) instead |
+| Player choice | `defaults.emulator` in `/data/config/<system>.json`: `libretro-<core>` = RetroArch web, anything else = `EJS_core` |
+| Game URL | relative `user/<system>/roms/<name><ext>` (`user` → `/data`) |
+| `Range` on game files | **yes** (nginx static files) |
+| BIOS URL | `user/<system>/bios/<file>` from the game list, also when the file doesn't exist |
+| Cross-origin isolation | COOP `same-origin` + COEP `require-corp` on every response (works over HTTPS or `localhost`) |
+| Saves | in the browser (no sync); on Back it calls `Module._cmd_savefiles()` |
+
+What the page expects from a 3.x player, and what the `linuxserver` profile does about it: the player sits in a
+`<div id="game">` with no size (profile: fill the window); the page clicks the play button by its 3.x class name
+(profile: start on load); `EJS_onGameStart` clicks `[data-btn="fullscreen"]` (profile: our fullscreen button carries
+that attribute); Back calls `Module._cmd_savefiles()` outside a `try` (profile: a `Module` object whose
+`_cmd_savefiles` stores our saves); stock game lists name a BIOS for every system (profile: a BIOS URL that fails is
+skipped). Tested: Mega Drive zip + `.md`, PS1 CHD streamed by Range, Back to the list, state slot and save kept across a
+relaunch, isolated over `localhost`.

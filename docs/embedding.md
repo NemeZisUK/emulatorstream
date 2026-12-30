@@ -176,7 +176,7 @@ client.
 
 | Global | Default | Value |
 |---|---|---|
-| `EJS_host` | auto | Host profile name (`"romm"`, `"gaseous"`, `"retrom"`, `"none"` = off). Auto-detected for RomM, Gaseous Server and Retrom from their game URLs. A profile fills in defaults (save storage, threads, BIOS list, index/hint folders); anything the page sets itself wins. |
+| `EJS_host` | auto | Host profile name (`"romm"`, `"gaseous"`, `"retrom"`, `"linuxserver"`, `"none"` = off). Auto-detected for RomM, Gaseous Server, Retrom and linuxserver/emulatorjs from their game URLs. A profile fills in defaults (save storage, threads, BIOS list, index/hint folders); anything the page sets itself wins. |
 
 ### 3.9 Player look and controls (EmulatorJS)
 
