@@ -302,6 +302,16 @@
         "repo": "https://github.com/libretro/xmil-libretro"
     },
     {
+        "name": "prboom",
+        "override": true,
+        "extensions": ["wad", "iwad", "pwad", "pk3", "ipk3", "lmp", "zip", "7z", "rar"],
+        "makeoptions": {
+            "arguments": ["HAVE_THREADS=0"]
+        },
+        "repo": "https://github.com/libretro/libretro-prboom",
+        "commit": "a9eee3cf7f2a2223d35cc7c31a45d1e3a8a30849"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

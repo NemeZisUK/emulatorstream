@@ -1244,6 +1244,29 @@ class EmulatorJS {
     }
 
     /**
+     * First of the WAD files whose header says IWAD (read from the game FS), or null
+     */
+    firstIwad(fileNames) {
+        const wads = fileNames.filter((n) => /\.(wad|iwad)$/i.test(n));
+        if (wads.length < 2) return null;
+        const FS = this.gameManager && this.gameManager.FS;
+        if (!FS) return null;
+        for (const name of wads) {
+            let stream = null;
+            try {
+                stream = FS.open("/" + name, "r");
+                const head = new Uint8Array(4);
+                if (FS.read(stream, head, 0, 4, 0) === 4 && String.fromCharCode(...head) === "IWAD") return name;
+            } catch (e) {
+                // unreadable: try the next one
+            } finally {
+                if (stream) try { FS.close(stream); } catch (e) { /* already closed */ }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Select the most appropriate ROM file from available files
      */
     selectRomFile(fileNames, coreName) {
@@ -1287,6 +1310,12 @@ class EmulatorJS {
                 }
             }
         });
+
+        // Doom engines: of several WADs (an IWAD with its add-ons), boot the IWAD
+        if (this.getCore() === "prboom") {
+            const iwad = this.firstIwad(fileNames);
+            if (iwad !== null) supportedFile = iwad;
+        }
 
         // Set the primary file selection with priority order
         if (supportedFile !== null) {

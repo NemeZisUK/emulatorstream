@@ -24,6 +24,7 @@
 # Extra cores: entries in extra-cores.json (next to this script) are added to upstream cores.json, so cores
 # that EmulatorJS doesn't list yet build the same way. An entry with "override": true is instead deep-merged into
 # the upstream entry of the same name (e.g. to add options). cores.json is reset to upstream first.
+# "commit": "<full sha>" pins a core to that commit instead of the branch head.
 WORK="${WORK:-/work}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCHES="${PATCHES:-$HERE/patches}"
@@ -41,6 +42,9 @@ fi
 # current dir; zip "." instead (same entry names) so ppsspp-assets.zip gets the assets.
 jq '(.[] | select(.makeoptions.build_command? != null) | .makeoptions.build_command) |= gsub("(?<z>zip -r [^ ]+) \\*"; "\(.z) .")' \
   cores.json > cores.json.new && mv cores.json.new cores.json || exit 1
+# Pinned cores ("commit": full sha) build from local branch es-pin, set up in apply_patches
+jq '(.[] | select(.commit? != null) | .branch) = "es-pin"' cores.json > cores.json.new \
+  && mv cores.json.new cores.json || exit 1
 if [ "${HATARI_IPF:-0}" = 1 ]; then
   export HATARI_IPF
   echo "HATARI_IPF=1: hatari gets the SPS IPF library (non-commercial licence). Do not redistribute that core."
@@ -54,15 +58,34 @@ if [ "${cores[0]}" = "all" ]; then
 fi
 apply_patches() {
   local c="$1" dir="$PATCHES/$1" src="$WORK/build/compile/$1"
-  local repo branch
+  local repo branch commit
   repo=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .repo' cores.json)
   branch=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .branch // empty' cores.json)
+  commit=$(jq -r --arg n "$c" '.[] | select(.name==$n) | .commit // empty' cores.json)
+  if [ -n "$commit" ]; then branch=""; fi
+  # A checkout from another repo (e.g. after switching a core to a different fork) is moved aside
+  local origin old
+  if [ -d "$src" ]; then
+    origin=$(git -C "$src" remote get-url origin 2>/dev/null)
+    if [ "${origin%.git}" != "${repo%.git}" ]; then
+      old="$src.old-$(date +%s)"
+      echo "compile/$c is from $origin, not $repo: moved to $old"
+      mv "$src" "$old" || return 1
+    fi
+  fi
   # build.sh clones --depth 1 before checking out the branch, so clone non-default branches here
   local work=0
   { ls "$dir"/*.patch >/dev/null 2>&1 || [ -f "$dir/deps.sh" ]; } && work=1
-  if [ ! -d "$src" ] && { [ -n "$branch" ] || [ "$work" = 1 ]; }; then
+  if [ ! -d "$src" ] && { [ -n "$branch" ] || [ -n "$commit" ] || [ "$work" = 1 ]; }; then
     mkdir -p compile && git clone --depth 1 ${branch:+-b "$branch"} "$repo" "$src" \
       && (cd "$src" && git submodule update --init --recursive) || return 1
+  fi
+  # A pinned commit goes on local branch es-pin (build.sh checks it out; its git pull has no upstream to move to)
+  if [ -n "$commit" ]; then
+    (cd "$src" && git fetch -q --depth 1 origin "$commit" && git checkout -q -f -B es-pin FETCH_HEAD \
+      && git submodule update --init --recursive) || return 1
+    git -C "$src" branch --unset-upstream es-pin 2>/dev/null
+    [ "$(git -C "$src" rev-parse HEAD)" = "$commit" ] || { echo "pin failed: $c is not at $commit"; return 1; }
   fi
   [ "$work" = 1 ] || return 0
   # reset --hard + clean also drops files that a previous run's patches or deps.sh added or removed
@@ -96,6 +119,8 @@ for c in "${cores[@]}"; do
     echo "unknown core: $c (not in cores.json)"; fail=1; continue
   fi
   s=$(date +%s)
+  # outputs from an earlier build would be counted (and shipped) if this one fails
+  rm -f output/"$c"-*wasm.data
   ( use_core_emsdk "$c" && apply_retroarch_patches && apply_patches "$c" && bash build.sh --core="$c" ) > "$WORK/build-$c.log" 2>&1
   rc=$?
   # build.sh ignores a failing custom build_command and links the previous objects; catch that here

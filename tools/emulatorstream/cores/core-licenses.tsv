@@ -46,7 +46,7 @@ smsplus	EmulatorJS/smsplus-gx	-	?	no-licence-file-found
 fuse	EmulatorJS/fuse-libretro	LICENSE	GPL-3.0	CHECK: rce.  This     alternative is allowed only occasionally and noncommercially, and     only if you received the obj
 cap32	EmulatorJS/libretro-cap32	-	?	no-licence-file-found
 crocods	EmulatorJS/libretro-crocods	LICENSE	MIT	-
-prboom	EmulatorJS/libretro-prboom	COPYING	GPL-2.0	-
+prboom	libretro/libretro-prboom	COPYING	GPL-2.0	-
 ppsspp	EmulatorJS/ppsspp	LICENSE.TXT	NOASSERTION	-
 same_cdi	EmulatorJS/same_cdi	COPYING	NOASSERTION	CHECK: orm or as a compiled binary, for any purpose, commercial or non-commercial, and by any means.  LZMA SDK code is co
 dosbox_pure	EmulatorJS/dosbox-pure	LICENSE	GPL-2.0	-

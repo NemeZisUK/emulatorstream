@@ -1,0 +1,16 @@
+diff --git a/Makefile b/Makefile
+index f952b1c..c715dc0 100644
+--- a/Makefile
++++ b/Makefile
+@@ -361,6 +361,11 @@ else ifeq ($(platform), ctr)
+ else ifeq ($(platform), emscripten)
+    TARGET := $(TARGET_NAME)_libretro_$(platform).bc
+    CFLAGS += -DHAVE_STRLWR
++   # RetroArch links its own copies of these into the same wasm
++   CFLAGS += -Dencoding_crc32=prboom_encoding_crc32 -DIBXM_VERSION=prboom_IBXM_VERSION
++   ifeq ($(EMULATORJS_THREADS), 1)
++      CFLAGS += -pthread
++   endif
+    STATIC_LINKING = 1
+ 
+ else ifeq ($(platform), xenon)

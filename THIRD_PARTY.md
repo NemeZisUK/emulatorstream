@@ -98,7 +98,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | cap32 | Amstrad CPC | libretro-cap32 | GPL-2.0 | licence at `cap32/COPYING.txt` |
 | crocods | Amstrad CPC | libretro-crocods | MIT | |
 | bluemsx | MSX | blueMSX-libretro | blueMSX licence (BSD-style, some files GPL/freeware) | |
-| prboom | Doom engine | libretro-prboom | GPL-2.0 | |
+| prboom | Doom engine (Doom, Heretic, Hexen, Chex, HacX) | *libretro/libretro-prboom*, pinned commit (not the EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0-or-later; its SC-55 emulation `src/sc55.c` is from Nuked-SC55 (GPL-2.0-or-later); bundled FluidLite `deps/fluidlite/` is LGPL-2.1; archive readers are libretro-common (MIT) | licence at `COPYING`; `prboom.wad` (its own data, GPL) is built into the core; no game WADs shipped, SC-55 ROMs are the player's own |
 | dosbox_pure | DOS | dosbox-pure | GPL-2.0 | |
 | azahar | 3DS | azahar | GPL-2.0 | |
 
