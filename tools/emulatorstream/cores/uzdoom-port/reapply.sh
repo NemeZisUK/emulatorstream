@@ -12,4 +12,4 @@ python3 /work/uzdoom/port/apply_es.py .
 git add -A && git commit -qm "EmulatorStream libretro platform layer" && git log --oneline -1
 # test frontend
 mkdir -p /work/uzdoom/test && cd /work/uzdoom/test
-gcc -O2 -Wall -o lrtest /work/uzdoom/port/lrtest/lrtest.c -I/work/uzdoom/uzdoom/src/common/platform/libretro -ldl -lEGL -lGLESv2 && echo LRTEST_OK
+gcc -O2 -Wall -o lrtest /work/uzdoom/port/lrtest/lrtest.c -I/work/uzdoom/uzdoom/src/common/platform/libretro -ldl -lEGL -lGLESv2 -lm && echo LRTEST_OK

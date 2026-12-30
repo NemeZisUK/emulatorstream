@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <time.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -182,8 +183,43 @@ static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
 	else dupes++;
 }
 
-static void audio_cb(int16_t l, int16_t r) { (void)l; (void)r; }
-static size_t audio_batch_cb(const int16_t *d, size_t frames) { (void)d; return frames; }
+/* audio: optional WAV dump (LRTEST_WAV) + per-second peak/RMS lines */
+static FILE *wav;
+static unsigned long wav_frames, sec_frames, audio_rate = 48000;
+static double sec_sum;
+static int sec_peak, sec_no;
+static void audio_stats(const int16_t *d, size_t frames)
+{
+	for (size_t i = 0; i < frames * 2; i++)
+	{
+		int v = d[i] < 0 ? -d[i] : d[i];
+		if (v > sec_peak) sec_peak = v;
+		sec_sum += (double)d[i] * d[i];
+	}
+	sec_frames += frames;
+	if (sec_frames >= audio_rate)
+	{
+		printf("[AUDIO] sec=%d peak=%d rms=%.0f\n", ++sec_no, sec_peak, sqrt(sec_sum / (sec_frames * 2)));
+		sec_frames = 0; sec_sum = 0; sec_peak = 0;
+	}
+}
+static void wav_header(void)
+{
+	unsigned data = wav_frames * 4, riff = 36 + data, fmt = 16, rate = audio_rate, br = audio_rate * 4;
+	unsigned short pcm = 1, ch = 2, ba = 4, bits = 16;
+	fseek(wav, 0, SEEK_SET);
+	fwrite("RIFF", 1, 4, wav); fwrite(&riff, 4, 1, wav); fwrite("WAVEfmt ", 1, 8, wav);
+	fwrite(&fmt, 4, 1, wav); fwrite(&pcm, 2, 1, wav); fwrite(&ch, 2, 1, wav); fwrite(&rate, 4, 1, wav);
+	fwrite(&br, 4, 1, wav); fwrite(&ba, 2, 1, wav); fwrite(&bits, 2, 1, wav);
+	fwrite("data", 1, 4, wav); fwrite(&data, 4, 1, wav);
+}
+static void audio_cb(int16_t l, int16_t r) { int16_t d[2] = { l, r }; audio_stats(d, 1); if (wav) { fwrite(d, 4, 1, wav); wav_frames++; } }
+static size_t audio_batch_cb(const int16_t *d, size_t frames)
+{
+	audio_stats(d, frames);
+	if (wav) { fwrite(d, 4, frames, wav); wav_frames += frames; }
+	return frames;
+}
 static void input_poll_cb(void) {}
 static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id)
 {
@@ -301,6 +337,8 @@ int main(int argc, char **argv)
 	struct retro_system_av_info av;
 	p_retro_get_system_av_info(&av);
 	printf("[AV] %ux%u fps=%.2f rate=%.0f\n", av.geometry.base_width, av.geometry.base_height, av.timing.fps, av.timing.sample_rate);
+	audio_rate = (unsigned long)av.timing.sample_rate;
+	if (getenv("LRTEST_WAV") && (wav = fopen(getenv("LRTEST_WAV"), "wb"))) wav_header();
 	if (hw.context_reset) hw.context_reset();
 
 	struct timespec t0, t1;
@@ -325,6 +363,7 @@ int main(int argc, char **argv)
 	printf("[RUN] frames=%d presented=%d dupes=%d first=%.0fms rest=%.2fms/frame shutdown=%d\n",
 		f - 1, presented, dupes, first_ms, (f > 2) ? (ms - first_ms) / (f - 2) : 0.0, shutdown_req);
 
+	if (wav) { wav_header(); fclose(wav); printf("[WAV] frames=%lu\n", wav_frames); }
 	p_retro_unload_game();
 	if (hw.context_destroy) hw.context_destroy();
 	p_retro_deinit();

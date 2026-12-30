@@ -494,9 +494,10 @@ RETRO_API void retro_run(void)
 	if (LR::frame_presented) video_cb(RETRO_HW_FRAME_BUFFER_VALID, LR::width, LR::height, 0);
 	else video_cb(nullptr, LR::width, LR::height, 0);
 
-	// Sound comes in cp4; keep the frontend's audio clock fed.
-	static int16_t silence[(kSampleRate / 60 + 1) * 2];
-	if (audio_batch_cb) audio_batch_cb(silence, (size_t)(kSampleRate / kFps));
+	static int16_t mixbuf[(kSampleRate / 60) * 2];
+	const int frames = (int)(kSampleRate / kFps);
+	LR::SoundMix(mixbuf, frames);
+	if (audio_batch_cb) audio_batch_cb(mixbuf, (size_t)frames);
 }
 
 RETRO_API void retro_unload_game(void)

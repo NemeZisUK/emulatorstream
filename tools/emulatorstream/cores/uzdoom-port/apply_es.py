@@ -383,6 +383,37 @@ s = sub1(s, '''	#if defined(__APPLE__)
 		#define IntGetProcAddress(name) AppleGLGetProcAddress(name)''', 'gl_load proc')
 wr(p, s)
 
+# ---------------------------------------------------------------- i_sound.cpp
+p = 'src/common/audio/sound/i_sound.cpp'
+s = rd(p)
+s = sub1(s, '''	// Keep it simple: let everything except "null" init the sound.
+''', '''#ifdef __LIBRETRO__
+	// libretro: own software mixer, output goes to the frontend's audio callback.
+	GSnd = Libretro_CreateSoundRenderer();
+	snd_sfxvolume->Callback ();
+	return;
+#endif
+	// Keep it simple: let everything except "null" init the sound.
+''', 'I_InitSound')
+s = sub1(s, 'void I_InitSound ()\n{', '''#ifdef __LIBRETRO__
+SoundRenderer *Libretro_CreateSoundRenderer();
+#endif
+
+void I_InitSound ()
+{''', 'I_InitSound decl')
+wr(p, s)
+
+# ---------------------------------------------------------------- music_midi_base.cpp
+p = 'src/common/audio/music/music_midi_base.cpp'
+s = rd(p)
+s = sub1(s, '#define DEF_MIDIDEV -5\n', '''#ifdef __LIBRETRO__
+#define DEF_MIDIDEV -3	// OPL: needs no sound font
+#else
+#define DEF_MIDIDEV -5
+#endif
+''', 'DEF_MIDIDEV')
+wr(p, s)
+
 # ---------------------------------------------------------------- CMake (top)
 p = 'CMakeLists.txt'
 s = rd(p)
@@ -411,6 +442,7 @@ s = sub1(s, '\tif( NOT APPLE OR NOT OSX_COCOA_BACKEND )\n\t\tfind_package( SDL2 
 s = sub1(s, 'if( WIN32 )\n\tset( SYSTEM_SOURCES_DIR common/platform/win32 )', '''set( PLAT_LIBRETRO_SOURCES
 	common/platform/libretro/lr_core.cpp
 	common/platform/libretro/lr_input.cpp
+	common/platform/libretro/lr_sound.cpp
 	common/platform/libretro/lr_system.cpp
 	common/platform/libretro/lr_video.cpp )
 

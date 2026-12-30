@@ -37,7 +37,13 @@ namespace LR
 	void InputInit(retro_environment_t env, retro_input_state_t state);
 	void InputSetState(retro_input_state_t state);
 	void InputPoll();   // once per retro_run, after the frontend's input poll
+
+	// lr_sound.cpp: mix 'frames' stereo frames at the output rate
+	void SoundMix(int16_t *out, int frames);
 }
+
+class SoundRenderer;
+SoundRenderer *Libretro_CreateSoundRenderer();
 
 extern "C"
 {
