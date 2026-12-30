@@ -7,8 +7,28 @@ export const HOST_PROFILES = {
     // Its nginx isolates /rom/<id>/ejs only on a full page load, not after in-app navigation from the game page
     romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave },
     // Gaseous Server 2.x: syncs saves/states itself; sets EJS_threads from cores.json, which our release doesn't ship
-    gaseous: { name: "gaseous", ownSaves: true, threadsWhenNeeded: true }
+    gaseous: { name: "gaseous", ownSaves: true, threadsWhenNeeded: true },
+    // Retrom: syncs saves/states itself; restores a save by writing it back to the path it was uploaded from
+    retrom: { name: "retrom", ownSaves: true, restoresByPath: true }
 };
+
+/**
+ * The save file a host wrote back this session somewhere other than where the core looks: the newest file with the
+ * same extension as target, written at or after since and newer than target. files = [{ path, mtime }]; null if none.
+ */
+export function pickHostRestoredSave(files, target, since, targetMtime = -Infinity) {
+    if (typeof target !== "string" || !target || !Array.isArray(files)) return null;
+    const dot = target.lastIndexOf(".");
+    const ext = dot > target.lastIndexOf("/") ? target.slice(dot).toLowerCase() : "";
+    let best = null;
+    for (const f of files) {
+        if (!f || typeof f.path !== "string" || f.path === target) continue;
+        if (!f.path.toLowerCase().endsWith(ext) || (ext === "" && f.path.slice(f.path.lastIndexOf("/")).includes("."))) continue;
+        if (!(f.mtime >= since) || !(f.mtime > targetMtime)) continue;
+        if (!best || f.mtime > best.mtime) best = f;
+    }
+    return best ? best.path : null;
+}
 
 /**
  * DOSBox Pure keeps game saves and AUTOBOOT.DBP in <content name>.pure.zip, not in the .srm a host syncs.
@@ -217,6 +237,7 @@ export function detectHost(config = {}) {
     const url = typeof config.gameUrl === "string" ? config.gameUrl : "";
     if (config.gameId != null && /\/api\/roms\/\d+\/content\//.test(url)) return "romm";
     if (/\/api\/v1(?:\.\d+)?\/Games\/\d+\/(?:roms|romgroup)\/\d+\//.test(url)) return "gaseous";
+    if (config.gameId != null && /\/rest\/file\/\d+(?:[?#]|$)/.test(url)) return "retrom";
     return null;
 }
 

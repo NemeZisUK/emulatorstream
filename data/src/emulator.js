@@ -2199,6 +2199,7 @@ class EmulatorJS {
             console.warn("[EJS SAVES] Could not set up the save folder", e);
             id.moved = [];
         }
+        this.gameManager.saveSessionStart = Date.now();
         this.saveIdentityInfo = id;
         this.stateSlots = new EJS_StateSlots(picked.store, { game: id.key, account: id.account }, {
             core: this.getCore(),
@@ -3375,6 +3376,7 @@ class EmulatorJS {
                 if (document.visibilityState === "hidden") store();
             });
         }
+        this.gameManager.prepareHostRestoreFolder();
         this.callEvent("start");
     }
     showSaveNotice() {

@@ -1,5 +1,5 @@
 import { SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
-import { syncPureSave } from "./hostprofile.js";
+import { syncPureSave, pickHostRestoredSave } from "./hostprofile.js";
 import { NEXT_DISC_CONTROL, PREV_DISC_CONTROL } from "./discmenu.js";
 import { noStateCores } from "./consts.js";
 
@@ -604,8 +604,61 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         const path = this.getSaveFilePath();
         return (path && this.FS.analyzePath(path).exists ? this.FS.readFile(path) : null);
     }
+    // Hosts that restore by path write into SAVE_ROOT/<core folder> (the shared layout) without creating it
+    prepareHostRestoreFolder() {
+        const host = this.EJS.hostProfile;
+        if (!host || !host.restoresByPath) return null;
+        try {
+            const parts = String(this.getSaveFilePath() || "").split("/");
+            const folder = parts.length > 2 ? parts[parts.length - 2] : "";
+            if (!folder || !isSharedSaveFolder(folder)) return null;
+            this.mkdir(SAVE_ROOT + "/" + folder);
+            return SAVE_ROOT + "/" + folder;
+        } catch (e) {
+            console.warn("[EJS SAVES] Could not create the shared save folder", e);
+            return null;
+        }
+    }
+    // Hosts that restore a save to the path they stored it under (an older player's layout): copy it to where the core looks
+    adoptHostSave() {
+        const host = this.EJS.hostProfile;
+        if (!host || !host.restoresByPath) return null;
+        try {
+            const target = this.getSaveFilePath();
+            if (!target) return null;
+            const files = [];
+            const walk = (dir) => {
+                let names;
+                try {
+                    names = this.FS.readdir(dir);
+                } catch (e) {
+                    return;
+                }
+                for (const n of names) {
+                    if (n === "." || n === "..") continue;
+                    const full = dir + "/" + n;
+                    const st = this.FS.stat(full);
+                    if (this.FS.isDir(st.mode)) walk(full);
+                    else if (this.FS.isFile(st.mode)) files.push({ path: full, mtime: new Date(st.mtime).getTime() });
+                }
+            };
+            walk(SAVE_ROOT);
+            const cwd = this.FS.cwd();
+            if (cwd && cwd !== "/") walk(cwd.replace(/\/$/, "") + SAVE_ROOT);
+            const own = this.FS.analyzePath(target).exists ? new Date(this.FS.stat(target).mtime).getTime() : -Infinity;
+            const from = pickHostRestoredSave(files, target, this.saveSessionStart || 0, own);
+            if (!from) return null;
+            this.writeFile(target, this.FS.readFile(from));
+            if (this.EJS.debug) console.log("[EJS SAVES] Host save " + from + " -> " + target);
+            return from;
+        } catch (e) {
+            console.warn("[EJS SAVES] Could not take the host's save", e);
+            return null;
+        }
+    }
     loadSaveFiles() {
         this.clearEJSResetTimer();
+        this.adoptHostSave();
         // DOSBox Pure reads its save only when it mounts C:, so a running game needs a reset (once, unless the host resets)
         if (this.syncPureSave("in") && this.EJS.started) {
             this.pureRestartPending = true;

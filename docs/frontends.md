@@ -4,9 +4,9 @@ Drop-in notes for two self-hosted game libraries that embed stock EmulatorJS. Bo
 in our `data/` folder works the same way as on any EmulatorJS site ([embedding.md §2](embedding.md#2-already-running-emulatorjs)).
 For RomM see [romm.md](romm.md).
 
-**Status:** Gaseous Server was tested on a real install (2.0.1, 2026-12-30); its install guide and installer are in
-[integrations/gaseous](../integrations/gaseous/README.md), and the Gaseous rows below are from that test. Retrom is
-read from its source (main branch, 2026-12-26), not tested yet; things marked "check" need a test install.
+**Status:** both were tested on real installs: Gaseous Server 2.0.1 and Retrom 0.8.4 (web client), 2026-12-30. Install
+guides and installers: [integrations/gaseous](../integrations/gaseous/README.md),
+[integrations/retrom](../integrations/retrom/README.md).
 
 ## Summary
 
@@ -19,13 +19,13 @@ read from its source (main branch, 2026-12-26), not tested yet; things marked "c
 | `Range` on game files | **no** (`FileStreamResult` without range processing) | **no** (streams the whole file, always 200) |
 | BIOS URL | `Range` yes (`PhysicalFile`, range on) | none passed |
 | Cross-origin isolation | COOP `same-origin` + COEP `require-corp` on the emulator page (works over HTTPS only) | yes: COOP `same-origin` + COEP `credentialless` on every response |
-| Threads | `EJS_threads` = `requireThreads` from `cores.json` when SharedArrayBuffer exists (our release has no `cores.json`: the `gaseous` profile decides) | `EJS_threads` = SharedArrayBuffer exists |
-| Saves | own sync: `getSaveFile()` every 10 s + on exit, restore in `EJS_onGameStart` | own sync: `getSaveFilePath()` + FS read/write, `loadSaveFiles()` |
-| States | `EJS_onSaveState` upload, `EJS_loadStateURL`, own state picker | `gameManager.getState()` + `/screenshot.png`, slots on the server |
+| Threads | `EJS_threads` = `requireThreads` from `cores.json` when SharedArrayBuffer exists (our release has no `cores.json`: the `gaseous` profile decides) | `EJS_threads` = SharedArrayBuffer exists (HTTPS or `localhost` only) |
+| Saves | own sync: `getSaveFile()` every 10 s + on exit, restore in `EJS_onGameStart` | own sync on request: uploads the file at `getSaveFilePath()` with its path, restores by writing it back to that path + `loadSaveFiles()` |
+| States | `EJS_onSaveState` upload, `EJS_loadStateURL`, own state picker | `gameManager.getState()` + `functions.screenshot()` → `/screenshot.png`, 9 slots on the server |
 | Multi-file games | rom groups (one zip per group, built by the server ahead of time) | one file per launch (`defaultFileId`) |
 
-**What works without any change on their side:** the player, our cores (no CDN calls), BIOS checks, threads (Retrom),
-saves through their own sync. **What doesn't stream:** games. With no `Range` the player falls back to loading the
+**What works without any change on their side:** the player, our cores (no CDN calls), BIOS checks, threads (over
+HTTPS), saves and states through their own sync. **What doesn't stream:** games. With no `Range` the player falls back to loading the
 whole file into RAM, same as stock EmulatorJS but without the IndexedDB copy. Discs bigger than the RAM budget get the
 "too big to load without streaming" error instead of filling the tab
 ([streaming-settings.md](streaming-settings.md)).
@@ -75,33 +75,54 @@ they do nothing (`getSaveFile()` returns `null`).
 
 ### Install
 
-1. Put our `data/` folder at `<Retrom public dir>/emulator-js/data/` (the folder the server serves at
-   `/rest/public/emulator-js/data/`; it's served with `Range`).
-2. Retrom sets `EJS_gameID` (the game id), which our save key uses, so saves stay apart per game.
-3. Keep our store off (Retrom syncs saves and states itself): add `EJS_saveStorage: "none"` and `EJS_saveNotice: false`
-   to the config in `client-web/src/providers/emulator-js/index.tsx`, or wait for a `retrom` host profile.
+Docker: [integrations/retrom](../integrations/retrom/README.md) (`install.sh` bind-mounts our `data/` over
+`/app/data/public/emulator-js/data`, read-only). Without Docker: replace `<Retrom data dir>/public/emulator-js/data/`
+with our `data/` and leave `emulator-js/package.json` alone (Retrom re-downloads its EmulatorJS when that file's version
+doesn't match the one it pins).
+
+Nothing in Retrom needs editing: the `retrom` host profile recognises its game URLs (`/rest/file/<id>` with
+`EJS_gameID` set) and turns our save store, save notice and auto state off.
 
 ### Hooks Retrom uses (all kept in our fork)
 
 `EJS_ready`, `EJS_onGameStart`, `EJS_onSaveSave`, `EJS_onSaveState`, `EJS_onLoadState`, `gameManager.FS`,
-`getSaveFilePath()`, `saveSaveFiles()`, `loadSaveFiles()`, `getState()`, `functions.screenshot()` (writes
-`/screenshot.png`), `restart()`.
+`getSaveFilePath()`, `saveSaveFiles()`, `loadSaveFiles()`, `getState()`, `loadState()`, `getCoreOptions()`,
+`functions.screenshot()` (writes `/screenshot.png`), `restart()`, `pause()`/`play()`, `setVolume()`, and from the
+EmulatorJS 4.2 object: `controlMenu` (it reads the control rows' `data-label`/`data-id` to name its own binding
+screen), `settings`, `changeSettingOption()`, `menuOptionChanged()`, `controls`, `defaultControllers`, `keyMap`,
+`setupKeys()`, `checkGamepadInputs()`, `saveSettings()`. EmulatorJS 4.3 moved several of these to
+`EJS_emulator.frontend`; our player forwards the old names
+([embedding.md](embedding.md#hosts-written-for-emulatorjs-42)). Without that, Retrom's play frame throws at game start
+and drops back to the game page.
+
+**Saves.** Retrom stores a save under the path `getSaveFilePath()` returned when it was uploaded and restores it by
+writing the file back to that path, then calling `loadSaveFiles()`. Our path is the per-game folder
+(`/data/saves/game<id>-<hash>/<core>/<name>.srm`); Retrom's stock EmulatorJS 4.2.3 used `/data/saves/<core>/<name>.srm`.
+For saves made with the stock player, the `retrom` profile creates `/data/saves/<core>/` before the game starts (Retrom
+doesn't create it) and `loadSaveFiles()` copies a save the host wrote elsewhere this session to where the core looks.
+Tested: stock save → our player, our upload → restore, Retrom's backup of the replaced file kept.
+
+**States.** Tested through Retrom's own menu: slot 1 saved to the server (state + PNG screenshot), and Retrom's load
+path (`changeSettingOption("save-state-slot")` + `loadState()`).
 
 ### Known gaps
 
 - **No streaming until Retrom serves `Range`.** `rest-service/src/file.rs` streams the whole file with status 200;
   serving the game folder through `tower_http::services::ServeFile` (as `public.rs` already does with `ServeDir`)
-  would add `Range` and `ETag`. The game URL has no file name, so the player takes the name from
-  `Content-Disposition` (Retrom sends the full server path there).
+  would add `Range` and `ETag`.
+- **File names.** The game URL has no file name; the player takes it from `Content-Disposition`, where Retrom sends
+  the full server path (`/app/library/psx/Gex (USA)/Gex (USA).chd`), so cores see the real name and extension. Stock
+  EmulatorJS named the file after the URL (`1`), so a single-file game's save was `1.srm`; ours is `Gex (USA).srm`.
+  After going back to stock, such a save isn't found until it's renamed (zipped cartridges have the same name in both).
 - **One file per launch.** Cue/bin sets and multi-disc games need every file; a single CHD per game works best. A
   manifest URL would need Retrom to pass `EJS_gameManifest`.
-- `Cache-Control: no-cache` (not `no-store`) on everything: the browser may keep a copy of the game in its HTTP
-  cache. Add `no-store` for `/rest/file/` (reverse proxy or the cache-control middleware).
-- COEP is `credentialless`: fine for our player; cross-origin game servers need CORS (see
-  [cross-origin-isolation.md](cross-origin-isolation.md)).
-
-## Next steps (not built)
-
-- `retrom` host profile in `data/src/hostprofile.js` (detect from the game URL, save store off, notice off), like the
-  `gaseous` one.
-- Retrom test install. Then the `Range` changes could be proposed upstream to both.
+- **Threads need HTTPS.** Retrom sends COOP/COEP on every response, but they only count over HTTPS (or `localhost`);
+  on plain `http://` threaded cores (PSP, DOSBox Pure, CD32/CDTV, YabaSanshiro) refuse to start with a message.
+  Tested over `localhost`: DOSBox Pure boots with threads.
+- **DOS** starts on DOSBox Pure's own start menu: Retrom has no place for our launch hints or seek indexes (run
+  [`index-server.mjs`](server.md) next to it and set `EJS_dosLaunchBase`/`EJS_seekIndexBase` if you edit Retrom's page).
+- `Cache-Control: no-cache` on game files. Our player fetches games with `cache: "no-store"`, so the browser keeps no
+  copy; stock EmulatorJS's HTTP cache could.
+- **Retrom updates that change its pinned EmulatorJS version** (4.2.3 in 0.8.4) make it delete and re-download the
+  `emulator-js` folder at start; with our folder mounted inside it that fails. Run `install.sh revert` before such an
+  update and `install.sh install` after.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -42,6 +42,42 @@ check("EJS_host gaseous", detectHost({ host: "Gaseous" }) === "gaseous");
     check("gaseous threads when needed", p.threadsWhenNeeded === true);
     check("gaseous store none", c.saveStorage === "none" && c.saveNotice === false && c.autoSaveState === false, c);
     check("gaseous no romm extras", !p.romInfo && !p.dosLaunch && !p.reloadForIsolation);
+}
+
+// Retrom game URLs: <api>/rest/file/<file id>, with the game id set
+const RETROM_URL = "http://retrom.lan:5101/rest/file/42";
+check("retrom file url", detectHost({ gameUrl: RETROM_URL, gameId: 7 }) === "retrom");
+check("retrom relative url", detectHost({ gameUrl: "/api/rest/file/3", gameId: 1 }) === "retrom");
+check("retrom url with query", detectHost({ gameUrl: "/rest/file/3?x=1", gameId: 1 }) === "retrom");
+check("retrom no game id -> none", detectHost({ gameUrl: RETROM_URL }) === null);
+check("retrom path after id -> none", detectHost({ gameUrl: "/rest/file/3/game.zip", gameId: 1 }) === null);
+check("retrom id not a number -> none", detectHost({ gameUrl: "/rest/file/abc", gameId: 1 }) === null);
+check("EJS_host retrom", detectHost({ host: "Retrom" }) === "retrom");
+{
+    const c = { gameUrl: RETROM_URL, gameId: 7, threads: true };
+    const p = applyHostProfile(c);
+    check("retrom profile", p === HOST_PROFILES.retrom);
+    check("retrom store none", c.saveStorage === "none" && c.saveNotice === false && c.autoSaveState === false, c);
+    check("retrom keeps host threads", c.threads === true && !p.threadsWhenNeeded);
+    check("retrom no romm extras", !p.romInfo && !p.dosLaunch && !p.reloadForIsolation && !p.firmware);
+    check("retrom restores by path", p.restoresByPath === true && !HOST_PROFILES.romm.restoresByPath && !HOST_PROFILES.gaseous.restoresByPath);
+}
+
+// Save a host wrote back to an older player's path
+{
+    const T = "/data/saves/game1-1adcb4a7c7d7e7/PCSX-ReARMed/Gex (USA).srm";
+    const stock = { path: "/data/saves/PCSX-ReARMed/1.srm", mtime: 2000 };
+    check("stock path adopted", pickHostRestoredSave([stock], T, 1000) === stock.path);
+    check("written before start ignored", pickHostRestoredSave([stock], T, 3000) === null);
+    check("other extension ignored", pickHostRestoredSave([{ path: "/data/saves/PCSX-ReARMed/1.state", mtime: 2000 }], T, 1000) === null);
+    check("extension case-insensitive", pickHostRestoredSave([{ path: "/data/saves/X/1.SRM", mtime: 2000 }], T, 1000) === "/data/saves/X/1.SRM");
+    check("target itself ignored", pickHostRestoredSave([{ path: T, mtime: 2000 }], T, 1000) === null);
+    check("newest wins", pickHostRestoredSave([stock, { path: "/data/saves/a.srm", mtime: 2500 }, { path: "/data/saves/b.srm", mtime: 1500 }], T, 1000) === "/data/saves/a.srm");
+    check("older than core's own save ignored", pickHostRestoredSave([stock], T, 1000, 2500) === null);
+    check("newer than core's own save adopted", pickHostRestoredSave([stock], T, 1000, 1500) === stock.path);
+    check("relative host path adopted", pickHostRestoredSave([{ path: "/home/web_user/data/saves/Genesis Plus GX/Mortal Kombat 3 (USA).srm", mtime: 2000 }], "/data/saves/game2-0/Genesis Plus GX/Mortal Kombat 3 (USA).srm", 1000) !== null);
+    check("no extension target: dotted names ignored", pickHostRestoredSave([{ path: "/data/saves/x.srm", mtime: 2000 }, { path: "/data/saves/nvram", mtime: 2000 }], "/data/saves/g-0/nvram2", 1000) === "/data/saves/nvram");
+    check("bad input", pickHostRestoredSave(null, T, 0) === null && pickHostRestoredSave([stock], "", 0) === null);
 }
 
 // defaults
