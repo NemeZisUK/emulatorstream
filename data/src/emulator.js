@@ -3125,8 +3125,50 @@ class EmulatorJS {
         this.callEvent("stateLoaded", { slot: "auto", resumed: true });
         return true;
     }
+    // Doom add-on (PWAD) with no IWAD anywhere the core looks: stop with a message, not the RetroArch menu
+    checkDoomIwad() {
+        if (this.getCore() !== "prboom" || !this.fileName) return true;
+        const FS = this.gameManager.FS;
+        const read = (p, len, pos) => {
+            let s = null;
+            try {
+                s = FS.open(p, "r");
+                const b = new Uint8Array(len);
+                return FS.read(s, b, 0, len, pos) === len ? b : null;
+            } catch (e) {
+                return null;
+            } finally {
+                if (s) try { FS.close(s); } catch (e) {}
+            }
+        };
+        const magic = (p) => { const b = read(p, 4, 0); return b ? String.fromCharCode(...b) : ""; };
+        const game = "/" + this.fileName;
+        if (magic(game) !== "PWAD") return true;
+        // A PWAD with its own palette runs on its own
+        const head = read(game, 12, 0);
+        if (head) {
+            const v = new DataView(head.buffer);
+            const n = v.getInt32(4, true), ofs = v.getInt32(8, true);
+            const dir = n > 0 && n < 65536 ? read(game, n * 16, ofs) : null;
+            for (let i = 0; dir && i < n; i++) {
+                if (String.fromCharCode(...dir.subarray(i * 16 + 8, i * 16 + 15)) === "PLAYPAL") return true;
+            }
+        }
+        const root = this.biosRoot();
+        const gameDir = game.slice(0, game.lastIndexOf("/") + 1);
+        for (const dir of [gameDir, root + "prboom/", root]) {
+            let names = [];
+            try { names = FS.readdir(dir); } catch (e) { continue; }
+            if (names.some((n) => /\.(wad|iwad)$/i.test(n) && magic(dir + n) === "IWAD")) return true;
+        }
+        console.warn("[EmulatorStream] " + this.fileName + " is a Doom add-on (PWAD) and no IWAD was given. Give the IWAD it " +
+            "needs (DOOM2.WAD, DOOM.WAD, TNT.WAD, PLUTONIA.WAD, HERETIC.WAD…) through EJS_biosUrl; it goes in prboom/. See docs/bios.md.");
+        this.startGameError(["IWAD missing", "This add-on needs a Doom IWAD such as DOOM2.WAD"]);
+        return false;
+    }
     async startGame() {
         if (!(await this.checkBios())) return;
+        if (!this.checkDoomIwad()) return;
         if (this.cheevos) {
             await this.cheevos.resolveAccount();
             if (this.cheevos.accountError) console.warn("[EJS CHEEVOS] EJS_raAccount failed, achievements are off: " + this.cheevos.accountError);
