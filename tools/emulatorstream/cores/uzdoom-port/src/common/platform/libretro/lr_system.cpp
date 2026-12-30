@@ -17,8 +17,11 @@
 
 #include "lr_core.h"
 
+#include "c_console.h"
 #include "c_cvars.h"
 #include "cmdlib.h"
+#include "m_misc.h"
+#include "menustate.h"
 #include "engineerrors.h"
 #include "hardware.h"
 #include "i_interface.h"
@@ -90,6 +93,36 @@ void I_ShowFatalError(const char *message)
 
 	retro_message msg = { message, 600 };
 	LR::environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+}
+
+// ---------------------------------------------------------------------------
+// config: a browser tab can close without an orderly shutdown, so the ini is
+// written whenever the player leaves a menu or the console, not only at exit
+
+void LR::ConfigTick()
+{
+	static bool was_open;
+	bool open = menuactive != MENU_Off || ConsoleState != c_up;
+	if (was_open && !open)
+	{
+		if (M_SaveDefaults(nullptr)) LR::Log(RETRO_LOG_INFO, "config saved\n");
+	}
+	was_open = open;
+}
+
+// Sets a console variable while the engine runs (core option changes).
+void LR::SetCVar(const char *name, const char *value)
+{
+	FBaseCVar *var = FindCVar(name, nullptr);
+	if (!var)
+	{
+		LR::Log(RETRO_LOG_WARN, "no cvar %s\n", name);
+		return;
+	}
+	UCVarValue v;
+	v.String = value;
+	var->SetGenericRep(v, CVAR_String);
+	LR::Log(RETRO_LOG_INFO, "set %s %s\n", name, value);
 }
 
 // ---------------------------------------------------------------------------

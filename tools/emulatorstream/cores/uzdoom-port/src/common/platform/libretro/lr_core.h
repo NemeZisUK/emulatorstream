@@ -40,6 +40,10 @@ namespace LR
 
 	// lr_sound.cpp: mix 'frames' stereo frames at the output rate
 	void SoundMix(int16_t *out, int frames);
+
+	// lr_system.cpp
+	void ConfigTick();                          // saves the ini when a menu or the console closes
+	void SetCVar(const char *name, const char *value);
 }
 
 class SoundRenderer;

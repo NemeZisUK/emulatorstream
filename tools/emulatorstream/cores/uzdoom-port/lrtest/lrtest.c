@@ -9,6 +9,8 @@
  *               mx / my = mouse delta per frame, mb = mouse button id held,
  *               k = keyboard (id = RETROK code): down at 'from', up after 'to'
  *        LRTEST_OPT="frame:key=value;..."  core option changes (frame 0 = before load)
+ *        LRTEST_RESET="frame,frame"  call retro_reset before those frames
+ *        LRTEST_NOUNLOAD=1  stop without retro_unload_game (like a closed browser tab)
  *
  * Copyright 2026 EmulatorStream contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -21,6 +23,7 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <unistd.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -278,6 +281,13 @@ int main(int argc, char **argv)
 	parse_inputs(getenv("LRTEST_INPUT"));
 	parse_opts(getenv("LRTEST_OPT"));
 	apply_opts(0);
+	static char resetbuf[512];
+	const char *resets = NULL;
+	if (getenv("LRTEST_RESET"))
+	{
+		snprintf(resetbuf, sizeof resetbuf, ",%s,", getenv("LRTEST_RESET"));
+		resets = resetbuf;
+	}
 
 	/* EGL surfaceless GLES3 context */
 	PFNEGLGETPLATFORMDISPLAYEXTPROC getdpy = (void *)eglGetProcAddress("eglGetPlatformDisplayEXT");
@@ -319,6 +329,8 @@ int main(int argc, char **argv)
 	void (*p_retro_unload_game)(void);
 	void (*p_retro_run)(void);
 	void (*p_retro_get_system_av_info)(struct retro_system_av_info *);
+	void (*p_retro_reset)(void);
+	LOAD(retro_reset);
 	LOAD(retro_set_environment); LOAD(retro_set_video_refresh); LOAD(retro_set_audio_sample);
 	LOAD(retro_set_audio_sample_batch); LOAD(retro_set_input_poll); LOAD(retro_set_input_state);
 	LOAD(retro_init); LOAD(retro_deinit); LOAD(retro_load_game); LOAD(retro_unload_game);
@@ -351,6 +363,12 @@ int main(int argc, char **argv)
 		cur_frame = f;
 		apply_opts(f);
 		send_keys(f);
+		if (resets)
+		{
+			char key[16];
+			snprintf(key, sizeof key, ",%d,", f);
+			if (strstr(resets, key)) { printf("[RESET] frame %d\n", f); p_retro_reset(); }
+		}
 		clock_gettime(CLOCK_MONOTONIC, &a);
 		p_retro_run();
 		clock_gettime(CLOCK_MONOTONIC, &b);
@@ -364,6 +382,7 @@ int main(int argc, char **argv)
 		f - 1, presented, dupes, first_ms, (f > 2) ? (ms - first_ms) / (f - 2) : 0.0, shutdown_req);
 
 	if (wav) { wav_header(); fclose(wav); printf("[WAV] frames=%lu\n", wav_frames); }
+	if (getenv("LRTEST_NOUNLOAD")) { printf("[DONE] no unload\n"); fflush(stdout); _exit(0); }
 	p_retro_unload_game();
 	if (hw.context_destroy) hw.context_destroy();
 	p_retro_deinit();

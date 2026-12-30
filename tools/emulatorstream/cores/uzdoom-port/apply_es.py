@@ -414,6 +414,18 @@ s = sub1(s, '#define DEF_MIDIDEV -5\n', '''#ifdef __LIBRETRO__
 ''', 'DEF_MIDIDEV')
 wr(p, s)
 
+# ---------------------------------------------------------------- animations.cpp
+# A restart re-adds every animation; the basepic index must go with the array.
+p = 'src/gamedata/textures/animations.cpp'
+s = rd(p)
+s = sub1(s, '''	mAnimations.Clear();
+	mFireTextures.Clear();
+''', '''	mAnimations.Clear();
+	mAnimationIndices.Clear();
+	mFireTextures.Clear();
+''', 'anim index clear')
+wr(p, s)
+
 # ---------------------------------------------------------------- CMake (top)
 p = 'CMakeLists.txt'
 s = rd(p)

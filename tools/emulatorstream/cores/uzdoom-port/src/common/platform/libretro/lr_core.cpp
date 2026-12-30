@@ -185,6 +185,8 @@ static void MakeDir(const std::string &path)
 	mkdir(path.c_str(), 0755);
 }
 
+static void PushOptionArgs(void);
+
 static bool BuildArgs(const char *content)
 {
 	std::vector<std::string> files;
@@ -212,6 +214,12 @@ static bool BuildArgs(const char *content)
 	}
 	for (auto &d : dehs) { engine_argv.push_back("-deh"); engine_argv.push_back(d); }
 	for (auto &o : m3u_options) engine_argv.push_back(o);
+	PushOptionArgs();
+#ifdef __EMSCRIPTEN__
+	// The software renderer's worker threads would block the browser's main thread.
+	engine_argv.push_back("+r_multithreaded");
+	engine_argv.push_back("0");
+#endif
 
 	// First run only (no ini yet): mouse/right stick may look up and down.
 	std::string ini = LR::user_dir + "/uzdoom.ini";
@@ -258,13 +266,62 @@ static const char *kResolutions[] = {
 };
 static const unsigned kMaxWidth = 1920, kMaxHeight = 1200;
 
+// Options that map straight to an engine console variable. They win over the
+// ini: applied at start ("+cvar value" arguments) and again whenever changed.
+struct CVarOption
+{
+	const char *key, *desc, *info, *category, *cvar;
+	const char *def;                       // default option value
+	struct { const char *value, *label, *cvarvalue; } values[8];
+	std::string applied;                   // option value last given to the engine
+};
+
+static CVarOption cvar_options[] = {
+	{ "uzdoom_renderer", "Renderer", "Hardware draws with the GPU. Software is the classic 8-bit look (slower at high resolutions).",
+	  "video", "vid_rendermode", "hardware",
+	  { { "hardware", "Hardware (GPU)", "4" }, { "software", "Software (classic)", "0" } } },
+	{ "uzdoom_texture_filter", "Texture filtering", "How textures look up close and far away (hardware renderer).",
+	  "video", "gl_texture_filter", "sharp_trilinear",
+	  { { "sharp_trilinear", "Sharp pixels, smooth distance", "6" }, { "sharp", "Sharp pixels", "0" },
+	    { "bilinear", "Smooth (bilinear)", "3" }, { "trilinear", "Smooth (trilinear)", "4" } } },
+	{ "uzdoom_music", "Music device", "OPL plays the game's own FM instruments. FluidSynth needs your own .sf2 in system/uzdoom/soundfonts.",
+	  "audio", "snd_mididevice", "opl",
+	  { { "opl", "OPL FM synth", "-3" }, { "adl", "libADL (FM, more banks)", "-7" },
+	    { "opn", "libOPN (Mega Drive style FM)", "-8" }, { "fluidsynth", "FluidSynth (own sound font)", "-5" } } },
+	{ "uzdoom_opl_core", "OPL emulator", "Nuked is the most accurate and the slowest.",
+	  "audio", "opl_core", "mame",
+	  { { "mame", "MAME OPL2", "0" }, { "dosbox", "DOSBox OPL3", "1" }, { "java", "Java OPL3", "2" }, { "nuked", "Nuked OPL3", "3" } } },
+	{ "uzdoom_always_run", "Always run", "Run without holding the run button.",
+	  "controls", "cl_run", "on",
+	  { { "on", "On", "1" }, { "off", "Off", "0" } } },
+};
+
+static const char *OptionValue(const char *key, const char *def)
+{
+	retro_variable var = { key, nullptr };
+	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) return var.value;
+	return def;
+}
+
+static const char *CVarValueOf(const CVarOption &o, const char *value)
+{
+	for (auto &v : o.values)
+		if (v.value && strcmp(v.value, value) == 0) return v.cvarvalue;
+	for (auto &v : o.values)
+		if (v.value && strcmp(v.value, o.def) == 0) return v.cvarvalue;
+	return nullptr;
+}
+
 static void DeclareOptions(retro_environment_t cb)
 {
 	static retro_core_option_v2_category cats[] = {
-		{ "video", "Video", "Render size." },
+		{ "video", "Video", "Render size, renderer and filtering." },
+		{ "audio", "Audio", "Music playback." },
+		{ "controls", "Controls", "Movement." },
 		{ nullptr, nullptr, nullptr },
 	};
-	static retro_core_option_v2_definition defs[2];
+	const unsigned n = 1 + sizeof cvar_options / sizeof *cvar_options;
+	static retro_core_option_v2_definition defs[n + 1];
 	memset(defs, 0, sizeof defs);
 	defs[0].key = kResolutionKey;
 	defs[0].desc = "Resolution";
@@ -273,6 +330,20 @@ static void DeclareOptions(retro_environment_t cb)
 	for (unsigned i = 0; i < sizeof kResolutions / sizeof *kResolutions; i++)
 		defs[0].values[i].value = kResolutions[i];
 	defs[0].default_value = kDefaultResolution;
+	for (unsigned i = 1; i < n; i++)
+	{
+		const CVarOption &o = cvar_options[i - 1];
+		defs[i].key = o.key;
+		defs[i].desc = o.desc;
+		defs[i].info = o.info;
+		defs[i].category_key = o.category;
+		for (unsigned j = 0; j < 8 && o.values[j].value; j++)
+		{
+			defs[i].values[j].value = o.values[j].value;
+			defs[i].values[j].label = o.values[j].label;
+		}
+		defs[i].default_value = o.def;
+	}
 
 	static retro_core_options_v2 opts = { cats, defs };
 	unsigned version = 0;
@@ -280,13 +351,60 @@ static void DeclareOptions(retro_environment_t cb)
 		cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &opts))
 		return;
 
-	static std::string legacy;
-	legacy = std::string("Resolution; ") + kDefaultResolution;
+	// legacy: "Description; default|other|..."
+	static std::string legacy[n];
+	static retro_variable vars[n + 1];
+	legacy[0] = std::string("Resolution; ") + kDefaultResolution;
 	for (auto r : kResolutions)
-		if (strcmp(r, kDefaultResolution) != 0) { legacy += '|'; legacy += r; }
-	static retro_variable vars[] = { { kResolutionKey, nullptr }, { nullptr, nullptr } };
-	vars[0].value = legacy.c_str();
+		if (strcmp(r, kDefaultResolution) != 0) { legacy[0] += '|'; legacy[0] += r; }
+	vars[0] = { kResolutionKey, legacy[0].c_str() };
+	for (unsigned i = 1; i < n; i++)
+	{
+		const CVarOption &o = cvar_options[i - 1];
+		legacy[i] = std::string(o.desc) + "; " + o.def;
+		for (auto &v : o.values)
+			if (v.value && strcmp(v.value, o.def) != 0) { legacy[i] += '|'; legacy[i] += v.value; }
+		vars[i] = { o.key, legacy[i].c_str() };
+	}
+	vars[n] = { nullptr, nullptr };
 	cb(RETRO_ENVIRONMENT_SET_VARIABLES, vars);
+}
+
+// Start arguments for every cvar option.
+static void PushOptionArgs(void)
+{
+	for (auto &o : cvar_options)
+	{
+		o.applied = OptionValue(o.key, o.def);
+		const char *cv = CVarValueOf(o, o.applied.c_str());
+		if (!cv) continue;
+		engine_argv.push_back(std::string("+") + o.cvar);
+		engine_argv.push_back(cv);
+	}
+}
+
+// Live changes: set the cvar and update the start arguments, which the
+// engine runs again after a restart.
+static void ApplyChangedOptions(void)
+{
+	for (auto &o : cvar_options)
+	{
+		std::string now = OptionValue(o.key, o.def);
+		if (now == o.applied) continue;
+		o.applied = now;
+		const char *cv = CVarValueOf(o, now.c_str());
+		if (!cv) continue;
+		LR::SetCVar(o.cvar, cv);
+		if (!Args) continue;
+		std::string flag = std::string("+") + o.cvar;
+		std::vector<FString> list;
+		for (int i = 0; i < Args->NumArgs(); i++)
+		{
+			bool value_of_flag = i > 0 && strcmp(Args->GetArg(i - 1), flag.c_str()) == 0;
+			list.push_back(value_of_flag ? FString(cv) : FString(Args->GetArg(i)));
+		}
+		*Args = FArgs((int)list.size(), list.data());
+	}
 }
 
 // Reads the resolution option; returns true when the size changed.
@@ -409,9 +527,13 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
 
 RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
 
+extern bool wantToRestart;
+
+// Restarts the engine with the same content (same as the debug_restart command
+// without arguments, which would drop the IWAD and add-ons).
 RETRO_API void retro_reset(void)
 {
-	// TODO cp5: map to the engine's "restart" console command.
+	if (engine_running) wantToRestart = true;
 }
 
 RETRO_API bool retro_load_game(const struct retro_game_info *game)
@@ -470,8 +592,11 @@ RETRO_API void retro_run(void)
 	LR::InputPoll();
 
 	bool updated = false;
-	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated && ReadResolution())
-		SendGeometry();
+	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+	{
+		if (ReadResolution()) SendGeometry();
+		if (engine_running) ApplyChangedOptions();
+	}
 
 	LR::frame_presented = false;
 
@@ -489,6 +614,7 @@ RETRO_API void retro_run(void)
 		Libretro_AdvanceTimeNS((uint64_t)(1e9 / kFps));
 		int exitcode = 0;
 		if (!D_Libretro_Frame(exitcode)) EngineStopped(exitcode);
+		else LR::ConfigTick();
 	}
 
 	if (LR::frame_presented) video_cb(RETRO_HW_FRAME_BUFFER_VALID, LR::width, LR::height, 0);
