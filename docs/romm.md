@@ -64,6 +64,13 @@ The player detects RomM from the game URL (`/api/roms/<id>/content/…` with `EJ
   (game start), so the player fetches the newest `dosbox_pure` save from the rom record and writes both files before
   the core starts. A different save picked in RomM while playing resets the core once so C: is mounted again (game
   files come back; DOSBox Pure reads `AUTOBOOT.DBP` only on the first boot).
+- **Doom saves:** PrBoom writes one file per save slot (`PrBoom/<name>/prbmsav<n>.dsg`) and none at the save path RomM
+  syncs. In RomM mode that save file carries every slot file behind an `ESDSG1\n` header (per file: name, size,
+  bytes): rebuilt whenever RomM asks for the save, unpacked into the slot folder when RomM writes one. PrBoom reads
+  the slots when you open Load Game, so no reset is needed. Unpacking never deletes slots the save doesn't have.
+- **Doom add-ons:** a PWAD (No Rest for the Living, Sewers, Master Levels...) needs its IWAD. The player loads every
+  firmware file RomM has for the Doom platform, so an IWAD added there (for example `DOOM2.WAD`) is found; without one
+  the player stops with "IWAD missing". Full games (a `.wad`, or a zip holding one) need nothing extra.
 - **Threads:** RomM passes `EJS_threads = false` for every core except dosbox_pure/ppsspp/azahar. Games that cannot
   run without threads (Amiga CD32/CDTV, YabaSanshiro) still get them when the page is cross-origin isolated, which
   RomM's player page is.

@@ -117,6 +117,91 @@ export function syncPureSave(FS, srmPath, direction, writeFile) {
     return true;
 }
 
+/**
+ * PrBoom writes one file per save slot to <save path without extension>/prbmsav<n>.dsg. For hosts that sync one
+ * save file, that file carries all of them: "ESDSG1\n", then per file a u16 name length, the name, a u32 size, the bytes.
+ */
+export const DSG_SAVE_MAGIC = new Uint8Array([0x45, 0x53, 0x44, 0x53, 0x47, 0x31, 0x0a]); // "ESDSG1\n"
+const DSG_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+
+export function dsgFolderPath(savePath) {
+    if (typeof savePath !== "string" || !savePath) return null;
+    const cut = savePath.lastIndexOf("/");
+    const dot = savePath.lastIndexOf(".");
+    return dot > cut ? savePath.slice(0, dot) : savePath + ".d";
+}
+
+// files = [{ name, data }] sorted by name; names must match DSG_NAME
+export function packDsgSaves(files) {
+    const enc = new TextEncoder();
+    const parts = files.map((f) => ({ name: enc.encode(f.name), data: f.data }));
+    let size = DSG_SAVE_MAGIC.length;
+    for (const p of parts) size += 6 + p.name.length + p.data.length;
+    const out = new Uint8Array(size);
+    const view = new DataView(out.buffer);
+    out.set(DSG_SAVE_MAGIC);
+    let at = DSG_SAVE_MAGIC.length;
+    for (const p of parts) {
+        view.setUint16(at, p.name.length, true);
+        out.set(p.name, at + 2);
+        at += 2 + p.name.length;
+        view.setUint32(at, p.data.length, true);
+        out.set(p.data, at + 4);
+        at += 4 + p.data.length;
+    }
+    return out;
+}
+
+// [{ name, data }] from a bundle, or null when the bytes aren't a whole, valid one
+export function unpackDsgSaves(bytes) {
+    if (!bytes || bytes.length < DSG_SAVE_MAGIC.length) return null;
+    for (let i = 0; i < DSG_SAVE_MAGIC.length; i++) if (bytes[i] !== DSG_SAVE_MAGIC[i]) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const dec = new TextDecoder();
+    const files = [];
+    let at = DSG_SAVE_MAGIC.length;
+    while (at < bytes.length) {
+        if (at + 2 > bytes.length) return null;
+        const nameLen = view.getUint16(at, true);
+        if (at + 2 + nameLen + 4 > bytes.length) return null;
+        const name = dec.decode(bytes.subarray(at + 2, at + 2 + nameLen));
+        at += 2 + nameLen;
+        const size = view.getUint32(at, true);
+        if (at + 4 + size > bytes.length || !DSG_NAME.test(name)) return null;
+        files.push({ name, data: bytes.subarray(at + 4, at + 4 + size) });
+        at += 4 + size;
+    }
+    return files;
+}
+
+/**
+ * Packs PrBoom's slot files into the host's save file (direction "out") or unpacks them (direction "in").
+ * Unpacking never removes slot files the bundle doesn't have. Returns true when a file was written.
+ */
+export function syncDsgSaves(FS, savePath, direction, writeFile) {
+    const dir = dsgFolderPath(savePath);
+    if (!dir) return false;
+    if (direction === "out") {
+        if (!FS.analyzePath(dir).exists) return false;
+        const names = FS.readdir(dir).filter((n) => /\.dsg$/i.test(n) && DSG_NAME.test(n) && FS.isFile(FS.stat(dir + "/" + n).mode)).sort();
+        if (!names.length) return false;
+        const bundle = packDsgSaves(names.map((n) => ({ name: n, data: FS.readFile(dir + "/" + n) })));
+        if (sameBytes(readIfExists(FS, savePath), bundle)) return false;
+        writeFile(savePath, bundle);
+        return true;
+    }
+    const files = unpackDsgSaves(readIfExists(FS, savePath));
+    if (!files) return false;
+    let wrote = false;
+    for (const f of files) {
+        const path = dir + "/" + f.name;
+        if (sameBytes(readIfExists(FS, path), f.data)) continue;
+        writeFile(path, f.data.slice());
+        wrote = true;
+    }
+    return wrote;
+}
+
 // Where a RomM install serves seek indexes (docs/romm.md); EJS_seekIndexBase changes it, false turns lookups off
 export const ROMM_SEEK_INDEX_BASE = "/emulatorstream/idx/";
 // Where a RomM install serves DOS launch hints (docs/dos-launch.md); EJS_dosLaunchBase changes it, false turns them off

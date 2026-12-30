@@ -1,5 +1,5 @@
 import { SAVE_ROOT, legacySaveNames, isSharedSaveFolder } from "./savekey.js";
-import { syncPureSave, pickHostRestoredSave } from "./hostprofile.js";
+import { syncPureSave, syncDsgSaves, pickHostRestoredSave } from "./hostprofile.js";
 import { NEXT_DISC_CONTROL, PREV_DISC_CONTROL } from "./discmenu.js";
 import { noStateCores } from "./consts.js";
 
@@ -578,11 +578,23 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
             return false;
         }
     }
+    // Hosts that sync one save file get PrBoom's per-slot .dsg files through it (hostprofile.js)
+    syncDsgSaves(direction) {
+        const host = this.EJS.hostProfile;
+        if (!host || !host.singleSaveFile || this.EJS.getCore() !== "prboom") return false;
+        try {
+            return syncDsgSaves(this.FS, this.getSaveFilePath(), direction, (path, data) => this.writeFile(path, data));
+        } catch (e) {
+            console.warn("[EJS SAVES] PrBoom save copy failed", e);
+            return false;
+        }
+    }
     saveSaveFiles() {
         // Hosts may call this on a timer while the game is still loading; the core can't save before it runs
         if (!this.EJS.started || this.EJS.failedToStart) return;
         this.functions.saveSaveFiles();
         this.syncPureSave("out");
+        this.syncDsgSaves("out");
         this.EJS.callEvent("saveSaveFiles", this.getSaveFile(false));
         this.EJS.storeSaves();
     }
@@ -659,6 +671,7 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
     loadSaveFiles() {
         this.clearEJSResetTimer();
         this.adoptHostSave();
+        this.syncDsgSaves("in");
         // DOSBox Pure reads its save only when it mounts C:, so a running game needs a reset (once, unless the host resets)
         if (this.syncPureSave("in") && this.EJS.started) {
             this.pureRestartPending = true;

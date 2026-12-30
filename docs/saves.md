@@ -129,7 +129,7 @@ file written listed):
 | mupen64plus_next | `Mupen64Plus-Next/<name>.srm` | `mupen64plus.ini`, unpacked ROM (not saves) |
 | virtualjaguar | `Virtual Jaguar/<name>.srm` | none |
 | genesis_plus_gx (MD, Mega CD), opera, dosbox_pure, puae, hatari | folder ready; nothing written until the game saves | none |
-| prboom (Doom, Heretic, Hexen) | `PrBoom/<name>/prbmsav0.dsg` … `prbmsav7.dsg` (the game's own save slots, about 40 KiB each) | none |
+| prboom (Doom, Heretic, Hexen) | `PrBoom/<name>/prbmsav0.dsg` … `prbmsav7.dsg` (the game's own save slots, about 40 KiB each); hosts that sync one save file get them all in `PrBoom/<name>.dsg` ([romm.md](romm.md)) | none |
 | px68k | `PX68K/<name>.srm` (X68000 SRAM, 16 KiB, exposed as save RAM by core patch `px68k/0002`) | none (`/keropi/sram.dat` is only read at boot) |
 
 Floppy disk writes are kept separately, see below.

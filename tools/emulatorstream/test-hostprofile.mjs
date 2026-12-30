@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -268,6 +268,47 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
     check("in unchanged skips write", syncPureSave(FS, srm, "in", write) === false && writes === 2);
     files.set(srm, new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9, 9]));
     check("in ignores a plain srm", syncPureSave(FS, srm, "in", write) === false && Buffer.from(files.get(pz)).equals(Buffer.from(zip)));
+}
+
+{
+    // PrBoom slot files through one save file
+    check("dsg folder", dsgFolderPath("/data/saves/g/PrBoom/DOOM2.dsg") === "/data/saves/g/PrBoom/DOOM2" && dsgFolderPath("/a.b/c") === "/a.b/c.d" && dsgFolderPath("") === null);
+    const a = new Uint8Array([1, 2, 3]), b = new Uint8Array(70000).fill(7);
+    const bundle = packDsgSaves([{ name: "prbmsav0.dsg", data: a }, { name: "prbmsav3.dsg", data: b }]);
+    check("dsg bundle magic", new TextDecoder().decode(bundle.subarray(0, 7)) === "ESDSG1\n" && bundle.length === 7 + 2 * (6 + 12) + 3 + 70000);
+    const back = unpackDsgSaves(bundle);
+    check("dsg round trip", back && back.length === 2 && back[0].name === "prbmsav0.dsg" && Buffer.from(back[1].data).equals(Buffer.from(b)));
+    check("dsg empty bundle", unpackDsgSaves(DSG_SAVE_MAGIC).length === 0);
+    check("dsg rejects plain, cut, null", unpackDsgSaves(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])) === null && unpackDsgSaves(bundle.subarray(0, bundle.length - 1)) === null && unpackDsgSaves(null) === null);
+    const evil = packDsgSaves([{ name: "../../x.dsg", data: a }]);
+    check("dsg rejects path names", unpackDsgSaves(evil) === null);
+    const files = new Map();
+    const dirs = new Set(["/s/PrBoom/DOOM2"]);
+    const FS = {
+        analyzePath: (p) => ({ exists: files.has(p) || dirs.has(p) }),
+        readFile: (p) => files.get(p),
+        readdir: (d) => [".", ".."].concat([...files.keys()].filter((p) => p.startsWith(d + "/")).map((p) => p.slice(d.length + 1))),
+        stat: (p) => ({ mode: files.has(p) ? 1 : 2 }),
+        isFile: (m) => m === 1
+    };
+    let writes = 0;
+    const write = (p, d) => { writes++; files.set(p, new Uint8Array(d)); };
+    const save = "/s/PrBoom/DOOM2.dsg";
+    check("dsg out with no slots does nothing", syncDsgSaves(FS, save, "out", write) === false && writes === 0);
+    files.set("/s/PrBoom/DOOM2/prbmsav3.dsg", b);
+    files.set("/s/PrBoom/DOOM2/prbmsav0.dsg", a);
+    files.set("/s/PrBoom/DOOM2/notes.txt", a);
+    check("dsg out packs slots in name order", syncDsgSaves(FS, save, "out", write) === true && Buffer.from(files.get(save)).equals(Buffer.from(bundle)));
+    check("dsg out unchanged skips write", syncDsgSaves(FS, save, "out", write) === false && writes === 1);
+    files.delete("/s/PrBoom/DOOM2/prbmsav0.dsg");
+    files.set("/s/PrBoom/DOOM2/prbmsav3.dsg", a);
+    files.set("/s/PrBoom/DOOM2/prbmsav5.dsg", b);
+    check("dsg in restores and overwrites", syncDsgSaves(FS, save, "in", write) === true && Buffer.from(files.get("/s/PrBoom/DOOM2/prbmsav0.dsg")).equals(Buffer.from(a)) && Buffer.from(files.get("/s/PrBoom/DOOM2/prbmsav3.dsg")).equals(Buffer.from(b)));
+    check("dsg in keeps other slots", files.has("/s/PrBoom/DOOM2/prbmsav5.dsg"));
+    const w0 = writes;
+    check("dsg in unchanged skips write", syncDsgSaves(FS, save, "in", write) === false && writes === w0);
+    files.set(save, new Uint8Array([9, 9, 9]));
+    check("dsg in ignores a foreign save", syncDsgSaves(FS, save, "in", write) === false);
 }
 
 {
