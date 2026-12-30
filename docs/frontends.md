@@ -4,21 +4,22 @@ Drop-in notes for two self-hosted game libraries that embed stock EmulatorJS. Bo
 in our `data/` folder works the same way as on any EmulatorJS site ([embedding.md §2](embedding.md#2-already-running-emulatorjs)).
 For RomM see [romm.md](romm.md).
 
-**Status: read from their source (main branches, 2026-12-26), not tested on a running install.** Things marked
-"check" need a test install to confirm.
+**Status:** Gaseous Server was tested on a real install (2.0.1, 2026-12-30); its install guide and installer are in
+[integrations/gaseous](../integrations/gaseous/README.md), and the Gaseous rows below are from that test. Retrom is
+read from its source (main branch, 2026-12-26), not tested yet; things marked "check" need a test install.
 
 ## Summary
 
 | | Gaseous Server | Retrom |
 |---|---|---|
 | Licence | AGPL-3.0 (.NET + MariaDB) | GPL-3.0 (Rust server, React web client) |
-| EmulatorJS | git submodule, pinned `4.3.0-pre`, cores mirrored from the CDN at build time | served from the server's public folder |
+| EmulatorJS | git submodule, cores mirrored from the CDN at image build time | served from the server's public folder |
 | Player data path | `/emulators/EmulatorJS/data/` | `<api>/rest/public/emulator-js/data/` |
 | Game URL | `/api/v1.1/Games/<game>/roms/<rom>/<file name>` | `<api>/rest/file/<file id>` (no file name) |
 | `Range` on game files | **no** (`FileStreamResult` without range processing) | **no** (streams the whole file, always 200) |
 | BIOS URL | `Range` yes (`PhysicalFile`, range on) | none passed |
-| Cross-origin isolation | not set by the server | yes: COOP `same-origin` + COEP `credentialless` on every response |
-| Threads | `EJS_threads` = `requireThreads` from `cores.json` when SharedArrayBuffer exists | `EJS_threads` = SharedArrayBuffer exists |
+| Cross-origin isolation | COOP `same-origin` + COEP `require-corp` on the emulator page (works over HTTPS only) | yes: COOP `same-origin` + COEP `credentialless` on every response |
+| Threads | `EJS_threads` = `requireThreads` from `cores.json` when SharedArrayBuffer exists (our release has no `cores.json`: the `gaseous` profile decides) | `EJS_threads` = SharedArrayBuffer exists |
 | Saves | own sync: `getSaveFile()` every 10 s + on exit, restore in `EJS_onGameStart` | own sync: `getSaveFilePath()` + FS read/write, `loadSaveFiles()` |
 | States | `EJS_onSaveState` upload, `EJS_loadStateURL`, own state picker | `gameManager.getState()` + `/screenshot.png`, slots on the server |
 | Multi-file games | rom groups (one zip per group, built by the server ahead of time) | one file per launch (`defaultFileId`) |
@@ -33,16 +34,12 @@ whole file into RAM, same as stock EmulatorJS but without the IndexedDB copy. Di
 
 ### Install
 
-1. Replace the submodule folder `gaseous-server/wwwroot/emulators/EmulatorJS/` with an EmulatorStream.js checkout (or
-   bind-mount our `data/` over `…/EmulatorJS/data/` in Docker, read-only, like the RomM overlay).
-2. Skip `build/scripts/get-ejs-git.sh` (it re-checks out upstream and pulls cores from `cdn.emulatorjs.org`). Our
-   `data/cores/` already holds every core, including `cores.json` that Gaseous reads for `requireThreads`.
-3. Set the host profile so our save store stays off and Gaseous's sync is in charge. Until a `gaseous` profile exists,
-   add to `wwwroot/emulators/EmulatorJS.js` before the loader is injected:
-   ```js
-   window.EJS_saveStorage = "none";   // Gaseous syncs saves and states itself
-   window.EJS_saveNotice = false;
-   ```
+Docker: [integrations/gaseous](../integrations/gaseous/README.md) (`install.sh` bind-mounts our `data/` over
+`/App/wwwroot/emulators/EmulatorJS/data`, read-only). From source: replace `wwwroot/emulators/EmulatorJS/data/` with
+our `data/` and skip `build/scripts/get-ejs-git.sh` (it re-checks out upstream and pulls cores from the CDN).
+
+Nothing in Gaseous needs editing: the `gaseous` host profile in `data/src/hostprofile.js` recognises its game URLs
+and turns our save store, save notice and auto state off, and picks threads per game when the page is isolated.
 
 ### Hooks Gaseous uses (all kept in our fork)
 
@@ -51,7 +48,9 @@ whole file into RAM, same as stock EmulatorJS but without the IndexedDB copy. Di
 `getSaveFilePath()`, `getSaveFile()`, `saveSaveFiles()`, `loadSaveFiles()`, `takeScreenshot()`.
 
 Saves land in our per-game save folder (`getSaveFilePath()` returns it); Gaseous creates the folders before it writes,
-so restoring works.
+so restoring works. Tested: SRAM upload and restore, state upload, state listed, state loaded on start
+(`EJS_loadStateURL`). Gaseous calls `saveSaveFiles()`/`getSaveFile()` every 10 s from page load; before the game runs
+they do nothing (`getSaveFile()` returns `null`).
 
 ### Known gaps
 
@@ -61,17 +60,16 @@ so restoring works.
   `File(new FileStream(…))`. Rom groups are a zip built ahead of time (`<media group dir>/<id>.zip`), so the same
   change on `GameRomGroupFile` lets the player read them member by member ([streaming-protocol.md](streaming-protocol.md)
   §2.5.3; best if that zip is stored, not Deflate).
-- **No cross-origin isolation.** Threaded cores (PSP, DOSBox Pure, CD32/CDTV, YabaSanshiro) need COOP/COEP from a
-  reverse proxy in front of Gaseous, or our service worker (`EJS_coiServiceWorker = true`, see
-  [cross-origin-isolation.md](cross-origin-isolation.md)).
-- **DOSBox Pure: check.** Gaseous loads `/BOOTUP.BAT` as the game (it overrides `startGame`) and uploads every changed
-  file under `/` to its own filesystem API. Our fork passes the game zip straight to DOSBox Pure and, with a launch
-  hint, renames it to `.dosz` plus an in-RAM `.dosc`; those names aren't in Gaseous's skip list, so its first sync may
-  read and upload the whole game. Needs a test before DOS games are used under Gaseous; likely fix = a `gaseous` host
-  profile that keeps the game under a skipped path.
+- **Threads need HTTPS.** Gaseous's COOP/COEP headers only count over HTTPS (or `localhost`); on plain `http://`
+  threaded cores (PSP, DOSBox Pure, CD32/CDTV, YabaSanshiro) refuse to start with a message.
+- **DOSBox Pure** starts on Gaseous's per-game `/BOOTUP.BAT` (it overrides `startGame`), with the page's file system
+  as C:. Our launch hints don't apply. The game zip keeps its own name, which Gaseous's sync skips, so only files the
+  game writes are uploaded (tested: the first sync sent only a `reconcile`).
+- **PS1 saves don't sync (Gaseous bug).** `String.fromCharCode(...saveFile)` on a 128 KB memory card throws
+  "Maximum call stack size exceeded" every 10 s. Stock EmulatorJS hits the same.
 - Seek indexes and DOS hints need their own folder (`EJS_seekIndexBase`, `EJS_dosLaunchBase`,
   [embedding.md §3.12](embedding.md#312-sidecars-indexes-and-hints-in-their-own-folder)); Gaseous has no place for them,
-  so run [`index-server.mjs`](server.md) next to it.
+  so run [`index-server.mjs`](server.md) next to it. Indexes only help once Gaseous answers `Range`.
 
 ## Retrom
 
@@ -104,7 +102,6 @@ so restoring works.
 
 ## Next steps (not built)
 
-- `gaseous` and `retrom` host profiles in `data/src/hostprofile.js` (detect from the game URL, save store off, notice
-  off), like the RomM profile.
-- Test installs: Gaseous in a throwaway container (needs MariaDB) to check saves, states and DOSBox Pure; Retrom the
-  same. Then propose the `Range` changes upstream.
+- `retrom` host profile in `data/src/hostprofile.js` (detect from the game URL, save store off, notice off), like the
+  `gaseous` one.
+- Retrom test install. Then the `Range` changes could be proposed upstream to both.

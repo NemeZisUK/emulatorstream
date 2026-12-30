@@ -28,6 +28,22 @@ check("EJS_host case", detectHost({ host: "RomM" }) === "romm");
 check("EJS_host none turns detection off", detectHost({ host: "none", gameUrl: ROMM_URL, gameId: 1 }) === null);
 check("EJS_host unknown -> none", detectHost({ host: "other", gameUrl: ROMM_URL, gameId: 1 }) === null);
 
+// Gaseous Server game URLs (rom and rom group, API v1.0/v1.1)
+const GASEOUS_URL = "/api/v1.1/Games/3/roms/5/Mortal%20Kombat%203%20(USA).zip";
+check("gaseous rom url", detectHost({ gameUrl: GASEOUS_URL }) === "gaseous");
+check("gaseous rom group url", detectHost({ gameUrl: "/api/v1.1/Games/12/romgroup/4/Final%20Fantasy%20VII.zip" }) === "gaseous");
+check("gaseous v1.0 url", detectHost({ gameUrl: "https://gs.example/api/v1.0/Games/1/roms/2/x.chd" }) === "gaseous");
+check("gaseous id not a number -> none", detectHost({ gameUrl: "/api/v1.1/Games/x/roms/2/y" }) === null);
+check("EJS_host gaseous", detectHost({ host: "Gaseous" }) === "gaseous");
+{
+    const c = { gameUrl: GASEOUS_URL };
+    const p = applyHostProfile(c);
+    check("gaseous profile", p === HOST_PROFILES.gaseous);
+    check("gaseous threads when needed", p.threadsWhenNeeded === true);
+    check("gaseous store none", c.saveStorage === "none" && c.saveNotice === false && c.autoSaveState === false, c);
+    check("gaseous no romm extras", !p.romInfo && !p.dosLaunch && !p.reloadForIsolation);
+}
+
 // defaults
 {
     const c = { gameUrl: ROMM_URL, gameId: 1 };

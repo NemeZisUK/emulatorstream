@@ -5,7 +5,9 @@
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
     // Its nginx isolates /rom/<id>/ejs only on a full page load, not after in-app navigation from the game page
-    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave }
+    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave },
+    // Gaseous Server 2.x: syncs saves/states itself; sets EJS_threads from cores.json, which our release doesn't ship
+    gaseous: { name: "gaseous", ownSaves: true, threadsWhenNeeded: true }
 };
 
 /**
@@ -214,6 +216,7 @@ export function detectHost(config = {}) {
     }
     const url = typeof config.gameUrl === "string" ? config.gameUrl : "";
     if (config.gameId != null && /\/api\/roms\/\d+\/content\//.test(url)) return "romm";
+    if (/\/api\/v1(?:\.\d+)?\/Games\/\d+\/(?:roms|romgroup)\/\d+\//.test(url)) return "gaseous";
     return null;
 }
 
