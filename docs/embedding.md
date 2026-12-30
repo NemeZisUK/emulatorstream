@@ -51,6 +51,16 @@ with `check-install.mjs`, switch, and go back if needed. Things that behave diff
 - Cores that need threads (PSP, DOSBox Pure, Amiga CD32/CDTV, YabaSanshiro, 3DS) need a cross-origin isolated page (§4.3).
 - Game zips are streamed or mounted member by member instead of being unpacked in JavaScript. 7z and RAR/RAR5 are unpacked in memory.
 
+### Hosts written for EmulatorJS 4.2
+
+EmulatorJS 4.3 moved the menus and UI helpers from the emulator object to `EJS_emulator.frontend`. Pages written
+for 4.2 that read them from `EJS_emulator` (for example `controlMenu`, `settings`, `changeSettingOption`,
+`checkGamepadInputs`, `elements`; Retrom's web client uses these) still find them there: the old names forward to
+the frontend (`data/src/legacyapi.js` lists them). New code should use `EJS_emulator.frontend`.
+
+The player's root element is its own stacking context (`isolation: isolate`), so its layers (the canvas has
+`z-index: 1`) stay under the page's own overlays, as with 4.2.
+
 ## 3. Settings
 
 Set these as globals before `loader.js` runs (they are read once the emulator script has loaded, so a host may still set
@@ -166,7 +176,7 @@ client.
 
 | Global | Default | Value |
 |---|---|---|
-| `EJS_host` | auto | Host profile name (`"romm"`, `"gaseous"`, `"none"` = off). Auto-detected for RomM and Gaseous Server from their game URLs. A profile fills in defaults (save storage, threads, BIOS list, index/hint folders); anything the page sets itself wins. |
+| `EJS_host` | auto | Host profile name (`"romm"`, `"gaseous"`, `"retrom"`, `"none"` = off). Auto-detected for RomM, Gaseous Server and Retrom from their game URLs. A profile fills in defaults (save storage, threads, BIOS list, index/hint folders); anything the page sets itself wins. |
 
 ### 3.9 Player look and controls (EmulatorJS)
 

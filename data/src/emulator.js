@@ -28,6 +28,7 @@ import { hleSwitch, forceBuiltin, gameRegions, regionCheck, biosSummary } from "
 import { buildPatchList, pickPatch, patchSupport, matchState, patchPath, patchSourceCrc, crc32, formatOf, pickerRows, patchSummary, NONE_ID as PATCH_NONE, REASON_TEXT as PATCH_REASON } from "./patches.js";
 import * as CONSTS from "./consts.js";
 import { applyHostProfile, romHints, wrapPureSave, reloadForIsolation, clearIsolationReload } from "./hostprofile.js";
+import { forwardLegacyMembers } from "./legacyapi.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
 import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
@@ -357,6 +358,7 @@ class EmulatorJS {
         this.muted = false;
         this.paused = true;
         this.frontend = new EJS_Frontend(this, element);
+        forwardLegacyMembers(this, () => this.frontend);
         this.frontend.applyTheme();
         this.config.alignStartButton = (typeof this.config.alignStartButton === "string") ? this.config.alignStartButton : "bottom";
         this.config.backgroundColor = (typeof this.config.backgroundColor === "string") ? this.config.backgroundColor : "rgb(51, 51, 51)";
