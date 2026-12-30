@@ -304,7 +304,7 @@
     {
         "name": "prboom",
         "override": true,
-        "extensions": ["wad", "iwad", "pwad", "pk3", "ipk3", "lmp", "zip", "7z", "rar"],
+        "extensions": ["wad", "iwad", "pwad", "pk3", "ipk3", "lmp", "m3u", "zip", "7z", "rar"],
         "makeoptions": {
             "arguments": ["HAVE_THREADS=0"]
         },
