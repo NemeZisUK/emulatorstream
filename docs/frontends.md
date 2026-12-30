@@ -149,5 +149,6 @@ What the page expects from a 3.x player, and what the `linuxserver` profile does
 (profile: start on load); `EJS_onGameStart` clicks `[data-btn="fullscreen"]` (profile: our fullscreen button carries
 that attribute); Back calls `Module._cmd_savefiles()` outside a `try` (profile: a `Module` object whose
 `_cmd_savefiles` stores our saves); stock game lists name a BIOS for every system (profile: a BIOS URL that fails is
-skipped). Tested: Mega Drive zip + `.md`, PS1 CHD streamed by Range, Back to the list, state slot and save kept across a
+skipped). Tested: Mega Drive zip + `.md`, PS1 CHD streamed by Range, Doom `.WAD` + IWAD zips on PrBoom (an add-on with an
+IWAD named as its `bios`), Back to the list, state slot and save kept across a
 relaunch, isolated over `localhost`.

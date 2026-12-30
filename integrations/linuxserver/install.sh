@@ -138,7 +138,7 @@ configs_js() {
 const fs = require("fs");
 const path = require("path");
 const MAP = { "3do": "3do", arcade: "mame2003_plus", atari2600: "atari2600", atari5200: "atari5200", atari7800: "atari7800",
-    colecovision: "coleco", gb: "gb", gba: "gba", gbc: "gb", jaguar: "jaguar", lynx: "lynx", msx: "msx", n64: "n64",
+    colecovision: "coleco", doom: "doom", gb: "gb", gba: "gba", gbc: "gb", jaguar: "jaguar", lynx: "lynx", msx: "msx", n64: "n64",
     nds: "nds", nes: "nes", ngp: "ngp", odyssey2: "odyssey2", pce: "pce", psx: "psx", sega32x: "sega32x",
     segaCD: "segaCD", segaGG: "segaGG", segaMD: "segaMD", segaMS: "segaMS", segaSaturn: "segaSaturn",
     segaSG: "genesis_plus_gx", snes: "snes", vb: "vb", vectrex: "vectrex", ws: "ws" };

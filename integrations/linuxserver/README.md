@@ -17,7 +17,7 @@ one use the tag `1.9.2-ls173`.
 
 | | The frontend's own players | With EmulatorStream.js |
 |---|---|---|
-| Which player | most systems on its built-in RetroArch web player (`"emulator": "libretro-..."`), 3DO and 32X on EmulatorJS 3.1.6 | EmulatorStream.js for every system we have a core for (all but Doom) |
+| Which player | most systems on its built-in RetroArch web player (`"emulator": "libretro-..."`), 3DO and 32X on EmulatorJS 3.1.6 | EmulatorStream.js for every system in the frontend, Doom included |
 | Discs (CHD) | whole file downloaded | **streamed**: nginx answers `Range`, the game starts after a few hundred KB, **no copy kept** |
 | Zips, cartridges | whole file | whole file (small), no copy kept |
 | Saves and states | in the browser | in the browser, per game; save state slots with thumbnails |
@@ -40,7 +40,7 @@ rewrite the game entries, not the defaults).
 |---|---|---|---|---|
 | `arcade` | `mame2003_plus` (MAME 2003-Plus sets, as before) | | `segaSG` | `genesis_plus_gx` |
 | `colecovision` | `coleco` | | `gbc` | `gb` |
-| `doom` | not switched (no PrBoom core here) | | everything else | same name (`nes`, `psx`, `segaMD`, `n64`, ...) |
+| `doom` | `doom` (PrBoom, current libretro build) | | everything else | same name (`nes`, `psx`, `segaMD`, `n64`, ...) |
 
 Systems you add later (for example after "Download default files"): run `install.sh configs` again.
 
@@ -123,7 +123,10 @@ reverse proxy with HTTPS they work.
 
 - **Multi-disc games** named `<game>.disk1`, `.disk2` (the frontend's own scheme) weren't tested; single CHDs with
   their real extension were.
-- **Doom** stays on the RetroArch web player (no PrBoom core in EmulatorStream.js).
+- **Doom add-ons** (PWADs such as No Rest for the Living or Sewers) need the game they add to. The stock Doom list
+  names `prboom.wad` as its BIOS, which isn't a game, so an add-on stops with "IWAD missing". Put the game's IWAD in
+  `/data/doom/bios/` (for example `DOOM2.WAD`) and give the add-on's entry in `/data/config/doom.json` its own
+  `"bios": "DOOM2.WAD"`. Full games (`.wad`, or zips holding one) need nothing extra.
 - **Exit:** Back (browser or our Exit button) returns to the game list, as before. The frontend turns its own keyboard
   shortcuts off while a game runs.
 
