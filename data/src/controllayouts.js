@@ -3,6 +3,10 @@
 
 export const LAYOUT_VERSION = 1;
 
+// Layouts changed after release: saved maps equal to an older default of the same layout move to the new one
+export const LAYOUT_REVISIONS = { "doom": 2 };
+export const layoutVersion = (key) => LAYOUT_REVISIONS[key] || LAYOUT_VERSION;
+
 const LEFT = "BUTTON_3", BOTTOM = "BUTTON_1", RIGHT = "BUTTON_2", TOP = "BUTTON_4";
 const LB = "LEFT_TOP_SHOULDER", RB = "RIGHT_TOP_SHOULDER", LT = "LEFT_BOTTOM_SHOULDER", RT = "RIGHT_BOTTOM_SHOULDER";
 const START = "START", SELECT = "SELECT", L3 = "LEFT_STICK", R3 = "RIGHT_STICK";
@@ -199,20 +203,20 @@ export const LAYOUTS = {
     "atari5200": retropad(),
     // fake-08: O = bottom, X = right, Start = pause menu
     "pico8": [[0, "O", "x", BOTTOM], [8, "X", "c", RIGHT], [3, "PAUSE", "enter", START], ...DPAD],
-    // prboom's classic gamepad actions on a modern pad: fire on RT, use on the bottom button (also menu OK),
-    // strafe on the right button (also menu back), left stick moves + strafes, right stick turns + looks;
-    // keyboard: arrows or WASD, Ctrl fire, Space use, Tab map
+    // prboom "Gamepad Modern" device (our core patch 0002): twin-stick, no vertical look, RT fire, LT run, A use.
+    // The keyboard and mouse go straight to the core (WASD + mouse, 1-9, E/Space use); these keys are the fallback
+    // when Direct Keyboard Input is off.
     "doom": [
-        [9, "FIRE", "ctrl", RT], [8, "USE / OK", "space", BOTTOM], [0, "STRAFE / BACK", "z", RIGHT], [1, "RUN", "shift", LT],
-        [12, "PREVIOUS WEAPON", "q", LEFT], [13, "NEXT WEAPON", "e", TOP],
-        [10, "STRAFE LEFT", "comma", LB], [11, "STRAFE RIGHT", "period", RB],
-        [14, "TOGGLE RUN", "caps lock", L3], [15, "180 TURN", "x", R3],
+        [13, "FIRE", "ctrl", RT], [12, "RUN", "shift", LT],
+        [0, "USE / OK", "space", BOTTOM], [8, "180 TURN / BACK", "x", RIGHT],
+        [1, "PREVIOUS WEAPON", "q", LEFT], [9, "NEXT WEAPON", "e", TOP],
+        [10, "PREVIOUS WEAPON (LB)", "", LB], [11, "NEXT WEAPON (RB)", "", RB],
+        [14, "ALWAYS RUN ON/OFF", "caps lock", L3], [15, "180 TURN", "", R3],
         [2, "MAP", "tab", SELECT], [3, "MENU", "enter", START],
         [4, "FORWARD", "up arrow", "DPAD_UP"], [5, "BACK", "down arrow", "DPAD_DOWN"],
         [6, "TURN LEFT", "left arrow", "DPAD_LEFT"], [7, "TURN RIGHT", "right arrow", "DPAD_RIGHT"],
         [19, "MOVE FORWARD", "w", "LEFT_STICK_Y:-1"], [18, "MOVE BACK", "s", "LEFT_STICK_Y:+1"],
-        [17, "STRAFE LEFT (STICK)", "a", "LEFT_STICK_X:-1"], [16, "STRAFE RIGHT (STICK)", "d", "LEFT_STICK_X:+1"],
-        [23, "LOOK UP", "i", "RIGHT_STICK_Y:-1"], [22, "LOOK DOWN", "k", "RIGHT_STICK_Y:+1"],
+        [17, "STRAFE LEFT", "a", "LEFT_STICK_X:-1"], [16, "STRAFE RIGHT", "d", "LEFT_STICK_X:+1"],
         [21, "TURN LEFT (STICK)", "j", "RIGHT_STICK_X:-1"], [20, "TURN RIGHT (STICK)", "l", "RIGHT_STICK_X:+1"]
     ],
     // atari800 core defaults (computer mode, and its 5200 mode)
@@ -264,6 +268,21 @@ export const LAYOUTS = {
     ]
 };
 
+// Earlier defaults per layout key, newest first
+const OLD_LAYOUTS = {
+    "doom": [[
+        [9, "FIRE", "ctrl", RT], [8, "USE / OK", "space", BOTTOM], [0, "STRAFE / BACK", "z", RIGHT], [1, "RUN", "shift", LT],
+        [12, "PREVIOUS WEAPON", "q", LEFT], [13, "NEXT WEAPON", "e", TOP],
+        [10, "STRAFE LEFT", "comma", LB], [11, "STRAFE RIGHT", "period", RB],
+        [14, "TOGGLE RUN", "caps lock", L3], [15, "180 TURN", "x", R3],
+        [2, "MAP", "tab", SELECT], [3, "MENU", "enter", START], ...DPAD,
+        [19, "MOVE FORWARD", "w", "LEFT_STICK_Y:-1"], [18, "MOVE BACK", "s", "LEFT_STICK_Y:+1"],
+        [17, "STRAFE LEFT (STICK)", "a", "LEFT_STICK_X:-1"], [16, "STRAFE RIGHT (STICK)", "d", "LEFT_STICK_X:+1"],
+        [23, "LOOK UP", "i", "RIGHT_STICK_Y:-1"], [22, "LOOK DOWN", "k", "RIGHT_STICK_Y:+1"],
+        [21, "TURN LEFT (STICK)", "j", "RIGHT_STICK_X:-1"], [20, "TURN RIGHT (STICK)", "l", "RIGHT_STICK_X:+1"]
+    ]]
+};
+
 /** Layout for a control scheme + core, or null (upstream map stays) */
 export function layoutFor(scheme, core) {
     if (typeof scheme !== "string") return null;
@@ -289,9 +308,10 @@ const isEmpty = (e) => !e || ((e.value === undefined || e.value === "" || e.valu
 
 /**
  * True when a saved control map is still upstream's default (never remapped): each saved player 1 button equals the
- * old default, players 2-4 hold nothing. toCode turns a key name or code into a key code.
+ * old default, players 2-4 hold nothing. toCode turns a key name or code into a key code. reference = the default
+ * player 1 map to compare with (upstream's unless given).
  */
-export function isUpstreamDefault(saved, toCode) {
+export function isUpstreamDefault(saved, toCode, reference = UPSTREAM_DEFAULT) {
     if (!saved || typeof saved !== "object") return false;
     const code = (v) => parseInt(toCode(v === undefined ? "" : v));
     let seen = 0;
@@ -305,7 +325,7 @@ export function isUpstreamDefault(saved, toCode) {
                 if (!isEmpty(e)) return false;
                 continue;
             }
-            const d = UPSTREAM_DEFAULT[id];
+            const d = reference[id];
             if (!d) { if (!isEmpty(e)) return false; continue; }
             if (!e || e.autofire || e.autoFireInterval) return false;
             if (code(e.value) !== code(d.value)) return false;
@@ -317,9 +337,14 @@ export function isUpstreamDefault(saved, toCode) {
 }
 
 /** Controls to use after loading saved settings: an untouched old default becomes the new layout */
-export function migrateControls(coreSpecific, defaults, layoutActive, toCode) {
+export function migrateControls(coreSpecific, defaults, layoutActive, toCode, layoutKey) {
     const saved = coreSpecific && coreSpecific.controlSettings;
-    if (!layoutActive || coreSpecific.controlLayout === LAYOUT_VERSION) return { controls: saved, migrated: false };
-    if (isUpstreamDefault(saved, toCode)) return { controls: JSON.parse(JSON.stringify(defaults)), migrated: true };
+    if (!layoutActive || coreSpecific.controlLayout === layoutVersion(layoutKey)) return { controls: saved, migrated: false };
+    const fresh = () => ({ controls: JSON.parse(JSON.stringify(defaults)), migrated: true });
+    if (isUpstreamDefault(saved, toCode)) return fresh();
+    for (const old of OLD_LAYOUTS[layoutKey] || []) {
+        const ref = buildDefaults({ buttons: old.map(([id, label, key, pad]) => ({ id, label, key, pad })) })[0];
+        if (isUpstreamDefault(saved, toCode, ref)) return fresh();
+    }
     return { controls: saved, migrated: false };
 }

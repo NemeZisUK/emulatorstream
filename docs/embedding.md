@@ -519,6 +519,19 @@ TNT or Plutonia when the host has no Doom II, never the other way round.
 From the page: `EJS_emulator.doomBoot` after start (`{ kind, iwad, loads, dehs, playlist, reasons }`), and the console
 logs the reasons as `[EJS DOOM]` lines.
 
+### 3.22 Leaving the game
+
+A game ends with the player's Exit button or when the core quits by itself (Doom's "Quit Game", a DOS program that
+ends). Either way the player syncs the saves and stops the core, so RetroArch's own menu never shows. Then:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `EJS_exitUrl` | none | Page to open after the game ends (the game list, the game's own page). |
+
+Without `EJS_exitUrl` the player goes Back when the page that opened it is on the same site, and otherwise stays on
+the "has exited" screen. Under RomM a core that quits runs RomM's own Quit button (it saves, then shows the game page);
+linuxserver/emulatorjs goes back to its game list.
+
 ## 4. Server checklist
 
 ### 4.1 Game files

@@ -1,0 +1,299 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index bc9b6a5..51f834c 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -236,6 +236,7 @@ static unsigned doom_devices[1];
+ /* Whether mouse active when using Gamepad */
+ dbool   mouse_on;
+ extern int autorun;
++extern dbool raven;
+ extern int wall_decals_enabled;   /* src/r_decal.c -- frontend toggle */
+ extern int dynlight_wall_falloff; /* src/r_dynlight.c -- frontend toggle */
+ /* Whether to search for IWADs on parent folders recursively */
+@@ -255,8 +256,8 @@ int     prboom_mmap_wads = 0;
+ /* Default deadzone: 15% */
+ static int analog_deadzone = (int)(0.15f * ANALOG_RANGE);
+ 
+-#define RETROPAD_CLASSIC RETRO_DEVICE_JOYPAD
+-#define RETROPAD_MODERN  RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 2)
++#define RETROPAD_MODERN  RETRO_DEVICE_JOYPAD
++#define RETROPAD_CLASSIC RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
+ 
+ // (number of gamepad buttons) + 1
+ #define MAX_BUTTON_BINDS 17
+@@ -313,46 +314,53 @@ static gamepad_layout_t gp_classic = { // Based on PS1 Doom Port!
+ 	16,
+ };
+ 
+-static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collection
++/* Doom "Gamepad Modern" layout (twin-stick, no vertical look):
++ *   Left stick : Move / Strafe      Right stick X: Turn
++ *   R2 Fire, L2 Run (hold), L3 Always Run on/off, R3 180 Turn
++ *   B (bottom) Use / OK, A (right) 180 Turn / Back
++ *   Y (left) / L1 Previous Weapon, X (top) / R1 Next Weapon
++ *   D-pad move / turn (menus, automap), Select Automap, Start Menu
++ */
++static gamepad_layout_t gp_modern = {
+ 	{
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "D-Pad Left" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,     "D-Pad Up" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,   "D-Pad Down" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT,  "D-Pad Right" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,      "Show Last Message" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Next Weapon" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Previous Weapon" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Use" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Quick Load" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Quick Save" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "Turn Left" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP,     "Move Forward" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,   "Move Back" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT,  "Turn Right" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,      "Use / OK" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "180 Turn / Back" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Next Weapon" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Previous Weapon" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Previous Weapon" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Next Weapon" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,     "Run" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,     "Fire" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Toggle Run" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Always Run On/Off" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,     "180 Turn" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Show/Hide Map" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START,  "Show/Hide Menu" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Automap" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START,  "Menu" },
+ 		{ 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Strafe" },
+ 		{ 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Move" },
+ 		{ 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Turn" },
+ 		{ 0 },
+ 	},
+-	{	// gamekey,             menukey
+-		{ &key_enter,           &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_B
+-		{ &key_use,             &key_menu_enter },     // RETRO DEVICE_ID_JOYPAD_Y
+-		{ &key_map,             &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_SELECT
+-		{ &key_menu_escape,     &key_menu_escape },    // RETRO_DEVICE_ID_JOYPAD_START
+-		{ &key_map_up,          &key_menu_up },        // RETRO_DEVICE_ID_JOYPAD_UP
+-		{ &key_map_down,        &key_menu_down },      // RETRO_DEVICE_ID_JOYPAD_DOWN
+-		{ &key_map_left,        &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_LEFT
+-		{ &key_map_right,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_RIGHT
+-		{ &key_weaponcycleup,   &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_A
+-		{ &key_weaponcycledown, &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_X
+-		{ &key_quickload,       &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_L1
+-		{ &key_quicksave,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_R1
+-		{ &key_speed,           &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_L2
+-		{ &key_fire,            &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_R2
+-		{ &key_autorun,         &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_L3
+-		{ &key_reverse,         &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_R3
++	{	// gamekey,             menukey      (indexed by RETRO_DEVICE_ID_JOYPAD)
++		{ &key_use,             &key_menu_enter },     // B
++		{ &key_weaponcycledown, &key_menu_backspace }, // Y
++		{ &key_map,             &key_menu_backspace }, // SELECT
++		{ &key_menu_escape,     &key_menu_escape },    // START
++		{ &key_up,              &key_menu_up },        // UP
++		{ &key_down,            &key_menu_down },      // DOWN
++		{ &key_left,            &key_menu_left },      // LEFT
++		{ &key_right,           &key_menu_right },     // RIGHT
++		{ &key_reverse,         &key_menu_backspace }, // A
++		{ &key_weaponcycleup,   &key_menu_enter },     // X
++		{ &key_weaponcycledown, &key_menu_left },      // L1
++		{ &key_weaponcycleup,   &key_menu_right },     // R1
++		{ &key_speed,           &key_menu_backspace }, // L2
++		{ &key_fire,            &key_menu_enter },     // R2
++		{ &key_autorun,         &key_menu_enter },     // L3
++		{ &key_reverse,         &key_menu_backspace }, // R3
+ 	},
+ 	16,
+ };
+@@ -1294,7 +1302,7 @@ void retro_set_environment(retro_environment_t cb)
+ {
+    static bool libretro_supports_option_categories = false;
+    static const struct retro_controller_description port[] = {
+-		{ "Doom Gamepad Modern (OG Xbox Doom 3)", RETROPAD_MODERN },
++		{ "Doom Gamepad Modern (twin-stick)", RETROPAD_MODERN },
+ 		{ "Doom Gamepad Classic (PS1)", RETROPAD_CLASSIC },
+ 		{ "Doom RetroKeyboard/Mouse", RETRO_DEVICE_KEYBOARD },
+ 		{ 0 },
+@@ -5143,7 +5151,7 @@ static void process_gamepad_right_analog(bool pressed_y, bool pressed_l2)
+                          * analog_turn_speed * TICRATE / (float)tic_vars.fps;
+ 	}
+ 
+-	if (rsy < -analog_deadzone || rsy > analog_deadzone)
++	if (raven && (rsy < -analog_deadzone || rsy > analog_deadzone))
+ 	{
+ 		extern dbool raven;
+ 		extern dbool movement_mouselook;
+@@ -5176,59 +5184,11 @@ static void process_gamepad_right_analog(bool pressed_y, bool pressed_l2)
+ 		D_PostEvent(&event_mouse);
+ }
+ 
+-static void
+-process_input(void)
++static void process_keyboard(void)
+ {
+-   int port;
+    unsigned i;
+-   int mx, my;
+    bool new_input_kb[117];
+-   int16_t ret = 0;
+-
+-   for (port = 0; port < MAX_PADS; port++)
+-   {
+-      if (!input_state_cb)
+-         break;
+ 
+-      switch (doom_devices[port])
+-      {
+-		case RETROPAD_CLASSIC:
+-         if (libretro_supports_bitmasks)
+-            ret = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+-         else
+-         {
+-            unsigned i;
+-            for (i = 0; i < gp_classic.num_buttons; i++)
+-               if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i))
+-                  ret |= (1 << i);
+-         }
+-         {
+-            extern dbool heretic, hexen;
+-            gamepad_layout_t *gp = hexen   ? &gp_hexen_classic :
+-                                   heretic ? &gp_heretic_classic : &gp_classic;
+-            process_gamepad_buttons(ret, gp->num_buttons, gp->action_lut);
+-         }
+-			break;
+-		case RETROPAD_MODERN:
+-         if (libretro_supports_bitmasks)
+-            ret = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+-         else
+-         {
+-            unsigned i;
+-            for (i = 0; i < gp_modern.num_buttons; i++)
+-               if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i))
+-                  ret |= (1 << i);
+-         }
+-         {
+-            extern dbool heretic, hexen;
+-            gamepad_layout_t *gp = hexen   ? &gp_hexen_modern :
+-                                   heretic ? &gp_heretic_modern : &gp_modern;
+-            process_gamepad_buttons(ret, gp->num_buttons, gp->action_lut);
+-         }
+-			process_gamepad_left_analog();
+-			process_gamepad_right_analog(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y), ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2));
+-			break;
+-      case RETRO_DEVICE_KEYBOARD:
+          {
+             /* Keyboard Input */
+ 
+@@ -5280,6 +5240,7 @@ process_input(void)
+                         case RETROK_s: sec = key_down;        break;
+                         case RETROK_a: sec = key_strafeleft;  break;
+                         case RETROK_d: sec = key_straferight; break;
++                        case RETROK_e: sec = raven ? 0 : key_use; break;
+                         default: break;
+                      }
+                      if (sec)
+@@ -5297,6 +5258,62 @@ process_input(void)
+                old_input_kb[i] = new_input_kb[i];
+             }
+          }
++}
++
++static void
++process_input(void)
++{
++   int port;
++   unsigned i;
++   int mx, my;
++   int16_t ret = 0;
++
++   for (port = 0; port < MAX_PADS; port++)
++   {
++      if (!input_state_cb)
++         break;
++
++      switch (doom_devices[port])
++      {
++		case RETROPAD_CLASSIC:
++         if (libretro_supports_bitmasks)
++            ret = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
++         else
++         {
++            unsigned i;
++            for (i = 0; i < gp_classic.num_buttons; i++)
++               if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i))
++                  ret |= (1 << i);
++         }
++         {
++            extern dbool heretic, hexen;
++            gamepad_layout_t *gp = hexen   ? &gp_hexen_classic :
++                                   heretic ? &gp_heretic_classic : &gp_classic;
++            process_gamepad_buttons(ret, gp->num_buttons, gp->action_lut);
++         }
++			break;
++		case RETROPAD_MODERN:
++         if (libretro_supports_bitmasks)
++            ret = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
++         else
++         {
++            unsigned i;
++            for (i = 0; i < gp_modern.num_buttons; i++)
++               if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i))
++                  ret |= (1 << i);
++         }
++         {
++            extern dbool heretic, hexen;
++            gamepad_layout_t *gp = hexen   ? &gp_hexen_modern :
++                                   heretic ? &gp_heretic_modern : &gp_modern;
++            process_gamepad_buttons(ret, gp->num_buttons, gp->action_lut);
++         }
++			process_gamepad_left_analog();
++			process_gamepad_right_analog(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y), ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2));
++			process_keyboard();
++			break;
++      case RETRO_DEVICE_KEYBOARD:
++         process_keyboard();
+          break;
+       }
+    }
+@@ -5315,16 +5332,32 @@ process_input(void)
+       if (mx || my)
+       {
+          event_mouse.data2 = mx * 4;
+-         event_mouse.data3 = my * 4;
++         event_mouse.data3 = raven ? my * 4 : 0;
+       }
+ 
+-      if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT))
+-         event_mouse.data1 = 1;
+-      if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT))
+-         event_mouse.data1 = 2;
+-      if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) &&
+-            input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT))
+-         event_mouse.data1 = 3;
++      {
++         static bool old_rmb;
++         static int rmb_key;
++         bool lmb = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0;
++         bool rmb = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
++
++         if (raven)
++            event_mouse.data1 = (lmb ? 1 : 0) | (rmb ? 2 : 0);
++         else
++         {
++            event_mouse.data1 = lmb ? 1 : 0;
++            if (rmb != old_rmb)
++            {
++               event_t ev = {0};
++               if (rmb)
++                  rmb_key = menuactive ? key_menu_backspace : key_use;
++               ev.type  = rmb ? ev_keydown : ev_keyup;
++               ev.data1 = rmb_key;
++               D_PostEvent(&ev);
++            }
++            old_rmb = rmb;
++         }
++      }
+ 
+       D_PostEvent(&event_mouse);
+ 

@@ -33,7 +33,7 @@ import { applyHostProfile, romHints, wrapPureSave, reloadForIsolation, clearIsol
 import { forwardLegacyMembers } from "./legacyapi.js";
 import { parseDosLaunch, buildDosc, launchNames, describeHint } from "./doslaunch.js";
 import { seekIndexSidecar, dosLaunchSidecar, fetchSidecarJson } from "./sidecar.js";
-import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, LAYOUT_VERSION } from "./controllayouts.js";
+import { layoutFor, buildDefaults, migrateControls, UPSTREAM_DEFAULT, layoutVersion } from "./controllayouts.js";
 import { detectPad } from "./padinfo.js";
 import { UI_PREF_IDS } from "./theme.js";
 import { mouseSupport } from "./mousemode.js";
@@ -2152,6 +2152,7 @@ class EmulatorJS {
             ...(this.cheevos ? this.cheevos.moduleHooks() : {}),
             noInitialRun: true,
             onRuntimeInitialized: null,
+            EJS_onCoreShutdown: () => this.onCoreShutdown(),
             arguments: [],
             preRun: [],
             postRun: [],
@@ -2162,11 +2163,13 @@ class EmulatorJS {
                 if (this.debug) {
                     console.log(msg);
                 }
+                this.watchCoreLog(msg);
             },
             printErr: (msg) => {
                 if (this.debug) {
                     console.log(msg);
                 }
+                this.watchCoreLog(msg);
             },
             totalDependencies: 0,
             locateFile: function (fileName) {
@@ -3892,9 +3895,42 @@ class EmulatorJS {
         return !first;
     }
     /** Which layout the default controls come from: { layout, version, buttons: [{id, label, key, pad}] } */
+    /** A core that quits by itself (Doom "Quit Game", a DOS program ending) ends the game instead of showing RetroArch's menu */
+    watchCoreLog(msg) {
+        if (typeof msg === "string" && msg.includes("[Environ] SHUTDOWN")) this.onCoreShutdown();
+    }
+    /** Called by RetroArch patch 0006 (or the log line above, for cores built before it) */
+    onCoreShutdown() {
+        if (this.coreShutDown || !this.started) return;
+        this.coreShutDown = true;
+        if (this.debug) console.log("[EmulatorStream] core shut down, exiting");
+        if (this.frontend.canvas) this.frontend.canvas.style.visibility = "hidden";
+        setTimeout(() => {
+            const host = this.hostProfile;
+            if (host && typeof host.quit === "function" && host.quit(this)) return;
+            this.frontend.exitGame();
+        }, 0);
+    }
+    /** After an exit: go to EJS_exitUrl, the host's page (RomM: the game page) or Back to the same-site page that opened the player */
+    leaveAfterExit(win = window) {
+        const host = this.hostProfile;
+        // linuxserver goes Back in its own exit hook (prepareLegacyPage)
+        if (host && host.legacyPage) return false;
+        const url = this.config.exitUrl || (host && typeof host.exitUrl === "function" ? host.exitUrl(win) : null);
+        let back = false;
+        if (!url) {
+            try {
+                back = win.top === win && !!win.document.referrer && new URL(win.document.referrer).origin === win.location.origin && win.history.length > 1;
+            } catch (e) {}
+        }
+        if (!url && !back) return false;
+        const go = () => (url ? win.location.assign(url) : win.history.back());
+        Promise.race([this.finishSaves(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}).then(() => setTimeout(go, 300));
+        return true;
+    }
     controlLayoutInfo() {
         const l = this.controlLayout;
-        return { layout: l ? l.key : null, version: l ? LAYOUT_VERSION : null, buttons: l ? l.buttons.map(b => ({ ...b })) : [] };
+        return { layout: l ? l.key : null, version: l ? layoutVersion(l.key) : null, buttons: l ? l.buttons.map(b => ({ ...b })) : [] };
     }
     getControlScheme() {
         if (this.config.controlScheme && typeof this.config.controlScheme === "string") {
@@ -4341,7 +4377,7 @@ class EmulatorJS {
             settings: this.frontend.settings,
             cheats: this.cheats
         }
-        if (this.controlLayout) coreSpecific.controlLayout = LAYOUT_VERSION;
+        if (this.controlLayout) coreSpecific.controlLayout = layoutVersion(this.controlLayout.key);
         const ejs_settings = {
             volume: this.volume,
             muted: this.muted
@@ -4410,7 +4446,7 @@ class EmulatorJS {
             try {
                 coreSpecific = JSON.parse(coreSpecific);
                 if (!(coreSpecific.controlSettings instanceof Object) || !(coreSpecific.settings instanceof Object) || !Array.isArray(coreSpecific.cheats)) return;
-                const ctl = migrateControls(coreSpecific, this.defaultControllers, !!this.controlLayout, (v) => this.keyLookup(v));
+                const ctl = migrateControls(coreSpecific, this.defaultControllers, !!this.controlLayout, (v) => this.keyLookup(v), this.controlLayout && this.controlLayout.key);
                 this.controls = ctl.controls;
                 if (ctl.migrated) {
                     this.setupKeys();

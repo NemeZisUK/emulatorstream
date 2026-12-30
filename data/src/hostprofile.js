@@ -5,7 +5,7 @@
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
     // Its nginx isolates /rom/<id>/ejs only on a full page load, not after in-app navigation from the game page
-    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave },
+    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave, quit: rommQuit, exitUrl: rommExitUrl },
     // Gaseous Server 2.x: syncs saves/states itself; sets EJS_threads from cores.json, which our release doesn't ship
     gaseous: { name: "gaseous", ownSaves: true, threadsWhenNeeded: true },
     // Retrom: syncs saves/states itself; restores a save by writing it back to the path it was uploaded from
@@ -36,6 +36,40 @@ export function prepareLegacyPage(ejs, win = typeof window !== "undefined" ? win
     ejs.on("exit", () => {
         if (win.location && win.location.hash === "#game" && win.history) win.history.back();
     });
+}
+
+// RomM's Quit button in the player's menu bar: the exit-arrow icon (same as our own hidden Exit button, so `skip`
+// takes ours out). It flushes the save, then shows the game page.
+const ROMM_QUIT_ICON = "9.999939 12 L 21 12";
+export function findRommQuitButton(doc, skip = []) {
+    const bar = doc && typeof doc.querySelector === "function" ? doc.querySelector(".ejs_menu_bar") : null;
+    if (!bar) return null;
+    const found = Array.from(bar.querySelectorAll(".ejs_menu_button")).filter(b => {
+        if (skip.includes(b)) return false;
+        const paths = b.querySelectorAll("path");
+        return Array.from(paths).some(p => String(p.getAttribute("d") || "").includes(ROMM_QUIT_ICON));
+    });
+    return found.length ? found[found.length - 1] : null;
+}
+
+/** The game page a RomM player was opened from: /rom/<id>/ejs → /rom/<id> */
+export function rommExitUrl(win = typeof window !== "undefined" ? window : null) {
+    const m = win && win.location ? /^(.*\/rom\/[^/]+)\/ejs\/?$/.exec(win.location.pathname) : null;
+    return m ? m[1] : null;
+}
+
+/** A core that quit by itself under RomM: sync the save, then run RomM's own Quit. False when its button isn't there */
+export function rommQuit(ejs, doc = typeof document !== "undefined" ? document : null) {
+    const bar = ejs.frontend && ejs.frontend.elements && ejs.frontend.elements.bottomBar;
+    const button = findRommQuitButton(doc, (bar && bar.exit) || []);
+    if (!button) return false;
+    try {
+        if (ejs.started && ejs.gameManager) ejs.gameManager.saveSaveFiles();
+    } catch (e) {
+        console.warn("[EJS SAVES] Save before RomM quit failed", e);
+    }
+    button.click();
+    return true;
 }
 
 /**

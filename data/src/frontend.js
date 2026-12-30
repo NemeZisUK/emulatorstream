@@ -1032,6 +1032,19 @@ class EJS_Frontend {
         }
     }
     //creates a full box popup.
+    /** Ends the game: "has exited" screen, the exit event (saves synced, core stopped), then back to the host page. Runs once. */
+    exitGame() {
+        if (this.exited) return;
+        this.exited = true;
+        this.createPopup(this.ejs.es_name + " has exited", {});
+        setTimeout(() => {
+            try {
+                this.ejs.callEvent("exit");
+            } finally {
+                this.ejs.leaveAfterExit();
+            }
+        }, 20);
+    }
     createPopup(popupTitle, buttons, hidden) {
         if (!hidden) this.closePopup();
         const popup = this.ejs.createElement("div");
@@ -1594,17 +1607,11 @@ class EJS_Frontend {
 
                 this.ejs.addEventListener(submit, "click", (e) => {
                     popups[0].remove();
-                    const body = this.createPopup(this.ejs.es_name + " has exited", {});
-                    setTimeout(() => {
-                        this.ejs.callEvent("exit");
-                    }, 20);
+                    this.exitGame();
                 })
                 setTimeout(this.menu.close.bind(this), 20);
             } else {
-                const body = this.createPopup(this.ejs.es_name + " has exited", {});
-                setTimeout(() => {
-                    this.ejs.callEvent("exit");
-                }, 20);
+                this.exitGame();
             }
         });
 

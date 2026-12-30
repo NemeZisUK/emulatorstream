@@ -886,15 +886,15 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | Button | Keyboard | Gamepad |
 |---|---|---|
 | FIRE | `ctrl` | RT / R2 |
-| USE / OK | `space` | A / ✕ (bottom) |
-| STRAFE / BACK | `z` | B / ○ (right) |
 | RUN | `shift` | LT / L2 |
+| USE / OK | `space` | A / ✕ (bottom) |
+| 180 TURN / BACK | `x` | B / ○ (right) |
 | PREVIOUS WEAPON | `q` | X / □ (left) |
 | NEXT WEAPON | `e` | Y / △ (top) |
-| STRAFE LEFT | `comma` | LB / L1 |
-| STRAFE RIGHT | `period` | RB / R1 |
-| TOGGLE RUN | `caps lock` | L3 |
-| 180 TURN | `x` | R3 |
+| PREVIOUS WEAPON (LB) |  | LB / L1 |
+| NEXT WEAPON (RB) |  | RB / R1 |
+| ALWAYS RUN ON/OFF | `caps lock` | L3 |
+| 180 TURN |  | R3 |
 | MAP | `tab` | Back / View / Share |
 | MENU | `enter` | Start / Menu |
 | FORWARD | `up arrow` | D-pad up |
@@ -903,10 +903,8 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | TURN RIGHT | `right arrow` | D-pad right |
 | MOVE FORWARD | `w` | Left stick up |
 | MOVE BACK | `s` | Left stick down |
-| STRAFE LEFT (STICK) | `a` | Left stick left |
-| STRAFE RIGHT (STICK) | `d` | Left stick right |
-| LOOK UP | `i` | Right stick up |
-| LOOK DOWN | `k` | Right stick down |
+| STRAFE LEFT | `a` | Left stick left |
+| STRAFE RIGHT | `d` | Left stick right |
 | TURN LEFT (STICK) | `j` | Right stick left |
 | TURN RIGHT (STICK) | `l` | Right stick right |
 

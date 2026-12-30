@@ -1,6 +1,6 @@
 // Unit tests for the per-system controller layouts (data/src/controllayouts.js).
 // node tools/emulatorstream/test-controllayouts.mjs
-import { LAYOUTS, LAYOUT_VERSION, UPSTREAM_DEFAULT, layoutFor, buildDefaults, isUpstreamDefault, migrateControls } from "../../data/src/controllayouts.js";
+import { LAYOUTS, LAYOUT_VERSION, UPSTREAM_DEFAULT, layoutFor, buildDefaults, isUpstreamDefault, migrateControls, layoutVersion } from "../../data/src/controllayouts.js";
 import { cores } from "../../data/src/consts.js";
 
 let pass = 0, fail = 0;
@@ -131,10 +131,33 @@ check("msx menu order", layoutFor("msx", "bluemsx").buttons[0].label === "BUTTON
 check("x68000 A bottom", pad("x68000", "px68k", "A") === "BUTTON_1" && id("x68000", "px68k", "A") === 8);
 check("dos retropad", pad("dos", "dosbox_pure", "B") === "BUTTON_1" && pad("dos", "dosbox_pure", "A") === "BUTTON_2");
 // Doom keeps the PC game's keys: Shift runs, Tab shows the map
-check("doom fire RT ctrl", pad("doom", "prboom", "FIRE") === "RIGHT_BOTTOM_SHOULDER" && keyOf("doom", "prboom", "FIRE") === "ctrl" && id("doom", "prboom", "FIRE") === 9);
-check("doom use bottom", pad("doom", "prboom", "USE / OK") === "BUTTON_1" && id("doom", "prboom", "USE / OK") === 8);
+check("doom fire RT = R2", pad("doom", "prboom", "FIRE") === "RIGHT_BOTTOM_SHOULDER" && keyOf("doom", "prboom", "FIRE") === "ctrl" && id("doom", "prboom", "FIRE") === 13);
+check("doom run LT = L2", pad("doom", "prboom", "RUN") === "LEFT_BOTTOM_SHOULDER" && id("doom", "prboom", "RUN") === 12);
+check("doom use bottom = B", pad("doom", "prboom", "USE / OK") === "BUTTON_1" && id("doom", "prboom", "USE / OK") === 0);
 check("doom map tab", keyOf("doom", "prboom", "MAP") === "tab" && keyOf("doom", "prboom", "RUN") === "shift");
 check("doom left stick wasd", keyOf("doom", "prboom", "MOVE FORWARD") === "w" && pad("doom", "prboom", "MOVE FORWARD") === "LEFT_STICK_Y:-1");
+check("doom no vertical look", !layoutFor("doom", "prboom").buttons.some(b => /^RIGHT_STICK_Y/.test(b.pad || "") || b.id === 22 || b.id === 23));
+check("doom right stick turns", pad("doom", "prboom", "TURN RIGHT (STICK)") === "RIGHT_STICK_X:+1");
+{
+    // A saved map equal to the first doom default moves to the new layout; a remapped one stays
+    const docs = buildDefaults(layoutFor("doom", "prboom"));
+    const old = { 0: { 0: { value: "z", value2: "BUTTON_2" }, 1: { value: "shift", value2: "LEFT_BOTTOM_SHOULDER" }, 2: { value: "tab", value2: "SELECT" },
+        3: { value: "enter", value2: "START" }, 4: { value: "up arrow", value2: "DPAD_UP" }, 5: { value: "down arrow", value2: "DPAD_DOWN" },
+        6: { value: "left arrow", value2: "DPAD_LEFT" }, 7: { value: "right arrow", value2: "DPAD_RIGHT" }, 8: { value: "space", value2: "BUTTON_1" },
+        9: { value: "ctrl", value2: "RIGHT_BOTTOM_SHOULDER" }, 10: { value: "comma", value2: "LEFT_TOP_SHOULDER" }, 11: { value: "period", value2: "RIGHT_TOP_SHOULDER" },
+        12: { value: "q", value2: "BUTTON_3" }, 13: { value: "e", value2: "BUTTON_4" }, 14: { value: "caps lock", value2: "LEFT_STICK" }, 15: { value: "x", value2: "RIGHT_STICK" },
+        16: { value: "d", value2: "LEFT_STICK_X:+1" }, 17: { value: "a", value2: "LEFT_STICK_X:-1" }, 18: { value: "s", value2: "LEFT_STICK_Y:+1" }, 19: { value: "w", value2: "LEFT_STICK_Y:-1" },
+        20: { value: "l", value2: "RIGHT_STICK_X:+1" }, 21: { value: "j", value2: "RIGHT_STICK_X:-1" }, 22: { value: "k", value2: "RIGHT_STICK_Y:+1" }, 23: { value: "i", value2: "RIGHT_STICK_Y:-1" },
+        24: { value: "1" }, 25: { value: "2" }, 26: { value: "3" }, 27: {}, 28: {}, 29: {}, 30: {}, 31: {} }, 1: {}, 2: {}, 3: {} };
+    const r1 = migrateControls({ controlSettings: old, controlLayout: 1 }, docs, true, toCode, "doom");
+    check("doom old default migrates", r1.migrated && r1.controls[0][13].value2 === "RIGHT_BOTTOM_SHOULDER" && r1.controls[0][9].value2 === "BUTTON_4");
+    const remapped = JSON.parse(JSON.stringify(old)); remapped[0][9].value = "f";
+    const r2 = migrateControls({ controlSettings: remapped, controlLayout: 1 }, docs, true, toCode, "doom");
+    check("doom remap kept", !r2.migrated && r2.controls[0][9].value === "f");
+    const r3 = migrateControls({ controlSettings: docs, controlLayout: 2 }, docs, true, toCode, "doom");
+    check("doom v2 saved kept", !r3.migrated);
+    check("doom version 2", layoutVersion("doom") === 2 && layoutVersion("segaMD") === LAYOUT_VERSION);
+}
 check("select shift everywhere", Object.keys(LAYOUTS).filter(n => n !== "doom").every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift" || b.key === ""; }));
 check("start enter everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "START"); return !b || b.key === "enter"; }));
 

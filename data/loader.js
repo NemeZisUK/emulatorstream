@@ -174,6 +174,7 @@ function readConfig() { return {
     freeBios: window.EJS_freeBios,
     doomIwads: window.EJS_doomIwads,
     doomIwad: window.EJS_doomIwad,
+    exitUrl: window.EJS_exitUrl,
     gameName: window.EJS_gameName,
     color: window.EJS_color,
     theme: window.EJS_theme,

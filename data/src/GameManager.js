@@ -50,7 +50,11 @@ class EJS_GameManager {
         this.setupPreLoadSettings();
 
         this.EJS.on("exit", () => {
-            if (!this.EJS.failedToStart) {
+            if (this.EJS.coreShutDown) {
+                // The core already closed its content (save files written); only sync them
+                this.EJS.writeBackDisks();
+                this.saveSaveFiles();
+            } else if (!this.EJS.failedToStart) {
                 this.EJS.saveAutoState("exit");
                 this.EJS.writeBackDisks();
                 this.saveSaveFiles();
@@ -614,7 +618,10 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
             this.saveSaveFiles();
         }
         const path = this.getSaveFilePath();
-        return (path && this.FS.analyzePath(path).exists ? this.FS.readFile(path) : null);
+        if (!path) return null;
+        // Cores without a save file (e.g. prboom outside single-save hosts) report the save folder itself
+        const found = this.FS.analyzePath(path);
+        return found.exists && !this.FS.isDir(found.object.mode) ? this.FS.readFile(path) : null;
     }
     // Hosts that restore by path write into SAVE_ROOT/<core folder> (the shared layout) without creating it
     prepareHostRestoreFolder() {

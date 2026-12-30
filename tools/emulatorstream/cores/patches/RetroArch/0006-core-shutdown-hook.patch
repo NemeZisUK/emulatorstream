@@ -1,0 +1,13 @@
+--- a/runloop.c
++++ b/runloop.c
+@@ -1913,6 +1913,10 @@
+          /* This case occurs when a core (internally)
+           * requests a shutdown event */
+          RARCH_LOG("[Environ] SHUTDOWN.\n");
++#ifdef __EMSCRIPTEN__
++         /* Tell the page, so the player can end the game instead of showing the menu */
++         EM_ASM({ try { if (Module.EJS_onCoreShutdown) Module.EJS_onCoreShutdown(); } catch (e) {} });
++#endif
+ 
+          runloop_st->flags |= RUNLOOP_FLAG_CORE_SHUTDOWN_INITIATED
+                             | RUNLOOP_FLAG_SHUTDOWN_INITIATED;

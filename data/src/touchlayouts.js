@@ -91,11 +91,11 @@ export const TOUCH_LAYOUTS = {
     "pico8": [...twoButtons(["O", "o", 0], ["X", "x", 8]), DPAD, center("Pause", "pause", 30, 3)],
     // Same RetroPad buttons as controllayouts.js; fire under the thumb
     "doom": [
-        ...diamond(["Next", "weapon", 13], ["Run", "run", 1], ["Use", "use", 8], ["Fire", "fire", 9])
+        ...diamond(["Next", "weapon", 9], ["Run", "run", 12], ["Use", "use", 0], ["Fire", "fire", 13])
             .map(b => ({ ...b, "label": { weapon: "NEXT WEAPON", run: "RUN", use: "USE / OK", fire: "FIRE" }[b.id] })),
         DPAD, { ...center("Map", "map", -5, 2), "label": "MAP" }, { ...center("Menu", "menu", 60, 3), "label": "MENU" },
-        { ...shoulder("◀", "strafe_left", "left", 3, 10, -90), "label": "STRAFE LEFT" },
-        { ...shoulder("▶", "strafe_right", "right", 3, 11, -90), "label": "STRAFE RIGHT" }
+        { ...shoulder("◀", "prev_weapon", "left", 3, 10, -90), "label": "PREVIOUS WEAPON (LB)" },
+        { ...shoulder("180", "turn", "right", 3, 8, -90), "label": "180 TURN / BACK" }
     ],
     // Same RetroPad buttons as controllayouts.js
     "vectrex": [...diamond(["4", "b4", 1], ["1", "b1", 8], ["3", "b3", 9], ["2", "b2", 0]), DPAD],

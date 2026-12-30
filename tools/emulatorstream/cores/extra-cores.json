@@ -309,6 +309,7 @@
             "arguments": ["HAVE_THREADS=0"]
         },
         "options": {
+            "useKeyboard": true,
             "settings": {
                 "prboom-mouse_on": "enabled"
             }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -370,6 +370,26 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
     Object.defineProperty(blocked, "sessionStorage", { get() { throw new Error("blocked"); } });
     check("blocked storage never reloads", reloadForIsolation(blocked) === false && blocked.reloads === 0);
     check("no window", reloadForIsolation(null) === false);
+}
+
+// RomM exit: Quit button found by its icon, game page from the player path, quit syncs the save then clicks
+{
+    const el = (d) => ({ getAttribute: (k) => (k === "d" ? d : null) });
+    const button = (paths) => ({ clicked: 0, querySelectorAll: () => paths.map(el), click() { this.clicked++; } });
+    const other = button(["M0 0 L1 1"]), ours = button(["M 9.999939 12 L 21 12"]), rommQuitBtn = button(["M 14 7", "M 9.999939 12 L 21 12 M 21 12"]);
+    const doc = { querySelector: (s) => (s === ".ejs_menu_bar" ? { querySelectorAll: () => [other, ours, rommQuitBtn] } : null) };
+    check("romm quit button found (last)", findRommQuitButton(doc) === rommQuitBtn);
+    check("romm quit button skips ours", findRommQuitButton({ querySelector: () => ({ querySelectorAll: () => [rommQuitBtn, ours] }) }, [ours]) === rommQuitBtn);
+    check("romm quit button only ours", findRommQuitButton({ querySelector: () => ({ querySelectorAll: () => [other, ours] }) }, [ours]) === null);
+    check("romm quit button missing", findRommQuitButton({ querySelector: () => null }) === null && findRommQuitButton(null) === null);
+    check("romm exit url", rommExitUrl({ location: { pathname: "/rom/1234/ejs" } }) === "/rom/1234");
+    check("romm exit url slash", rommExitUrl({ location: { pathname: "/sub/rom/77/ejs/" } }) === "/sub/rom/77");
+    check("romm exit url other page", rommExitUrl({ location: { pathname: "/play/1" } }) === null);
+    let saved = 0;
+    const ejs = { started: true, gameManager: { saveSaveFiles: () => saved++ }, frontend: { elements: { bottomBar: { exit: [ours] } } } };
+    check("romm quit clicks", rommQuit(ejs, doc) === true && rommQuitBtn.clicked === 1 && ours.clicked === 0 && saved === 1);
+    check("romm quit without button", rommQuit(ejs, { querySelector: () => null }) === false && saved === 1);
+    check("romm profile hooks", HOST_PROFILES.romm.quit === rommQuit && HOST_PROFILES.romm.exitUrl === rommExitUrl);
 }
 
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);
