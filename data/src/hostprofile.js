@@ -13,8 +13,52 @@ export const HOST_PROFILES = {
     // Retrom: syncs saves/states itself; restores a save by writing it back to the path it was uploaded from
     retrom: { name: "retrom", ownSaves: true, restoresByPath: true },
     // linuxserver/emulatorjs: its frontend was written for EmulatorJS 3.x; saves stay in the browser like before
-    linuxserver: { name: "linuxserver", startOnLoad: true, legacyPage: true, optionalBios: true }
+    linuxserver: { name: "linuxserver", startOnLoad: true, legacyPage: true, optionalBios: true, doomIwads: linuxserverDoomIwads }
 };
+
+// File size from a one-byte Range answer ("Content-Range: bytes 0-0/<size>"); 0 when the server won't say
+async function rangeSize(url, fetchFn) {
+    const res = await fetchFn(url, { headers: { Range: "bytes=0-0" }, credentials: "same-origin" });
+    if (res.status !== 206) return 0;
+    const m = /\/(\d+)\s*$/.exec(res.headers.get("Content-Range") || "");
+    return m ? Number(m[1]) : 0;
+}
+
+/**
+ * IWADs in a linuxserver/emulatorjs game list: the full games in the add-on's own list
+ * (user/config/<list>.json, files under user/<path>/roms/). Returns { kind: url }.
+ */
+export async function linuxserverDoomIwads(config, rom, fetchFn = fetch, win = typeof window !== "undefined" ? window : null) {
+    const m = /^(?:\.\/)?user\/([^/]+)\/roms\/(.+)$/.exec(String(config.gameUrl || ""));
+    if (!m) return {};
+    const hash = win && win.location ? decodeURIComponent(String(win.location.hash || "").replace(/^#/, "").split("---")[0]) : "";
+    const list = hash && hash !== "game" && /^[\w.-]+$/.test(hash) ? hash : decodeURIComponent(m[1]);
+    const res = await fetchFn("user/config/" + encodeURIComponent(list) + ".json", { credentials: "same-origin" });
+    if (!res.ok) return {};
+    const data = await res.json();
+    const defaults = (data && data.defaults) || {};
+    const own = decodeURIComponent(m[2]);
+    const cands = [];
+    for (const [name, item] of Object.entries((data && data.items) || {})) {
+        const it = item || {};
+        const ext = it.rom_extension !== undefined ? it.rom_extension : defaults.rom_extension || "";
+        const folder = it.path !== undefined ? it.path : defaults.path || m[1];
+        const file = name + ext;
+        if (file === own || !/\.(wad|iwad|zip)$/i.test(file) || !kindFromName(name)) continue;
+        cands.push({ file, url: "user/" + encodeURI(folder) + "/roms/" + encodeURI(file).replace(/#/g, "%23").replace(/\?/g, "%3F") });
+    }
+    // Full games first: "Ultimate Doom" before "DOOM V1.2"
+    cands.sort((a, b) => (/ultimate/i.test(b.file) ? 1 : 0) - (/ultimate/i.test(a.file) ? 1 : 0));
+    const kinds = await Promise.all(cands.map(async (c) => {
+        try {
+            const size = /\.zip$/i.test(c.file) ? await rangeSize(c.url, fetchFn) : 0;
+            return await fileIwadKind(c.url, c.file, size, fetchFn);
+        } catch (e) { return null; }
+    }));
+    const out = {};
+    cands.forEach((c, i) => { if (kinds[i] && IWAD_KINDS.has(kinds[i]) && !out[kinds[i]]) out[kinds[i]] = c.url; });
+    return out;
+}
 
 /**
  * Page hooks for the linuxserver frontend: it puts the player in an unsized div, clicks the 3.x

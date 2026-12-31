@@ -123,10 +123,12 @@ reverse proxy with HTTPS they work.
 
 - **Multi-disc games** named `<game>.disk1`, `.disk2` (the frontend's own scheme) weren't tested; single CHDs with
   their real extension were.
-- **Doom add-ons** (PWADs such as No Rest for the Living or Sewers) need the game they add to. The stock Doom list
-  names `prboom.wad` as its BIOS, which isn't a game, so an add-on stops with "IWAD missing". Put the game's IWAD in
+- **Doom add-ons** (PWADs such as No Rest for the Living or Sewers) need the game they add to. The player finds it in
+  the add-on's own game list: full games there (an IWAD `.wad`, or a zip holding `DOOM2.WAD`, `TNT.WAD`,
+  `HERETIC.WAD`, …) whose names say which game they are ("Doom II", "Plutonia", "Heretic"). It looks inside them by
+  `Range` and downloads only the one the add-on needs. If the game isn't in that list, put its IWAD in
   `/data/doom/bios/` (for example `DOOM2.WAD`) and give the add-on's entry in `/data/config/doom.json` its own
-  `"bios": "DOOM2.WAD"`. Full games (`.wad`, or zips holding one) need nothing extra.
+  `"bios": "DOOM2.WAD"`.
 - **Exit:** Back (browser or our Exit button) returns to the game list, as before. The frontend turns its own keyboard
   shortcuts off while a game runs.
 

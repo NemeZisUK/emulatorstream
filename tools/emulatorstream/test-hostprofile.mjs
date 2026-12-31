@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit, zipMemberNames, rommRomIwadKind, rommDoomIwads } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit, zipMemberNames, rommRomIwadKind, rommDoomIwads, linuxserverDoomIwads } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -440,7 +440,7 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
         if (!body) return { ok: false, status: 404, json: async () => ({}) };
         if (!range || body.noRange) return { ok: true, status: 200, arrayBuffer: async () => body.slice().buffer };
         const [, a, z] = /bytes=(\d+)-(\d+)/.exec(range).map(Number);
-        return { ok: true, status: 206, arrayBuffer: async () => body.slice(a, z + 1).buffer };
+        return { ok: true, status: 206, headers: { get: (k) => (/^content-range$/i.test(k) ? `bytes ${a}-${z}/${body.length}` : null) }, arrayBuffer: async () => body.slice(a, z + 1).buffer };
     };
     const O = "https://retro.example";
     const z1 = makeZip(["DOOM2.WAD", "readme.txt"]);
@@ -510,6 +510,36 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
     const noFw = await rommDoomIwads({ ...cfg, gameId: 99 }, { platformId: 85 }, fake, null);
     check("doomIwads rom iwad without firmware", noFw.doom2 === O + "/api/roms/1/content/Doom%20II%20-%20Hell%20on%20Earth.zip", noFw);
     check("romm profile doomIwads hook", HOST_PROFILES.romm.doomIwads === rommDoomIwads);
+
+    // linuxserver: the add-on's own game list, files under user/<path>/roms/ (relative to the frontend page)
+    const L = (p) => "/user/" + p;
+    files[L("doom/roms/Doom II - Hell on Earth.zip")] = makeZip(["DOOM2.WAD"]);
+    files[L("doom/roms/Doom II - No Rest for the Living.zip")] = makeZip(["NERVE.WAD"]);
+    files[L("doom/roms/DOOM V1.2.wad")] = wadHead("IWAD");
+    files[L("doom/roms/Ultimate Doom #1.zip")] = makeZip(["DOOM.WAD"]);
+    files[L("iwads/roms/Final Doom - Evilution.zip")] = makeZip(["TNT.WAD"]);
+    files[L("doom/roms/Heretic.wad")] = wadHead("PWAD");
+    files[L("config/doom.json")] = { defaults: { path: "doom", rom_extension: ".zip", emulator: "doom" }, items: {
+        "Doom II - Hell on Earth": {}, "Doom II - No Rest for the Living": {}, "DOOM V1.2": { rom_extension: ".wad" },
+        "Ultimate Doom #1": {}, "Final Doom - Evilution": { path: "iwads" }, Heretic: { rom_extension: ".wad" },
+        batman: {}, "Doom 3": { rom_extension: ".pk4" } } };
+    const lfake = (url, o) => fake(new URL(url, O + "/").href, o);
+    const lcfg = { gameUrl: encodeURI("user/doom/roms/Doom II - No Rest for the Living.zip") };
+    hits.length = 0;
+    const ls = await linuxserverDoomIwads(lcfg, null, lfake, { location: { hash: "#game" } });
+    check("linuxserver doomIwads zip member", ls.doom2 === "user/doom/roms/Doom%20II%20-%20Hell%20on%20Earth.zip", ls);
+    check("linuxserver doomIwads ultimate first, # escaped", ls.doom === "user/doom/roms/Ultimate%20Doom%20%231.zip", ls);
+    check("linuxserver doomIwads item path", ls.tnt === "user/iwads/roms/Final%20Doom%20-%20Evilution.zip", ls);
+    check("linuxserver doomIwads PWAD named Heretic skipped", !("heretic" in ls), ls);
+    check("linuxserver doomIwads own game + non-IWAD names not probed", !hits.some((h) => /No%20Rest|No Rest|batman|Doom%203/.test(h)), hits);
+    check("linuxserver doomIwads reads the add-on's list", hits[0] === "/user/config/doom.json", hits);
+    files[L("config/mydoom.json")] = files[L("config/doom.json")];
+    hits.length = 0;
+    await linuxserverDoomIwads(lcfg, null, lfake, { location: { hash: "#mydoom---3" } });
+    check("linuxserver doomIwads list from the page hash", hits[0] === "/user/config/mydoom.json", hits);
+    check("linuxserver doomIwads no list -> {}", JSON.stringify(await linuxserverDoomIwads({ gameUrl: "user/x/roms/a.wad" }, null, lfake, null)) === "{}");
+    check("linuxserver doomIwads other URL -> {}", JSON.stringify(await linuxserverDoomIwads({ gameUrl: "/games/a.wad" }, null, lfake, null)) === "{}");
+    check("linuxserver profile doomIwads hook", HOST_PROFILES.linuxserver.doomIwads === linuxserverDoomIwads);
 }
 
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);

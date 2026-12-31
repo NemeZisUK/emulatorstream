@@ -22,7 +22,8 @@ in Settings → Core.
   Under RomM nothing needs setting: the player uses the platform's firmware `.wad` files, then the full games on
   the same platform (a `.wad` IWAD or a zip holding one, such as Doom II next to No Rest for the Living). Sites made
   with `static-site.mjs` or the reference server do the same with the IWADs in the library's Doom folder
-  ([static-site.md](static-site.md)). Without the right IWAD the player stops with "IWAD missing".
+  ([static-site.md](static-site.md)), and so does linuxserver/emulatorjs with the full games in the add-on's game
+  list. Without the right IWAD the player stops with "IWAD missing".
 - **Load order:** files in a zip load in archive order; a `.m3u` (IWAD first, then PWADs and `.deh`) sets it by hand.
 
 ## Controls (UZDoom)
