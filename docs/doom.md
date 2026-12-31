@@ -85,6 +85,16 @@ from ModDB: *DOOM (2016) and DOOM Eternal OST for Classic DOOM*, *Ultimate Music
 Music Pack* and *Doom Metal Soundtrack – Smoosh Edition* (its "Main" pk3). None are shipped: the music belongs to its
 artists, so download the packs yourself for your own site.
 
+If you own **Doom + Doom II** (the 2024 release), its `rerelease/extras.wad` holds Andrew Hulshult's **IDKFA**
+soundtrack and **Roland SC-55** recordings of the original music. Turn them into two packs from your own copy:
+
+```
+node tools/emulatorstream/doom-extras-music.mjs "<game folder>/rerelease/extras.wad" data/local/doom-music/extras
+```
+
+It follows the file's `TRAKINFO` list, so every Doom and Doom II track gets its recording (tracks the game reuses
+share one copy), writes `idkfa.wad` and `sc55.wad`, and prints their `packs.json` entries.
+
 The site lists its packs once and the player offers them for every Doom game (**Settings → Music Pack**, applies at
 the next start; the choice is kept for all games). The chosen pack's file for the game is streamed by Range, so only
 the tracks that play are fetched, and loaded after the game's own files. TNT and Plutonia use the pack's Doom II
