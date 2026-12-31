@@ -76,7 +76,8 @@ The built-in sound font is **TimGM6mb** (GPL-2, Tim Brechbill, about 6 MB, insid
 sound font is shipped: for the real AWE32 sound, use the GM sound font from your own AWE32 / Sound Blaster driver
 disks. Give a sound font (`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or host firmware): the player copies
 it to `uzdoom/soundfonts/`. A sound font option with no font at all plays the Sound Blaster 16 instead. UZDoom's own
-`uzdoom.sf2` is not shipped (unclear licence). OGG/MP3/MOD music in add-ons plays as normal.
+`uzdoom.sf2` is not shipped (unclear licence). Recorded music and sounds in add-ons and music packs (OGG Vorbis,
+Opus, FLAC, WAV, MP3) and tracker music (MOD, S3M, XM, IT) play as normal: the core has libsndfile and mpg123 built in.
 
 ## Music packs
 
@@ -132,4 +133,7 @@ PrBoom's `.dsg` slots ([saves.md](saves.md), [romm.md](romm.md)).
 - UZDoom needs WebGL 2 and threads; on a page without cross-origin isolation, use PrBoom.
 - No save states, no rewind, no netplay.
 - Vanilla demos don't play back in UZDoom (use PrBoom for those).
+- The status bar is the game's own 4:3 one; on a wide screen its sides show the game's border flat (brown in Doom,
+  green rock in Doom II). UZDoom's widescreen status bar graphics are made from the commercial games' art, so they
+  aren't shipped.
 - Speed depends on the GPU: the hardware renderer is the fast one; the software renderer at high resolutions is slow.

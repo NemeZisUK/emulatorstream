@@ -58,6 +58,9 @@ extern "C"
 	void *Libretro_GetProcAddress(const char *name);
 }
 
+// GLES backend state reset for the start of a frame (gles_renderstate.cpp).
+void Libretro_ResetGLESState();
+
 // Stackless engine entry points (d_main.cpp).
 // Each returns true while the engine keeps running; on false, exitcode is set.
 bool D_Libretro_Start(int &exitcode);

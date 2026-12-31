@@ -571,6 +571,63 @@ s = rd(p)
 s = sub1(s, 'static_assert(sizeof(void*) == 8,', '#ifdef __EMSCRIPTEN__\nstatic_assert(sizeof(void*) == 4,\n#else\nstatic_assert(sizeof(void*) == 8,\n#endif', 'lp64 assert')
 wr(p, s)
 
+# PalEntry through C varargs: wasm32 passes structs by pointer, the tag reader takes an int
+p = 'src/common/statusbar/base_sbar.cpp'
+s = rd(p)
+if s.count('\t\tDTA_Color, color,\n') != 2:
+    sys.exit('sbar DTA_Color anchors changed')
+s = s.replace('\t\tDTA_Color, color,\n', '\t\tDTA_Color, color.d,\n')
+wr(p, s)
+p = 'src/common/startscreen/startscreen.cpp'
+s = rd(p)
+s = sub1(s, 'DTA_Color, PalEntry(255,0,0,0), TAG_END', 'DTA_Color, PalEntry(255,0,0,0).d, TAG_END', 'startscreen DTA_Color')
+wr(p, s)
+
+# DUMB carries its own copy of libvorbis's LPC routines; keep them apart from the linked libvorbis
+p = 'libraries/ZMusic/thirdparty/dumb/include/internal/lpc.h'
+s = rd(p)
+s = sub1(s, '#define _V_LPC_H_\n', '#define _V_LPC_H_\n\n#define vorbis_lpc_from_data dumb_vorbis_lpc_from_data\n#define vorbis_lpc_predict dumb_vorbis_lpc_predict\n', 'dumb lpc rename')
+wr(p, s)
+
+# ---------------------------------------------------------------- GL state shared with the frontend
+p = 'src/common/rendering/gles/gles_renderstate.h'
+s = rd(p)
+s = sub1(s, '\tvoid Reset();\n', '\tvoid Reset();\n\tvoid ResetGLCaches();\n', 'gles ResetGLCaches decl')
+wr(p, s)
+p = 'src/common/rendering/gles/gles_renderstate.cpp'
+s = rd(p)
+s = sub1(s, '\tmCurrentIndexBuffer = nullptr;\n\n}\n', '''\tmCurrentIndexBuffer = nullptr;
+
+}
+
+// Restores the GL state set up in InitializeState and drops the cached GL state,
+// for frontends that draw with their own GL state between frames.
+void FGLRenderState::ResetGLCaches()
+{
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glBlendEquation(GL_FUNC_ADD);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LESS);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDepthMask(GL_TRUE);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glActiveTexture(GL_TEXTURE0);
+	FHardwareTexture::UnbindAll();
+
+	stRenderStyle.AsDWORD = ~0u;
+	stSrcBlend = stDstBlend = -1;
+	stBlendEquation = -1;
+	mCurrentVertexBuffer = nullptr;
+	mCurrentIndexBuffer = nullptr;
+}
+''', 'gles ResetGLCaches impl')
+s = s.rstrip('\n') + '\n\nvoid Libretro_ResetGLESState()\n{\n\tOpenGLESRenderer::gl_RenderState.ResetGLCaches();\n}\n'
+wr(p, s)
+
 # ---------------------------------------------------------------- CMake (top)
 p = 'CMakeLists.txt'
 s = rd(p)
@@ -586,6 +643,21 @@ if( ENABLE_LIBRETRO )
 		# Native wasm exceptions (the engine throws), threads for RetroArch's threaded build
 		add_compile_options( -fwasm-exceptions -pthread )
 		set( HAVE_VM_JIT OFF CACHE BOOL "" FORCE )
+		# Static audio decoders from patches/uzdoom/deps.sh (no run-time library loading in wasm)
+		set( ES_AUDIO_DIR "${CMAKE_SOURCE_DIR}/wasm-audio" )
+		if( EXISTS "${ES_AUDIO_DIR}/lib/libsndfile.a" AND EXISTS "${ES_AUDIO_DIR}/lib/libmpg123.a" )
+			set( DYN_SNDFILE OFF CACHE BOOL "" FORCE )
+			set( DYN_MPG123 OFF CACHE BOOL "" FORCE )
+			set( SNDFILE_INCLUDE_DIR "${ES_AUDIO_DIR}/include" CACHE PATH "" FORCE )
+			set( SNDFILE_LIBRARY "${ES_AUDIO_DIR}/lib/libsndfile.a" CACHE FILEPATH "" FORCE )
+			set( MPG123_INCLUDE_DIR "${ES_AUDIO_DIR}/include" CACHE PATH "" FORCE )
+			set( MPG123_LIBRARY "${ES_AUDIO_DIR}/lib/libmpg123.a" CACHE FILEPATH "" FORCE )
+			# The core build merges every archive in the build tree into the core archive
+			file( GLOB ES_AUDIO_LIBS "${ES_AUDIO_DIR}/lib/*.a" )
+			file( COPY ${ES_AUDIO_LIBS} DESTINATION "${CMAKE_BINARY_DIR}/es-audio" )
+		else()
+			message( WARNING "wasm-audio missing: OGG/FLAC/WAV/MP3 music and sounds will be silent" )
+		endif()
 	endif()
 endif()
 

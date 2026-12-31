@@ -813,6 +813,10 @@ RETRO_API void retro_run(void)
 	else if (engine_running)
 	{
 		Libretro_AdvanceTimeNS((uint64_t)(1e9 / kFps));
+#ifdef HAVE_GLES2
+		// The frontend drew with its own GL state since the last frame
+		if (LR::use_gles) Libretro_ResetGLESState();
+#endif
 		int exitcode = 0;
 		if (!D_Libretro_Frame(exitcode)) EngineStopped(exitcode);
 		else LR::ConfigTick();

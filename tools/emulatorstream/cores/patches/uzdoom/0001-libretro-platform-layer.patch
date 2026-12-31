@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 37c1185be..449699c88 100644
+index 37c1185be..62c3a130d 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -101,6 +101,9 @@ endif()
@@ -20,7 +20,7 @@ index 37c1185be..449699c88 100644
  
  	# Phase 3: Assign source files to a nice folder structure in the IDE
  	assort_pk3_source_folder("Source Files" ${ARGN})
-@@ -283,6 +287,21 @@ macro( gz_require_strnicmp )
+@@ -283,6 +287,36 @@ macro( gz_require_strnicmp )
  	endif()
  endmacro()
  
@@ -36,13 +36,28 @@ index 37c1185be..449699c88 100644
 +		# Native wasm exceptions (the engine throws), threads for RetroArch's threaded build
 +		add_compile_options( -fwasm-exceptions -pthread )
 +		set( HAVE_VM_JIT OFF CACHE BOOL "" FORCE )
++		# Static audio decoders from patches/uzdoom/deps.sh (no run-time library loading in wasm)
++		set( ES_AUDIO_DIR "${CMAKE_SOURCE_DIR}/wasm-audio" )
++		if( EXISTS "${ES_AUDIO_DIR}/lib/libsndfile.a" AND EXISTS "${ES_AUDIO_DIR}/lib/libmpg123.a" )
++			set( DYN_SNDFILE OFF CACHE BOOL "" FORCE )
++			set( DYN_MPG123 OFF CACHE BOOL "" FORCE )
++			set( SNDFILE_INCLUDE_DIR "${ES_AUDIO_DIR}/include" CACHE PATH "" FORCE )
++			set( SNDFILE_LIBRARY "${ES_AUDIO_DIR}/lib/libsndfile.a" CACHE FILEPATH "" FORCE )
++			set( MPG123_INCLUDE_DIR "${ES_AUDIO_DIR}/include" CACHE PATH "" FORCE )
++			set( MPG123_LIBRARY "${ES_AUDIO_DIR}/lib/libmpg123.a" CACHE FILEPATH "" FORCE )
++			# The core build merges every archive in the build tree into the core archive
++			file( GLOB ES_AUDIO_LIBS "${ES_AUDIO_DIR}/lib/*.a" )
++			file( COPY ${ES_AUDIO_LIBS} DESTINATION "${CMAKE_BINARY_DIR}/es-audio" )
++		else()
++			message( WARNING "wasm-audio missing: OGG/FLAC/WAV/MP3 music and sounds will be silent" )
++		endif()
 +	endif()
 +endif()
 +
  option( NO_OPENAL "Disable OpenAL sound support" OFF )
  
  find_package( BZip2 )
-@@ -426,7 +445,7 @@ else()
+@@ -426,7 +460,7 @@ else()
  			# If we're compiling with a custom GCC on the Mac (which we know since g++-4.2 doesn't support C++11) statically link libgcc.
  			set( ALL_C_FLAGS "-static-libgcc" )
  		endif()
@@ -84,6 +99,20 @@ index a06d26d18..238856b3a 100644
  }
  
  //==========================================================================
+diff --git a/libraries/ZMusic/thirdparty/dumb/include/internal/lpc.h b/libraries/ZMusic/thirdparty/dumb/include/internal/lpc.h
+index 47fb03334..011540ca4 100644
+--- a/libraries/ZMusic/thirdparty/dumb/include/internal/lpc.h
++++ b/libraries/ZMusic/thirdparty/dumb/include/internal/lpc.h
+@@ -18,6 +18,9 @@
+ #ifndef _V_LPC_H_
+ #define _V_LPC_H_
+ 
++#define vorbis_lpc_from_data dumb_vorbis_lpc_from_data
++#define vorbis_lpc_predict dumb_vorbis_lpc_predict
++
+ /* simple linear scale LPC code */
+ extern float vorbis_lpc_from_data(float *data,float *lpc,int n,int m);
+ 
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index 486f0413e..9f775bfde 100644
 --- a/src/CMakeLists.txt
@@ -12362,10 +12391,10 @@ index 000000000..599791e96
 +};
 diff --git a/src/common/platform/libretro/lr_core.cpp b/src/common/platform/libretro/lr_core.cpp
 new file mode 100644
-index 000000000..a4c229a31
+index 000000000..33a3cabd6
 --- /dev/null
 +++ b/src/common/platform/libretro/lr_core.cpp
-@@ -0,0 +1,848 @@
+@@ -0,0 +1,852 @@
 +/*
 +** lr_core.cpp
 +** libretro API of the EmulatorStream UZDoom core: content, frame loop, clock.
@@ -13181,6 +13210,10 @@ index 000000000..a4c229a31
 +	else if (engine_running)
 +	{
 +		Libretro_AdvanceTimeNS((uint64_t)(1e9 / kFps));
++#ifdef HAVE_GLES2
++		// The frontend drew with its own GL state since the last frame
++		if (LR::use_gles) Libretro_ResetGLESState();
++#endif
 +		int exitcode = 0;
 +		if (!D_Libretro_Frame(exitcode)) EngineStopped(exitcode);
 +		else LR::ConfigTick();
@@ -13216,10 +13249,10 @@ index 000000000..a4c229a31
 +RETRO_API size_t retro_get_memory_size(unsigned) { return 0; }
 diff --git a/src/common/platform/libretro/lr_core.h b/src/common/platform/libretro/lr_core.h
 new file mode 100644
-index 000000000..029bc1223
+index 000000000..b6ce40701
 --- /dev/null
 +++ b/src/common/platform/libretro/lr_core.h
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,68 @@
 +/*
 +** lr_core.h
 +** Shared state of the EmulatorStream libretro platform layer.
@@ -13279,6 +13312,9 @@ index 000000000..029bc1223
 +	// GL entry points from the frontend, with framebuffer 0 mapped to the frontend FBO.
 +	void *Libretro_GetProcAddress(const char *name);
 +}
++
++// GLES backend state reset for the start of a frame (gles_renderstate.cpp).
++void Libretro_ResetGLESState();
 +
 +// Stackless engine entry points (d_main.cpp).
 +// Each returns true while the engine keeps running; on false, exitcode is set.
@@ -15085,6 +15121,63 @@ index c0107e854..b38853428 100644
  		else
  		{
  			sourcetype = GL_BGRA; // These two must be the same
+diff --git a/src/common/rendering/gles/gles_renderstate.cpp b/src/common/rendering/gles/gles_renderstate.cpp
+index eefa8a8c1..78100be75 100644
+--- a/src/common/rendering/gles/gles_renderstate.cpp
++++ b/src/common/rendering/gles/gles_renderstate.cpp
+@@ -76,6 +76,31 @@ void FGLRenderState::Reset()
+ 
+ }
+ 
++// Restores the GL state set up in InitializeState and drops the cached GL state,
++// for frontends that draw with their own GL state between frames.
++void FGLRenderState::ResetGLCaches()
++{
++	glEnable(GL_BLEND);
++	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++	glBlendEquation(GL_FUNC_ADD);
++	glDisable(GL_CULL_FACE);
++	glDisable(GL_SCISSOR_TEST);
++	glDisable(GL_STENCIL_TEST);
++	glDisable(GL_DEPTH_TEST);
++	glDepthFunc(GL_LESS);
++	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++	glDepthMask(GL_TRUE);
++	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++	glActiveTexture(GL_TEXTURE0);
++	FHardwareTexture::UnbindAll();
++
++	stRenderStyle.AsDWORD = ~0u;
++	stSrcBlend = stDstBlend = -1;
++	stBlendEquation = -1;
++	mCurrentVertexBuffer = nullptr;
++	mCurrentIndexBuffer = nullptr;
++}
++
+ //==========================================================================
+ //
+ // Apply shader settings
+@@ -732,3 +757,8 @@ void FGLRenderState::ApplyViewport(void* data)
+ 
+ }
+ }
++
++void Libretro_ResetGLESState()
++{
++	OpenGLESRenderer::gl_RenderState.ResetGLCaches();
++}
+diff --git a/src/common/rendering/gles/gles_renderstate.h b/src/common/rendering/gles/gles_renderstate.h
+index e2d2956d7..858c5fc03 100644
+--- a/src/common/rendering/gles/gles_renderstate.h
++++ b/src/common/rendering/gles/gles_renderstate.h
+@@ -77,6 +77,7 @@ public:
+ 	}
+ 
+ 	void Reset();
++	void ResetGLCaches();
+ 
+ 	void ClearLastMaterial()
+ 	{
 diff --git a/src/common/rendering/gles/gles_shader.cpp b/src/common/rendering/gles/gles_shader.cpp
 index e1414241c..5d2c70a7f 100644
 --- a/src/common/rendering/gles/gles_shader.cpp
@@ -15187,6 +15280,41 @@ index 8836bf561..364e3b139 100644
  	if (vid_maxfps <= 0 || cl_capfps)
  		return;
  
+diff --git a/src/common/startscreen/startscreen.cpp b/src/common/startscreen/startscreen.cpp
+index 076d04207..6f4832d74 100644
+--- a/src/common/startscreen/startscreen.cpp
++++ b/src/common/startscreen/startscreen.cpp
+@@ -676,7 +676,7 @@ void FStartScreen::Render(bool force)
+ 		twod->Begin(screen->GetWidth(), screen->GetHeight());
+ 
+ 		// At this point the shader for untextured rendering has not been loaded yet, so we got to clear the screen by rendering a texture with black color.
+-		DrawTexture(twod, StartupTexture, 0, 0, DTA_VirtualWidthF, StartupTexture->GetDisplayWidth(), DTA_VirtualHeightF, StartupTexture->GetDisplayHeight(), DTA_KeepRatio, true, DTA_Color, PalEntry(255,0,0,0), TAG_END);
++		DrawTexture(twod, StartupTexture, 0, 0, DTA_VirtualWidthF, StartupTexture->GetDisplayWidth(), DTA_VirtualHeightF, StartupTexture->GetDisplayHeight(), DTA_KeepRatio, true, DTA_Color, PalEntry(255,0,0,0).d, TAG_END);
+ 
+ 		if (HeaderTexture)
+ 		{
+diff --git a/src/common/statusbar/base_sbar.cpp b/src/common/statusbar/base_sbar.cpp
+index a29e18acd..f11d0e257 100644
+--- a/src/common/statusbar/base_sbar.cpp
++++ b/src/common/statusbar/base_sbar.cpp
+@@ -587,7 +587,7 @@ void DStatusBarCore::DrawGraphic(FGameTexture* tex, double x, double y, int flag
+ 		DTA_ClipTop, 0,
+ 		DTA_ClipBottom, twod->GetHeight(),
+ 		DTA_ClipRight, clipwidth < 0? twod->GetWidth() : int(x + boxwidth * clipwidth),
+-		DTA_Color, color,
++		DTA_Color, color.d,
+ 		DTA_TranslationIndex, translation? translation : (flags & DI_TRANSLATABLE) ? GetTranslation().index() : 0,
+ 		DTA_ColorOverlay, (flags & DI_DIM) ? MAKEARGB(170, 0, 0, 0) : 0,
+ 		DTA_Alpha, Alpha,
+@@ -670,7 +670,7 @@ void DStatusBarCore::DrawRotated(FGameTexture* tex, double x, double y, int flag
+ 	DrawTexture(twod, tex, x, y,
+ 		DTA_ScaleX, scaleX,
+ 		DTA_ScaleY, scaleY,
+-		DTA_Color, color,
++		DTA_Color, color.d,
+ 		DTA_CenterOffsetRel, !!(flags & DI_ITEM_RELCENTER),
+ 		DTA_Rotate, angle,
+ 		DTA_TranslationIndex, translation ? translation : (flags & DI_TRANSLATABLE) ? GetTranslation().index() : 0,
 diff --git a/src/common/textures/animtexture.cpp b/src/common/textures/animtexture.cpp
 index ae9d8f563..a95359720 100644
 --- a/src/common/textures/animtexture.cpp
