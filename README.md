@@ -126,8 +126,8 @@ code are non-commercial only (`THIRD_PARTY.md`).
 
 ⁶ New in 0.8.0. UZDoom (GZDoom's successor) runs as our own libretro core: modern pad/keyboard/mouse controls with
 free look, in-game saves only (no save states), needs threads + WebGL 2 (a cross-origin isolated page). PrBoom stays
-as the lighter core (Settings → Core). MIDI music plays on OPL by default; put your own `.sf2` in
-`uzdoom/soundfonts/` for FluidSynth. See [docs/doom.md](docs/doom.md).
+as the lighter core (Settings → Core). MIDI music plays on OPL by default; FluidSynth comes with the
+TimGM6mb sound font, or put your own `.sf2` in `uzdoom/soundfonts/`. See [docs/doom.md](docs/doom.md).
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.

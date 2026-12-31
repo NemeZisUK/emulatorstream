@@ -56,10 +56,11 @@ own menu settings are kept in its `uzdoom.ini`, saved when a menu closes.
 
 ## Music
 
-MIDI music plays through OPL FM synthesis with the game's own GENMIDI instruments. For FluidSynth, give a sound font
-(`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or host firmware): the player copies it to
-`uzdoom/soundfonts/`, and FluidSynth uses the first one it finds. UZDoom's own `uzdoom.sf2` is not shipped (unclear
-licence). OGG/MP3/MOD music in add-ons plays as normal.
+MIDI music plays through OPL FM synthesis with the game's own GENMIDI instruments by default. The FluidSynth option
+plays General MIDI through a sound font: the built-in one is **TimGM6mb** (GPL-2, Tim Brechbill, about 6 MB, inside
+`uzdoom-assets.zip`). To use your own, give a sound font (`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or
+host firmware): the player copies it to `uzdoom/soundfonts/`, and the core picks your font (first by name) before
+TimGM6mb. UZDoom's own `uzdoom.sf2` is not shipped (unclear licence). OGG/MP3/MOD music in add-ons plays as normal.
 
 ## Saves
 

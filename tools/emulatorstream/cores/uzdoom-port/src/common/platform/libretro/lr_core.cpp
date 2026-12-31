@@ -18,6 +18,7 @@
 #include <dirent.h>
 #include <strings.h>
 
+#include <algorithm>
 #include <fstream>
 
 #include "lr_core.h"
@@ -188,6 +189,7 @@ static void MakeDir(const std::string &path)
 }
 
 static void PushOptionArgs(void);
+static std::string PickSoundFont(void);
 
 static bool BuildArgs(const char *content)
 {
@@ -217,6 +219,12 @@ static bool BuildArgs(const char *content)
 	for (auto &d : dehs) { engine_argv.push_back("-deh"); engine_argv.push_back(d); }
 	for (auto &o : m3u_options) engine_argv.push_back(o);
 	PushOptionArgs();
+	std::string font = PickSoundFont();
+	if (!font.empty())
+	{
+		engine_argv.push_back("+fluid_patchset \"" + font + "\"");
+		LR::Log(RETRO_LOG_INFO, "sound font: %s\n", font.c_str());
+	}
 #ifdef __EMSCRIPTEN__
 	// The software renderer's worker threads would block the browser's main thread.
 	engine_argv.push_back("+r_multithreaded");
@@ -286,10 +294,10 @@ static CVarOption cvar_options[] = {
 	  "video", "gl_texture_filter", "sharp_trilinear",
 	  { { "sharp_trilinear", "Sharp pixels, smooth distance", "6" }, { "sharp", "Sharp pixels", "0" },
 	    { "bilinear", "Smooth (bilinear)", "3" }, { "trilinear", "Smooth (trilinear)", "4" } } },
-	{ "uzdoom_music", "Music device", "OPL plays the game's own FM instruments. FluidSynth needs your own .sf2 in system/uzdoom/soundfonts (OPL plays without one).",
+	{ "uzdoom_music", "Music device", "OPL plays the game's own FM instruments. FluidSynth uses your own .sf2 from system/uzdoom/soundfonts, or the built-in TimGM6mb.",
 	  "audio", "snd_mididevice", "opl",
 	  { { "opl", "OPL FM synth", "-3" }, { "adl", "libADL (FM, more banks)", "-7" },
-	    { "opn", "libOPN (Mega Drive style FM)", "-8" }, { "fluidsynth", "FluidSynth (own sound font)", "-5" } } },
+	    { "opn", "libOPN (Mega Drive style FM)", "-8" }, { "fluidsynth", "FluidSynth (sound font)", "-5" } } },
 	{ "uzdoom_opl_core", "OPL emulator", "Nuked is the most accurate and the slowest.",
 	  "audio", "opl_core", "mame",
 	  { { "mame", "MAME OPL2", "0" }, { "dosbox", "DOSBox OPL3", "1" }, { "java", "Java OPL3", "2" }, { "nuked", "Nuked OPL3", "3" } } },
@@ -305,20 +313,30 @@ static const char *OptionValue(const char *key, const char *def)
 	return def;
 }
 
-// Any .sf2/.sf3 in <system>/uzdoom/soundfonts (FluidSynth takes the first one it finds)
-static bool HaveSoundFont(void)
+static const char *kDefaultSoundFont = "TimGM6mb";
+
+// Sound font for FluidSynth from <system>/uzdoom/soundfonts: the player's own
+// (first by name) before the bundled TimGM6mb; empty when there is none.
+static std::string PickSoundFont(void)
 {
 	DIR *d = opendir((LR::data_dir + "/soundfonts").c_str());
-	if (!d) return false;
-	bool found = false;
+	if (!d) return "";
+	std::vector<std::string> own;
+	bool bundled = false;
 	while (dirent *e = readdir(d))
 	{
 		size_t n = strlen(e->d_name);
-		if (n > 4 && (strcasecmp(e->d_name + n - 4, ".sf2") == 0 || strcasecmp(e->d_name + n - 4, ".sf3") == 0)) { found = true; break; }
+		if (n <= 4 || (strcasecmp(e->d_name + n - 4, ".sf2") != 0 && strcasecmp(e->d_name + n - 4, ".sf3") != 0)) continue;
+		std::string base(e->d_name, n - 4);
+		if (strcasecmp(base.c_str(), kDefaultSoundFont) == 0) bundled = true;
+		else own.push_back(base);
 	}
 	closedir(d);
-	return found;
+	if (!own.empty()) return *std::min_element(own.begin(), own.end());
+	return bundled ? kDefaultSoundFont : "";
 }
+
+static bool HaveSoundFont(void) { return !PickSoundFont().empty(); }
 
 static const char *CVarValueOf(const CVarOption &o, const char *value)
 {
