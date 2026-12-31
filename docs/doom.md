@@ -19,7 +19,8 @@ in Settings → Core.
 - **Add-ons (PWADs):** a `.wad`, `.pk3`, or a zip with the add-on and its `.txt`/`.deh`. The player works out which
   IWAD it needs (GAMEINFO, the idgames `.txt`, map names, monsters, textures) and loads only that IWAD. Hosts list
   their IWADs once with `EJS_doomIwads` ([embedding.md](embedding.md) §3.21) or give one through `EJS_biosUrl`.
-  Without the right IWAD the player stops with "IWAD missing".
+  Under RomM nothing needs setting: the player uses the platform's firmware `.wad` files, then the full games on
+  the same platform (a `.wad` IWAD or a zip holding one, such as Doom II next to No Rest for the Living). Without the right IWAD the player stops with "IWAD missing".
 - **Load order:** files in a zip load in archive order; a `.m3u` (IWAD first, then PWADs and `.deh`) sets it by hand.
 
 ## Controls (UZDoom)

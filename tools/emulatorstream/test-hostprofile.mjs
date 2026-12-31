@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit, zipMemberNames, rommRomIwadKind, rommDoomIwads } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -408,6 +408,108 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
     check("romm quit clicks", rommQuit(ejs, doc) === true && rommQuitBtn.clicked === 1 && ours.clicked === 0 && saved === 1);
     check("romm quit without button", rommQuit(ejs, { querySelector: () => null }) === false && saved === 1);
     check("romm profile hooks", HOST_PROFILES.romm.quit === rommQuit && HOST_PROFILES.romm.exitUrl === rommExitUrl);
+}
+
+// RomM doomIwads: IWADs from the platform's firmware and base-game roms
+{
+    // Zip with stub local data and a real central directory + end record
+    const makeZip = (names, { comment = 0, pad = 0 } = {}) => {
+        const enc = new TextEncoder();
+        const cds = names.map((n) => {
+            const nb = enc.encode(n), e = new Uint8Array(46 + nb.length), v = new DataView(e.buffer);
+            v.setUint32(0, 0x02014b50, true); v.setUint16(28, nb.length, true); e.set(nb, 46);
+            return e;
+        });
+        const cdSize = cds.reduce((s, e) => s + e.length, 0);
+        const out = new Uint8Array(pad + cdSize + 22 + comment);
+        let p = pad;
+        for (const e of cds) { out.set(e, p); p += e.length; }
+        const v = new DataView(out.buffer);
+        v.setUint32(p, 0x06054b50, true); v.setUint16(p + 8, names.length, true); v.setUint16(p + 10, names.length, true);
+        v.setUint32(p + 12, cdSize, true); v.setUint32(p + 16, pad, true); v.setUint16(p + 20, comment, true);
+        return out;
+    };
+    const wadHead = (id) => { const b = new Uint8Array(12); b.set(new TextEncoder().encode(id)); return b; };
+    const files = {}, hits = [];
+    const fake = async (url, opts = {}) => {
+        const u = new URL(url);
+        hits.push(u.pathname + u.search);
+        const range = opts.headers && opts.headers.Range;
+        const body = files[decodeURIComponent(u.pathname)];
+        if (body !== undefined && !(body instanceof Uint8Array)) return { ok: true, status: 200, json: async () => body };
+        if (!body) return { ok: false, status: 404, json: async () => ({}) };
+        if (!range || body.noRange) return { ok: true, status: 200, arrayBuffer: async () => body.slice().buffer };
+        const [, a, z] = /bytes=(\d+)-(\d+)/.exec(range).map(Number);
+        return { ok: true, status: 206, arrayBuffer: async () => body.slice(a, z + 1).buffer };
+    };
+    const O = "https://retro.example";
+    const z1 = makeZip(["DOOM2.WAD", "readme.txt"]);
+    check("zip members", JSON.stringify(await zipMemberNames(O + "/z1", z1.length, async (u, o) => { files["/z1"] = z1; return fake(u, o); })) === '["DOOM2.WAD","readme.txt"]');
+    const z2 = makeZip(["sub/TNT.WAD"], { comment: 65535, pad: 5000 });
+    files["/z2"] = z2;
+    hits.length = 0;
+    check("zip members, central dir before the tail", JSON.stringify(await zipMemberNames(O + "/z2", z2.length, fake)) === '["sub/TNT.WAD"]' && hits.length === 2, hits);
+    files["/z3"] = new Uint8Array(100);
+    check("zip without end record", (await zipMemberNames(O + "/z3", 100, fake)) === null);
+    const nr = makeZip(["DOOM2.WAD"]); nr.noRange = true; files["/z4"] = nr;
+    let threw = false;
+    try { await zipMemberNames(O + "/z4", nr.length, fake); } catch (e) { threw = true; }
+    check("zip without Range throws", threw);
+
+    files["/w/DOOM V1.9.WAD"] = wadHead("IWAD");
+    files["/w/nerve.wad"] = wadHead("PWAD");
+    check("plain iwad kind", (await rommRomIwadKind(O + "/w/DOOM%20V1.9.WAD", { fs_name: "DOOM V1.9.WAD" }, fake)) === "doom");
+    check("plain pwad -> null", (await rommRomIwadKind(O + "/w/nerve.wad", { fs_name: "nerve.wad" }, fake)) === null);
+    files["/w/hx.zip"] = makeZip(["HEXEN.WAD"]);
+    check("zip iwad kind from member", (await rommRomIwadKind(O + "/w/hx.zip", { fs_name: "Hexen.zip", fs_size_bytes: files["/w/hx.zip"].length }, fake)) === "hexen");
+    check("zip without size -> null", (await rommRomIwadKind(O + "/w/hx.zip", { fs_name: "Hexen.zip" }, fake)) === null);
+    check("other type -> null", (await rommRomIwadKind(O + "/w/x.7z", { fs_name: "x.7z", fs_size_bytes: 9 }, fake)) === null);
+
+    // Platform 85: the game is NRFTL (id 2); firmware has DOOM2.WAD
+    const content = (id, name) => "/api/roms/" + id + "/content/" + name;
+    const roms = [
+        { id: 1, fs_name: "Doom II - Hell on Earth.zip", body: makeZip(["DOOM2.WAD"]) },
+        { id: 2, fs_name: "Doom II - No Rest for the Living.zip", body: makeZip(["NERVE.WAD"]) },
+        { id: 3, fs_name: "DOOM V1.2.WAD", body: wadHead("IWAD") },
+        { id: 4, fs_name: "Ultimate Doom, The.zip", body: makeZip(["DOOM.WAD"]) },
+        { id: 5, fs_name: "Hexen - Beyond Heretic.zip", body: makeZip(["HEXEN.WAD"]) },
+        { id: 6, fs_name: "Final Doom - Evilution.zip", noRange: true, body: makeZip(["TNT.WAD"]) },
+        { id: 7, fs_name: "batman.zip", body: makeZip(["BATMAN.WAD"]) },
+        { id: 8, fs_name: "Master Levels for Doom II.zip", body: makeZip(["TEETH.WAD", "MANOR.WAD"]) }
+    ];
+    for (const r of roms) {
+        if (r.noRange) r.body.noRange = true;
+        files[content(r.id, r.fs_name)] = r.body;
+        r.fs_size_bytes = r.body.length; r.updated_at = "2026-12-30";
+    }
+    files["/api/roms"] = { items: roms.map(({ body, noRange, ...r }) => r), total: roms.length };
+    files["/api/firmware"] = [{ id: 9, file_name: "doom2.wad" }, { id: 10, file_name: "notes.txt" }];
+    const store = { m: new Map(), getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }, setItem(k, v) { this.m.set(k, v); } };
+    const cfg = { gameUrl: O + "/api/roms/2/content/x.zip", gameId: 2 };
+    hits.length = 0;
+    const got = await rommDoomIwads(cfg, { platformId: 85 }, fake, store);
+    check("doomIwads firmware first", got.doom2 === O + "/api/firmware/9/content/doom2.wad", got);
+    check("doomIwads ultimate before v1.2", got.doom === O + "/api/roms/4/content/Ultimate%20Doom%2C%20The.zip", got);
+    check("doomIwads hexen from zip member", got.hexen === O + "/api/roms/5/content/Hexen%20-%20Beyond%20Heretic.zip", got);
+    check("doomIwads no Range -> skipped", !("tnt" in got), got);
+    check("doomIwads only iwad kinds", JSON.stringify(Object.keys(got).sort()) === '["doom","doom2","hexen"]', got);
+    check("doomIwads own rom never probed", !hits.some((h) => h.startsWith("/api/roms/2/")), hits);
+    check("doomIwads name filter skips batman", !hits.some((h) => h.startsWith("/api/roms/7/")), hits);
+    check("doomIwads list asks the platform", hits.includes("/api/roms?platform_ids=85&limit=500"), hits);
+    hits.length = 0;
+    const again = await rommDoomIwads(cfg, { platformId: 85 }, fake, store);
+    // Failed probes (rom 6) aren't cached, so they're tried again
+    const probes = () => hits.filter((h) => /^\/api\/roms\/\d+\/content/.test(h) && !h.startsWith("/api/roms/6/"));
+    check("doomIwads cache hit", JSON.stringify(again) === JSON.stringify(got) && probes().length === 0 && hits.some((h) => h.startsWith("/api/roms/6/")), hits);
+    files["/api/roms"].items.find((r) => r.id === 4).updated_at = "2026-12-31";
+    hits.length = 0;
+    await rommDoomIwads(cfg, { platformId: 85 }, fake, store);
+    check("doomIwads cache redone on change", probes().length > 0 && probes().every((h) => h.startsWith("/api/roms/4/")), hits);
+    check("doomIwads no platform", JSON.stringify(await rommDoomIwads(cfg, { platformId: null }, fake, store)) === "{}");
+    files["/api/firmware"] = [];
+    const noFw = await rommDoomIwads({ ...cfg, gameId: 99 }, { platformId: 85 }, fake, null);
+    check("doomIwads rom iwad without firmware", noFw.doom2 === O + "/api/roms/1/content/Doom%20II%20-%20Hell%20on%20Earth.zip", noFw);
+    check("romm profile doomIwads hook", HOST_PROFILES.romm.doomIwads === rommDoomIwads);
 }
 
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);

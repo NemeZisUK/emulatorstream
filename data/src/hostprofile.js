@@ -1,3 +1,5 @@
+import { kindFromName } from "./wadinfo.js";
+
 /**
  * Host profiles: hosts that embed the player and handle saves/states themselves get matching defaults.
  * EJS_host picks one by name ("none" turns detection off); otherwise the game URL is checked.
@@ -5,7 +7,7 @@
 export const HOST_PROFILES = {
     // RomM 5.x: syncs saves/states through its own API and passes EJS_threads=false for most cores
     // Its nginx isolates /rom/<id>/ejs only on a full page load, not after in-app navigation from the game page
-    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave, quit: rommQuit, exitUrl: rommExitUrl },
+    romm: { name: "romm", theme: "romm", ownSaves: true, threadsWhenNeeded: true, reloadForIsolation: true, romInfo: rommRomInfo, firmware: rommFirmware, seekIndexUrl: rommSeekIndexUrl, dosLaunch: rommDosLaunch, singleSaveFile: true, pureSave: rommPureSave, doomIwads: rommDoomIwads, quit: rommQuit, exitUrl: rommExitUrl },
     // Gaseous Server 2.x: syncs saves/states itself; sets EJS_threads from cores.json, which our release doesn't ship
     gaseous: { name: "gaseous", ownSaves: true, threadsWhenNeeded: true },
     // Retrom: syncs saves/states itself; restores a save by writing it back to the path it was uploaded from
@@ -301,6 +303,105 @@ export async function rommFirmware(config, rom, fetchFn = fetch) {
         .filter((f) => f && !f.missing_from_fs && typeof f.file_name === "string" && f.id != null)
         .map((f) => origin + "/api/firmware/" + encodeURIComponent(f.id) + "/content/" + encodeURIComponent(f.file_name))
         .filter((u) => !given.has(new URL(u).pathname));
+}
+
+// File names of IWADs, by kind (members of a zip or plain .wad roms)
+const IWAD_FILES = {
+    "doom.wad": "doom", "doomu.wad": "doom", "doom1.wad": "doom", "doom2.wad": "doom2", "tnt.wad": "tnt",
+    "plutonia.wad": "plutonia", "heretic.wad": "heretic", "heretic1.wad": "heretic", "hexen.wad": "hexen",
+    "strife1.wad": "strife", "strife0.wad": "strife", "chex.wad": "chex", "freedoom1.wad": "doom", "freedoom2.wad": "doom2"
+};
+const IWAD_KINDS = new Set(Object.values(IWAD_FILES));
+
+// Names of the members of a zip, read by Range (end record + central directory); null if it can't be read
+export async function zipMemberNames(url, size, fetchFn = fetch) {
+    const range = async (from, len) => {
+        const res = await fetchFn(url, { headers: { Range: "bytes=" + from + "-" + (from + len - 1) }, credentials: "same-origin" });
+        if (res.status !== 206) throw new Error("no Range support (HTTP " + res.status + ")");
+        return new Uint8Array(await res.arrayBuffer());
+    };
+    const tailLen = Math.min(size, 65557);
+    const tail = await range(size - tailLen, tailLen);
+    const t = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+    let eocd = -1;
+    for (let i = tail.length - 22; i >= 0; i--) if (t.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) return null;
+    const count = t.getUint16(eocd + 10, true), cdSize = t.getUint32(eocd + 12, true), cdOffset = t.getUint32(eocd + 16, true);
+    if (count === 0xffff || cdOffset === 0xffffffff || cdOffset + cdSize > size || cdSize > 1 << 20) return null;
+    const tailStart = size - tailLen;
+    const cd = cdOffset >= tailStart ? tail.subarray(cdOffset - tailStart, cdOffset - tailStart + cdSize) : await range(cdOffset, cdSize);
+    const v = new DataView(cd.buffer, cd.byteOffset, cd.byteLength);
+    const latin1 = new TextDecoder("latin1"), utf8 = new TextDecoder("utf-8");
+    const names = [];
+    for (let i = 0, p = 0; i < count && p + 46 <= cd.length && v.getUint32(p, true) === 0x02014b50; i++) {
+        const flags = v.getUint16(p + 8, true), nLen = v.getUint16(p + 28, true), xLen = v.getUint16(p + 30, true), cLen = v.getUint16(p + 32, true);
+        names.push((flags & 0x800 ? utf8 : latin1).decode(cd.subarray(p + 46, p + 46 + nLen)));
+        p += 46 + nLen + xLen + cLen;
+    }
+    return names;
+}
+
+// IWAD kind a rom holds: a plain IWAD file, or a zip with an IWAD-named member; null when it holds none
+export async function rommRomIwadKind(url, rom, fetchFn = fetch) {
+    const name = String(rom.fs_name || "");
+    const size = Number(rom.fs_size_bytes || 0);
+    if (/\.(wad|iwad)$/i.test(name)) {
+        const res = await fetchFn(url, { headers: { Range: "bytes=0-3" }, credentials: "same-origin" });
+        if (res.status !== 206) return null;
+        const b = new Uint8Array(await res.arrayBuffer());
+        if (String.fromCharCode(...b.subarray(0, 4)) !== "IWAD") return null;
+        return kindFromName(name.replace(/\.[^.]*$/, "")) || "doom";
+    }
+    if (!/\.zip$/i.test(name) || !size) return null;
+    const members = await zipMemberNames(url, size, fetchFn);
+    for (const m of members || []) {
+        const k = IWAD_FILES[m.split("/").pop().toLowerCase()];
+        if (k) return k;
+    }
+    return null;
+}
+
+/**
+ * IWADs a RomM install has for a Doom game: the platform's firmware .wad files, then the base games on the same
+ * platform (roms that are an IWAD or a zip holding one). Returns { kind: url }; answers per rom are cached.
+ */
+export async function rommDoomIwads(config, rom, fetchFn = fetch, store = typeof localStorage !== "undefined" ? localStorage : null) {
+    if (!rom || rom.platformId == null) return {};
+    const base = typeof location !== "undefined" ? location.href : "http://localhost/";
+    const origin = new URL(String(config.gameUrl || "/"), base).origin;
+    const out = {};
+    try {
+        for (const url of await rommFirmware(config, rom, fetchFn)) {
+            const file = decodeURIComponent(url.split("/").pop());
+            const kind = IWAD_FILES[file.toLowerCase()] || (/\.(wad|iwad)$/i.test(file) && kindFromName(file.replace(/\.[^.]*$/, "")));
+            if (kind && kind !== "final" && !out[kind]) out[kind] = url;
+        }
+    } catch (e) {}
+    const res = await fetchFn(origin + "/api/roms?platform_ids=" + encodeURIComponent(rom.platformId) + "&limit=500", { credentials: "same-origin" });
+    if (!res.ok) return out;
+    const j = await res.json();
+    const roms = (Array.isArray(j) ? j : j.items || []).filter((r) => r && r.id != null && String(r.id) !== String(config.gameId)
+        && typeof r.fs_name === "string" && kindFromName(r.fs_name.replace(/\.[^.]*$/, "")));
+    // Full games first: "Ultimate Doom" before "DOOM V1.2"
+    roms.sort((a, b) => (/ultimate/i.test(b.fs_name) ? 1 : 0) - (/ultimate/i.test(a.fs_name) ? 1 : 0));
+    const cacheKey = "EmulatorStream-doomIwadRoms:" + origin + ":" + rom.platformId;
+    let cache = {};
+    try { cache = JSON.parse((store && store.getItem(cacheKey)) || "{}") || {}; } catch (e) {}
+    const kinds = await Promise.all(roms.map(async (r) => {
+        const tag = r.id + ":" + (r.fs_size_bytes || 0) + ":" + (r.updated_at || "");
+        if (cache[r.id] && cache[r.id].tag === tag) return cache[r.id].kind;
+        const url = origin + "/api/roms/" + encodeURIComponent(r.id) + "/content/" + encodeURIComponent(r.fs_name);
+        let kind = null;
+        try { kind = await rommRomIwadKind(url, r, fetchFn); } catch (e) { return null; }
+        cache[r.id] = { tag, kind };
+        return kind;
+    }));
+    try { if (store) store.setItem(cacheKey, JSON.stringify(cache)); } catch (e) {}
+    roms.forEach((r, i) => {
+        const kind = kinds[i];
+        if (kind && IWAD_KINDS.has(kind) && !out[kind]) out[kind] = origin + "/api/roms/" + encodeURIComponent(r.id) + "/content/" + encodeURIComponent(r.fs_name);
+    });
+    return out;
 }
 
 // Amiga CD models RomM's URL doesn't show (the platform folder isn't part of it)
