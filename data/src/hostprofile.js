@@ -545,6 +545,39 @@ export function detectHost(config = {}) {
     return null;
 }
 
+export const DOOM_CORE_MIGRATED = "EmulatorStream-doomUzdoomDefault";
+
+/**
+ * RomM remembers the last core per platform and per game ([user:<id>:]player:<slug|id>:core). A "prboom" kept from before
+ * UZDoom became the default Doom core moves to UZDoom, once per browser; a later pick of PrBoom stays.
+ * Returns true when this start was switched to UZDoom.
+ */
+export function rommDoomCoreMigration(config, storage) {
+    if (!storage || !["prboom", "doom"].includes(config.system)) return false;
+    try {
+        if (storage.getItem(DOOM_CORE_MIGRATED)) return false;
+        storage.setItem(DOOM_CORE_MIGRATED, "1");
+        const keys = [], settings = [];
+        for (let i = 0; i < storage.length; i++) {
+            const k = storage.key(i);
+            if (/^(?:user:[^:]+:)?player:[^:]+:core$/.test(k) && storage.getItem(k) === "prboom") keys.push(k);
+            if (/^ejs-.+-settings$/.test(k) && /"retroarch_core":"prboom"/.test(storage.getItem(k) || "")) settings.push(k);
+        }
+        // The player's own Core setting (per game) picked PrBoom the same way
+        for (const k of settings) {
+            const v = JSON.parse(storage.getItem(k));
+            v.settings.retroarch_core = "uzdoom";
+            storage.setItem(k, JSON.stringify(v));
+        }
+        if (!keys.length && !settings.length) return false;
+        for (const k of keys) storage.setItem(k, "uzdoom");
+        if (config.system === "prboom") config.system = "uzdoom";
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 /**
  * Fills in the profile's defaults; settings the host gave explicitly are kept.
  * Returns the profile, or null when no profile applies.
@@ -561,5 +594,9 @@ export function applyHostProfile(config = {}) {
         if (config.autoSaveState === undefined) config.autoSaveState = false;
     }
     if (profile.startOnLoad && config.startOnLoad === undefined) config.startOnLoad = true;
+    if (name === "romm" && typeof window !== "undefined" && rommDoomCoreMigration(config, window.localStorage)) {
+        window.EJS_core = "uzdoom";
+        console.log("[EmulatorStream] Doom now starts on UZDoom (RomM had PrBoom remembered from before; pick PrBoom in the core list to go back)");
+    }
     return profile;
 }

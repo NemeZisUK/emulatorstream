@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit, zipMemberNames, rommRomIwadKind, rommDoomIwads, linuxserverDoomIwads } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit, zipMemberNames, rommRomIwadKind, rommDoomIwads, linuxserverDoomIwads, rommDoomCoreMigration, DOOM_CORE_MIGRATED } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -542,5 +542,24 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
     check("linuxserver profile doomIwads hook", HOST_PROFILES.linuxserver.doomIwads === linuxserverDoomIwads);
 }
 
+// ---- RomM: a remembered "prboom" moves to UZDoom once
+{
+    const mk = (o) => { const m = new Map(Object.entries(o)); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), map: m }; };
+    const s1 = mk({ "user:1:player:doom:core": "prboom", "player:42:core": "prboom", "player:snes:core": "snes9x", "ejs-7-settings": JSON.stringify({ settings: { retroarch_core: "prboom", x: 1 } }) });
+    const c1 = { system: "prboom" };
+    check("doom migrate: switched", rommDoomCoreMigration(c1, s1) === true && c1.system === "uzdoom");
+    check("doom migrate: keys", s1.getItem("user:1:player:doom:core") === "uzdoom" && s1.getItem("player:42:core") === "uzdoom" && s1.getItem("player:snes:core") === "snes9x");
+    check("doom migrate: player setting", JSON.parse(s1.getItem("ejs-7-settings")).settings.retroarch_core === "uzdoom" && JSON.parse(s1.getItem("ejs-7-settings")).settings.x === 1);
+    check("doom migrate: flag", s1.getItem(DOOM_CORE_MIGRATED) === "1");
+    s1.setItem("user:1:player:doom:core", "prboom");
+    const c2 = { system: "prboom" };
+    check("doom migrate: only once (later PrBoom pick stays)", rommDoomCoreMigration(c2, s1) === false && c2.system === "prboom" && s1.getItem("user:1:player:doom:core") === "prboom");
+    const s3 = mk({ "player:snes:core": "snes9x" });
+    check("doom migrate: other system untouched", rommDoomCoreMigration({ system: "snes9x" }, s3) === false && s3.getItem(DOOM_CORE_MIGRATED) === null);
+    const s4 = mk({});
+    const c4 = { system: "prboom" };
+    check("doom migrate: nothing remembered", rommDoomCoreMigration(c4, s4) === false && c4.system === "prboom");
+    check("doom migrate: no storage", rommDoomCoreMigration({ system: "prboom" }, null) === false);
+}
 console.log(`test-hostprofile: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);
