@@ -56,16 +56,28 @@ player's own keyboard-to-pad mapping is off for UZDoom. PrBoom's modern controls
 ## Core options (UZDoom)
 
 Resolution (640×360 to 1920×1200, default 1280×720), renderer (hardware or classic software), texture filtering,
-music device (OPL default, libADL, libOPN, FluidSynth), OPL emulator, always run. All apply while playing. UZDoom's
-own menu settings are kept in its `uzdoom.ini`, saved when a menu closes.
+music sound card (see below), always run. All apply while playing. UZDoom's own menu settings are kept in its
+`uzdoom.ini`, saved when a menu closes.
 
 ## Music
 
-MIDI music plays through OPL FM synthesis with the game's own GENMIDI instruments by default. The FluidSynth option
-plays General MIDI through a sound font: the built-in one is **TimGM6mb** (GPL-2, Tim Brechbill, about 6 MB, inside
-`uzdoom-assets.zip`). To use your own, give a sound font (`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or
-host firmware): the player copies it to `uzdoom/soundfonts/`, and the core picks your font (first by name) before
-TimGM6mb. UZDoom's own `uzdoom.sf2` is not shipped (unclear licence). OGG/MP3/MOD music in add-ons plays as normal.
+The **Music sound card** option picks how MIDI/MUS music sounds:
+
+| Option | What it is |
+|---|---|
+| **Sound Blaster 16** (default) | One OPL3 chip (Nuked OPL3) playing the game's own GENMIDI instruments with the DMX driver's volume curve and hard left/centre/right panning, like the DOS games on an SB16. Games without GENMIDI use the DMX (Bobby Prince v2) bank. |
+| Sound Blaster 16 (richer 4-op FM bank) | Two OPL3 chips with the DMXOPL3 4-op bank (Sneakernets): Doom's tunes re-voiced for OPL3. |
+| AdLib | One OPL2 chip (MAME OPL2), mono, game's own instruments. |
+| **Sound Blaster AWE32** | FluidSynth with reverb + chorus on, every channel starting at the GS/AWE32 reverb send (40). Uses a Creative/AWE-named sound font first (names with `awe`, `emu8`, `creative`, `1mgm`, `synthgm`, `gmgsmt`, `mbgm`), else any of yours, else TimGM6mb. |
+| Sound font (dry) | FluidSynth without effects. |
+| libOPN | Yamaha OPN2 (Mega Drive style) FM. |
+
+The built-in sound font is **TimGM6mb** (GPL-2, Tim Brechbill, about 6 MB, inside `uzdoom-assets.zip`). No Creative
+sound font is shipped: for the real AWE32 sound, use the GM sound font from your own AWE32 / Sound Blaster driver
+disks. Give a sound font (`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or host firmware): the player copies
+it to `uzdoom/soundfonts/`. A sound font option with no font at all plays the Sound Blaster 16 instead. UZDoom's own
+`uzdoom.sf2` is not shipped (unclear licence). OGG/MP3/MOD music in add-ons (such as music replacement packs) plays
+as normal.
 
 ## Saves
 

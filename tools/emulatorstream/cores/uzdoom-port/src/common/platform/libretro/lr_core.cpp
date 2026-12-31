@@ -17,8 +17,11 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <strings.h>
+#include <ctype.h>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 #include <fstream>
 
 #include "lr_core.h"
@@ -189,7 +192,7 @@ static void MakeDir(const std::string &path)
 }
 
 static void PushOptionArgs(void);
-static std::string PickSoundFont(void);
+static void PushMusicArgs(void);
 
 static bool BuildArgs(const char *content)
 {
@@ -219,12 +222,7 @@ static bool BuildArgs(const char *content)
 	for (auto &d : dehs) { engine_argv.push_back("-deh"); engine_argv.push_back(d); }
 	for (auto &o : m3u_options) engine_argv.push_back(o);
 	PushOptionArgs();
-	std::string font = PickSoundFont();
-	if (!font.empty())
-	{
-		engine_argv.push_back("+fluid_patchset \"" + font + "\"");
-		LR::Log(RETRO_LOG_INFO, "sound font: %s\n", font.c_str());
-	}
+	PushMusicArgs();
 #ifdef __EMSCRIPTEN__
 	// The software renderer's worker threads would block the browser's main thread.
 	engine_argv.push_back("+r_multithreaded");
@@ -294,13 +292,6 @@ static CVarOption cvar_options[] = {
 	  "video", "gl_texture_filter", "sharp_trilinear",
 	  { { "sharp_trilinear", "Sharp pixels, smooth distance", "6" }, { "sharp", "Sharp pixels", "0" },
 	    { "bilinear", "Smooth (bilinear)", "3" }, { "trilinear", "Smooth (trilinear)", "4" } } },
-	{ "uzdoom_music", "Music device", "OPL plays the game's own FM instruments. FluidSynth uses your own .sf2 from system/uzdoom/soundfonts, or the built-in TimGM6mb.",
-	  "audio", "snd_mididevice", "opl",
-	  { { "opl", "OPL FM synth", "-3" }, { "adl", "libADL (FM, more banks)", "-7" },
-	    { "opn", "libOPN (Mega Drive style FM)", "-8" }, { "fluidsynth", "FluidSynth (sound font)", "-5" } } },
-	{ "uzdoom_opl_core", "OPL emulator", "Nuked is the most accurate and the slowest.",
-	  "audio", "opl_core", "mame",
-	  { { "mame", "MAME OPL2", "0" }, { "dosbox", "DOSBox OPL3", "1" }, { "java", "Java OPL3", "2" }, { "nuked", "Nuked OPL3", "3" } } },
 	{ "uzdoom_always_run", "Always run", "Run without holding the run button.",
 	  "controls", "cl_run", "on",
 	  { { "on", "On", "1" }, { "off", "Off", "0" } } },
@@ -315,13 +306,24 @@ static const char *OptionValue(const char *key, const char *def)
 
 static const char *kDefaultSoundFont = "TimGM6mb";
 
+static bool LooksLikeAweFont(const std::string &name)
+{
+	static const char *hints[] = { "awe", "emu8", "creative", "gmgsmt", "mbgm", "1mgm", "synthgm" };
+	std::string low = name;
+	for (auto &c : low) c = (char)tolower((unsigned char)c);
+	for (auto h : hints)
+		if (low.find(h) != std::string::npos) return true;
+	return false;
+}
+
 // Sound font for FluidSynth from <system>/uzdoom/soundfonts: the player's own
-// (first by name) before the bundled TimGM6mb; empty when there is none.
-static std::string PickSoundFont(void)
+// (first by name; AWE32/Creative-named fonts first when preferAwe) before the
+// bundled TimGM6mb; empty when there is none.
+static std::string PickSoundFont(bool preferAwe)
 {
 	DIR *d = opendir((LR::data_dir + "/soundfonts").c_str());
 	if (!d) return "";
-	std::vector<std::string> own;
+	std::vector<std::string> own, awe;
 	bool bundled = false;
 	while (dirent *e = readdir(d))
 	{
@@ -329,30 +331,154 @@ static std::string PickSoundFont(void)
 		if (n <= 4 || (strcasecmp(e->d_name + n - 4, ".sf2") != 0 && strcasecmp(e->d_name + n - 4, ".sf3") != 0)) continue;
 		std::string base(e->d_name, n - 4);
 		if (strcasecmp(base.c_str(), kDefaultSoundFont) == 0) bundled = true;
-		else own.push_back(base);
+		else
+		{
+			own.push_back(base);
+			if (LooksLikeAweFont(base)) awe.push_back(base);
+		}
 	}
 	closedir(d);
+	if (preferAwe && !awe.empty()) return *std::min_element(awe.begin(), awe.end());
 	if (!own.empty()) return *std::min_element(own.begin(), own.end());
 	return bundled ? kDefaultSoundFont : "";
 }
 
-static bool HaveSoundFont(void) { return !PickSoundFont().empty(); }
-
 static const char *CVarValueOf(const CVarOption &o, const char *value)
 {
-	const char *cv = nullptr;
 	for (auto &v : o.values)
-		if (v.value && strcmp(v.value, value) == 0) { cv = v.cvarvalue; break; }
-	if (!cv)
-		for (auto &v : o.values)
-			if (v.value && strcmp(v.value, o.def) == 0) { cv = v.cvarvalue; break; }
-	// FluidSynth without a sound font plays nothing, so use OPL instead
-	if (cv && strcmp(o.cvar, "snd_mididevice") == 0 && strcmp(cv, "-5") == 0 && !HaveSoundFont())
+		if (v.value && strcmp(v.value, value) == 0) return v.cvarvalue;
+	for (auto &v : o.values)
+		if (v.value && strcmp(v.value, o.def) == 0) return v.cvarvalue;
+	return nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// music: one option picks a sound card; each sets its synth's cvars, then
+// snd_mididevice last so the device restarts with all of them.
+
+struct MusicPreset
+{
+	const char *value, *label, *device;
+	bool soundfont, awe;
+	const char *cvars[14][2];
+};
+
+static const char *kMusicKey = "uzdoom_music";
+static const char *kDefaultMusic = "sb16";
+
+// libADL banks: 14 = DMX (Bobby Prince v2, Doom's own), 72 = DMXOPL3 (4-op).
+// Emulators: 0 = Nuked OPL3, 6 = MAME OPL2. Volume model 3 = DMX driver.
+static const MusicPreset music_presets[] = {
+	{ "sb16", "Sound Blaster 16 (OPL3, as in DOS)", "-7", false, false,
+	  { { "adl_use_genmidi", "1" }, { "adl_use_custom_bank", "0" }, { "adl_bank", "14" },
+	    { "adl_emulator_id", "0" }, { "adl_chips_count", "1" }, { "adl_volume_model", "3" },
+	    { "adl_chan_alloc", "0" }, { "adl_fullpan", "0" }, { "adl_auto_arpeggio", "0" } } },
+	{ "sb16_4op", "Sound Blaster 16 (richer 4-op FM bank)", "-7", false, false,
+	  { { "adl_use_genmidi", "0" }, { "adl_use_custom_bank", "0" }, { "adl_bank", "72" },
+	    { "adl_emulator_id", "0" }, { "adl_chips_count", "2" }, { "adl_volume_model", "3" },
+	    { "adl_chan_alloc", "0" }, { "adl_fullpan", "1" }, { "adl_auto_arpeggio", "0" } } },
+	{ "adlib", "AdLib (OPL2, mono)", "-7", false, false,
+	  { { "adl_use_genmidi", "1" }, { "adl_use_custom_bank", "0" }, { "adl_bank", "14" },
+	    { "adl_emulator_id", "6" }, { "adl_chips_count", "1" }, { "adl_volume_model", "3" },
+	    { "adl_chan_alloc", "0" }, { "adl_fullpan", "0" }, { "adl_auto_arpeggio", "0" } } },
+	{ "awe32", "Sound Blaster AWE32 (sound font, reverb + chorus)", "-5", true, true,
+	  { { "fluid_reverb", "1" }, { "fluid_chorus", "1" }, { "fluid_interp", "4" },
+	    { "fluid_reverb_roomsize", "0.65" }, { "fluid_reverb_damping", "0.4" },
+	    { "fluid_reverb_width", "0.8" }, { "fluid_reverb_level", "0.6" },
+	    { "fluid_chorus_voices", "3" }, { "fluid_chorus_level", "0.6" },
+	    { "fluid_chorus_speed", "0.35" }, { "fluid_chorus_depth", "6" } } },
+	{ "soundfont", "Sound font (dry)", "-5", true, false,
+	  { { "fluid_reverb", "0" }, { "fluid_chorus", "0" }, { "fluid_interp", "4" } } },
+	{ "opn", "libOPN (Mega Drive style FM)", "-8", false, false, {} },
+};
+
+static std::string music_applied;
+
+static const MusicPreset &MusicPresetOf(const std::string &value)
+{
+	const MusicPreset *def = &music_presets[0];
+	for (auto &p : music_presets)
 	{
-		LR::Log(RETRO_LOG_WARN, "FluidSynth needs a sound font in %s/soundfonts; using OPL\n", LR::data_dir.c_str());
-		cv = "-3";
+		if (value == p.value) return p;
+		if (strcmp(p.value, kDefaultMusic) == 0) def = &p;
 	}
-	return cv;
+	return *def;
+}
+
+// Preset to use: a sound font preset without any font falls back to the SB16.
+static const MusicPreset &ActiveMusicPreset(std::string &font)
+{
+	const MusicPreset *p = &MusicPresetOf(music_applied);
+	font.clear();
+	if (p->soundfont)
+	{
+		font = PickSoundFont(p->awe);
+		if (font.empty())
+		{
+			LR::Log(RETRO_LOG_WARN, "no sound font in %s/soundfonts; using the Sound Blaster 16\n", LR::data_dir.c_str());
+			p = &MusicPresetOf(kDefaultMusic);
+		}
+	}
+	return *p;
+}
+
+// "+cvar value" pairs for the selected preset, snd_mididevice last.
+static std::vector<std::pair<std::string, std::string>> MusicCVars(void)
+{
+	std::string font;
+	const MusicPreset &p = ActiveMusicPreset(font);
+	std::vector<std::pair<std::string, std::string>> list;
+	for (auto &c : p.cvars)
+		if (c[0]) list.emplace_back(c[0], c[1]);
+	if (!font.empty())
+	{
+		list.emplace_back("fluid_patchset", font);
+		LR::Log(RETRO_LOG_INFO, "sound font: %s\n", font.c_str());
+	}
+	list.emplace_back("snd_mididevice", p.device);
+	LR::Log(RETRO_LOG_INFO, "music: %s\n", p.label);
+	return list;
+}
+
+static bool IsMusicArg(const char *arg)
+{
+	if (arg[0] != '+') return false;
+	return strncmp(arg + 1, "adl_", 4) == 0 || strncmp(arg + 1, "fluid_", 6) == 0 ||
+		strncmp(arg + 1, "snd_mididevice ", 15) == 0;
+}
+
+static std::string MusicArg(const std::pair<std::string, std::string> &c)
+{
+	if (c.first == "fluid_patchset") return "+fluid_patchset \"" + c.second + "\"";
+	return "+" + c.first + " " + c.second;
+}
+
+static void PushMusicArgs(void)
+{
+	music_applied = OptionValue(kMusicKey, kDefaultMusic);
+	for (auto &c : MusicCVars()) engine_argv.push_back(MusicArg(c));
+}
+
+static void ApplyMusicCVars(void)
+{
+	for (auto &c : MusicCVars()) LR::SetCVar(c.first.c_str(), c.second.c_str());
+}
+
+// Live change: set the cvars and swap the music start arguments, which the
+// engine runs again after a restart.
+static void ApplyChangedMusic(void)
+{
+	std::string now = OptionValue(kMusicKey, kDefaultMusic);
+	if (now == music_applied) return;
+	music_applied = now;
+	auto cvars = MusicCVars();
+	for (auto &c : cvars) LR::SetCVar(c.first.c_str(), c.second.c_str());
+	if (!Args) return;
+	std::vector<FString> list;
+	for (int i = 0; i < Args->NumArgs(); i++)
+		if (!IsMusicArg(Args->GetArg(i))) list.push_back(FString(Args->GetArg(i)));
+	for (auto &c : cvars) list.push_back(FString(MusicArg(c).c_str()));
+	*Args = FArgs((int)list.size(), list.data());
 }
 
 static void DeclareOptions(retro_environment_t cb)
@@ -363,7 +489,8 @@ static void DeclareOptions(retro_environment_t cb)
 		{ "controls", "Controls", "Movement." },
 		{ nullptr, nullptr, nullptr },
 	};
-	const unsigned n = 1 + sizeof cvar_options / sizeof *cvar_options;
+	const unsigned fixed = 2; // resolution + music
+	const unsigned n = fixed + sizeof cvar_options / sizeof *cvar_options;
 	static retro_core_option_v2_definition defs[n + 1];
 	memset(defs, 0, sizeof defs);
 	defs[0].key = kResolutionKey;
@@ -373,9 +500,19 @@ static void DeclareOptions(retro_environment_t cb)
 	for (unsigned i = 0; i < sizeof kResolutions / sizeof *kResolutions; i++)
 		defs[0].values[i].value = kResolutions[i];
 	defs[0].default_value = kDefaultResolution;
-	for (unsigned i = 1; i < n; i++)
+	defs[1].key = kMusicKey;
+	defs[1].desc = "Music sound card";
+	defs[1].info = "Sound Blaster 16 plays the game's own FM instruments on an OPL3, as in DOS. AWE32 and Sound font use your own .sf2 from system/uzdoom/soundfonts (Creative/AWE-named fonts first for AWE32), or the built-in TimGM6mb.";
+	defs[1].category_key = "audio";
+	for (unsigned j = 0; j < sizeof music_presets / sizeof *music_presets; j++)
 	{
-		const CVarOption &o = cvar_options[i - 1];
+		defs[1].values[j].value = music_presets[j].value;
+		defs[1].values[j].label = music_presets[j].label;
+	}
+	defs[1].default_value = kDefaultMusic;
+	for (unsigned i = fixed; i < n; i++)
+	{
+		const CVarOption &o = cvar_options[i - fixed];
 		defs[i].key = o.key;
 		defs[i].desc = o.desc;
 		defs[i].info = o.info;
@@ -401,9 +538,13 @@ static void DeclareOptions(retro_environment_t cb)
 	for (auto r : kResolutions)
 		if (strcmp(r, kDefaultResolution) != 0) { legacy[0] += '|'; legacy[0] += r; }
 	vars[0] = { kResolutionKey, legacy[0].c_str() };
-	for (unsigned i = 1; i < n; i++)
+	legacy[1] = std::string("Music sound card; ") + kDefaultMusic;
+	for (auto &p : music_presets)
+		if (strcmp(p.value, kDefaultMusic) != 0) { legacy[1] += '|'; legacy[1] += p.value; }
+	vars[1] = { kMusicKey, legacy[1].c_str() };
+	for (unsigned i = fixed; i < n; i++)
 	{
-		const CVarOption &o = cvar_options[i - 1];
+		const CVarOption &o = cvar_options[i - fixed];
 		legacy[i] = std::string(o.desc) + "; " + o.def;
 		for (auto &v : o.values)
 			if (v.value && strcmp(v.value, o.def) != 0) { legacy[i] += '|'; legacy[i] += v.value; }
@@ -456,16 +597,11 @@ static void ApplyChangedOptions(void)
 	}
 }
 
-// Cvars marked CVAR_NOINITCALL (snd_mididevice) don't get their callback for
-// start arguments, so set them again once the engine is up.
+// snd_mididevice is CVAR_NOINITCALL, so its start argument never reaches the
+// music system: set the music cvars again once the engine is up.
 static void ReapplyNoInitCallOptions(void)
 {
-	for (auto &o : cvar_options)
-	{
-		if (strcmp(o.cvar, "snd_mididevice") != 0) continue;
-		const char *cv = CVarValueOf(o, o.applied.c_str());
-		if (cv) LR::SetCVar(o.cvar, cv);
-	}
+	ApplyMusicCVars();
 }
 
 // Reads the resolution option; returns true when the size changed.
@@ -659,7 +795,7 @@ RETRO_API void retro_run(void)
 	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 	{
 		if (ReadResolution()) SendGeometry();
-		if (engine_running) ApplyChangedOptions();
+		if (engine_running) { ApplyChangedOptions(); ApplyChangedMusic(); }
 	}
 
 	LR::frame_presented = false;

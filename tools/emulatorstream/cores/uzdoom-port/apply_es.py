@@ -655,4 +655,30 @@ else()
 	message( SEND_ERROR "Could not find libvpx" )''', 'vpx optional')
 wr(p, s)
 
+# ZMusic FluidSynth: with reverb on, channels start at the GS/AWE32 reverb send
+# (CC91 = 40) like the Sound Canvas and AWE32 drivers; songs can still change it.
+p = 'libraries/ZMusic/source/mididevices/music_fluidsynth_mididevice.cpp'
+s = rd(p)
+s = sub1(s, '''int FluidSynthMIDIDevice::OpenRenderer()
+{''', '''static void DefaultReverbSend(fluid_synth_t *synth)
+{
+	if (fluidConfig.fluid_reverb)
+		for (int ch = 0; ch < 16; ch++) fluid_synth_cc(synth, ch, 91, 40);
+}
+
+int FluidSynthMIDIDevice::OpenRenderer()
+{''', 'fluid reverb send helper')
+s = sub1(s, '''	//fluid_synth_system_reset(FluidSynth);
+	return 0;''', '''	//fluid_synth_system_reset(FluidSynth);
+	DefaultReverbSend(FluidSynth);
+	return 0;''', 'fluid reverb send at open')
+s = sub1(s, '''	fluid_synth_sysex(FluidSynth, (const char *)data + 1, len - excludedByteCount, NULL, NULL, NULL, 0);
+}''', '''	fluid_synth_sysex(FluidSynth, (const char *)data + 1, len - excludedByteCount, NULL, NULL, NULL, 0);
+	// GM System On / GS Reset clear the controllers
+	bool gm = len >= 6 && data[1] == 0x7E && data[3] == 0x09;
+	bool gs = len >= 10 && data[1] == 0x41 && data[4] == 0x12 && data[5] == 0x40 && data[6] == 0x00 && data[7] == 0x7F;
+	if (gm || gs) DefaultReverbSend(FluidSynth);
+}''', 'fluid reverb send after reset')
+wr(p, s)
+
 print('applied OK')
