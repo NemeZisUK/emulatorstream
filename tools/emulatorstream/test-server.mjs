@@ -115,6 +115,10 @@ fs.writeFileSync(path.join(tmp, "accounts.json"), JSON.stringify({ "tok-b": "bob
     bad({ site: { dir: "s2", build: true } }, /"site.build" needs "library"/, "site build needs library");
     bad({ library: { dir: lib }, site: { dir: "s3", build: true, map: ["bad"] } }, /site.map/, "site map checked");
     bad({ player: { dir: tmp } }, /no loader.js/, "player folder without loader.js");
+    bad({ library: { dir: lib }, site: { dir: "s4", build: true, doomIwads: { quake: "/x.wad" } } }, /site.doomIwads/, "doom IWAD kind checked");
+    bad({ library: { dir: lib }, site: { dir: "s4", build: true, doomIwads: { doom2: 5 } } }, /site.doomIwads/, "doom IWAD url checked");
+    const dsite = loadConfig({ library: { dir: lib }, site: { dir: "s4", build: true, doomIwads: { doom2: "/iwads/DOOM2.WAD", tnt: "/iwads/TNT.WAD" } } }, tmp);
+    ok(siteBuildOptions(dsite).doomIwad.join() === "doom2=/iwads/DOOM2.WAD,tnt=/iwads/TNT.WAD", "doom IWADs passed to the site build");
     ok(throwsWith(() => loadConfig({ bogus: 1, log: "x" }, tmp), /bogus[\s\S]*log/), "all problems in one error");
     ok(loadConfig({ cors: { origins: "*" } }, tmp).cors === "*" && loadConfig({ cors: { origins: ["https://a.example:8443"] } }, tmp).cors[0] === "https://a.example:8443", "cors * / list");
 }

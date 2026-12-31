@@ -114,6 +114,7 @@ Unknown keys are errors, so typos don't silently turn a feature off. A section s
 | `site.build` | `false` | build the site from the library at start, in a worker (the server answers meanwhile: `503` until the first build, then the previous build while rebuilding) |
 | `site.rebuildMinutes` | `0` | rebuild every N minutes (0 = only at start); unchanged games are reused, so reruns are quick |
 | `site.title`, `site.systems`, `site.map`, `site.bios`, `site.hash` | | as `static-site.mjs` `--title`, `--systems`, `--map`, `--bios`, `--hash` (lists instead of repeated flags) |
+| `site.doomIwads` | | `{ "doom2": "/bios/DOOM2.WAD", … }`: IWADs for Doom add-ons on top of the ones found in the library's Doom folders, as `static-site.mjs` `--doom-iwad` |
 | `access.tokens` / `access.tokensFile` | | bearer tokens for library, BIOS, indexes and hints (file: one per line, `#` comments). Off = open |
 | `isolation.enabled` / `.coep` | `true` / `require-corp` | COOP/COEP on every answer (threaded cores); `credentialless` is the other choice |
 | `cors.origins` | same origin only | page origins allowed to read from another origin (`"*"` = any, no cookies/credentials) |

@@ -30,12 +30,18 @@ names from `data/src/consts.js`, e.g. `--map ps1games=psx`).
 | File | What it is |
 |---|---|
 | `index.html`, `play.html`, `site.css`, `site.js` | list page (systems, search) and play page (`play.html?g=<id>`) |
-| `library.json` | systems, games (id, title, system, manifest, size, discs, hint/index flags), data URL, BIOS URLs |
+| `library.json` | systems, games (id, title, system, manifest, size, discs, hint/index flags), data URL, BIOS URLs, Doom IWADs per folder |
 | `manifests/<folder>/<game>.json` | one streaming manifest per game ([streaming-protocol.md](streaming-protocol.md)), `base` = the game's folder |
 | `coi-sw.js` | cross-origin isolation service worker for hosts that can't send COOP/COEP ([cross-origin-isolation.md](cross-origin-isolation.md)) |
 | `_headers` | header rules for Netlify / Cloudflare Pages |
 | `server-headers/` | the same rules for nginx, Caddy and Apache, to copy into your server config |
 | `data/` | with `--copy-data`: the EmulatorStream.js loader and cores |
+
+**Doom add-ons.** In a Doom folder (`doom`, `prboom`, `uzdoom`) the build looks for the full games: IWADs (`.wad`
+files with an IWAD header) and zips or game folders holding one (`DOOM2.WAD`, `TNT.WAD`, `PLUTONIA.WAD`, `HERETIC.WAD`,
+…). They go into `library.json` as `doomIwads`, and the play page hands them to the player as `EJS_doomIwads`, so an
+add-on such as No Rest for the Living fetches only the IWAD it needs ([doom.md](doom.md)). Add IWADs kept elsewhere
+with `--doom-iwad`.
 
 Running `build` again only rewrites the manifests of games whose files, hint or index changed, and deletes manifests of
 games that are gone.
@@ -53,6 +59,7 @@ games that are gone.
 | `--systems a,b` | all | only these library folders |
 | `--map F=S[:core]` | | system for a folder name (repeatable) |
 | `--bios KEY=URL[,URL]` | | BIOS file(s) for a library folder or system, relative to the play page (repeatable) |
+| `--doom-iwad KIND=URL` | | an IWAD for Doom add-ons that isn't in the library (`doom`, `doom2`, `tnt`, `plutonia`, `heretic`, `hexen`, `strife`, `chex`; repeatable); see "Doom add-ons" below |
 | `--hints DIR` | | DOS launch hints in library layout (`DIR/dos/Game.zip.json`), copied into the manifests ([dos-launch.md](dos-launch.md)) |
 | `--index-dir DIR` | `OUT/idx` | seek indexes in library layout (`DIR/dos/Game.zip.esidx`) ([seek-index.md](seek-index.md)) |
 | `--index-url URL` | | where `--index-dir` is served, when it's outside `OUT` |

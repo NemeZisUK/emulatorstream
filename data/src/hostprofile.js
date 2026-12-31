@@ -1,4 +1,4 @@
-import { kindFromName } from "./wadinfo.js";
+import { kindFromName, IWAD_FILES } from "./wadinfo.js";
 
 /**
  * Host profiles: hosts that embed the player and handle saves/states themselves get matching defaults.
@@ -305,12 +305,6 @@ export async function rommFirmware(config, rom, fetchFn = fetch) {
         .filter((u) => !given.has(new URL(u).pathname));
 }
 
-// File names of IWADs, by kind (members of a zip or plain .wad roms)
-const IWAD_FILES = {
-    "doom.wad": "doom", "doomu.wad": "doom", "doom1.wad": "doom", "doom2.wad": "doom2", "tnt.wad": "tnt",
-    "plutonia.wad": "plutonia", "heretic.wad": "heretic", "heretic1.wad": "heretic", "hexen.wad": "hexen",
-    "strife1.wad": "strife", "strife0.wad": "strife", "chex.wad": "chex", "freedoom1.wad": "doom", "freedoom2.wad": "doom2"
-};
 const IWAD_KINDS = new Set(Object.values(IWAD_FILES));
 
 // Names of the members of a zip, read by Range (end record + central directory); null if it can't be read
@@ -342,9 +336,14 @@ export async function zipMemberNames(url, size, fetchFn = fetch) {
 }
 
 // IWAD kind a rom holds: a plain IWAD file, or a zip with an IWAD-named member; null when it holds none
-export async function rommRomIwadKind(url, rom, fetchFn = fetch) {
-    const name = String(rom.fs_name || "");
-    const size = Number(rom.fs_size_bytes || 0);
+export function rommRomIwadKind(url, rom, fetchFn = fetch) {
+    return fileIwadKind(url, rom.fs_name, rom.fs_size_bytes, fetchFn);
+}
+
+// IWAD kind of a host file by name + size, read by Range (any host)
+export async function fileIwadKind(url, fileName, fileSize, fetchFn = fetch) {
+    const name = String(fileName || "");
+    const size = Number(fileSize || 0);
     if (/\.(wad|iwad)$/i.test(name)) {
         const res = await fetchFn(url, { headers: { Range: "bytes=0-3" }, credentials: "same-origin" });
         if (res.status !== 206) return null;

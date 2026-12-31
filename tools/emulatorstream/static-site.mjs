@@ -12,6 +12,8 @@
 //   --systems a,b     only these library folders
 //   --map F=S[:core]  library folder F is system S (repeatable), e.g. --map mygames=psx  --map cdi=arcade:same_cdi
 //   --bios S=URL      BIOS file(s) for system S (repeatable; several URLs comma separated), relative to the site
+//   --doom-iwad K=URL IWAD for Doom add-ons, K = doom, doom2, tnt, plutonia, heretic, hexen, strife or chex (repeatable);
+//                     IWADs found in the Doom folders (plain .wad or zips holding one) are listed without it
 //   --hints DIR       DOS launch hints, library layout: DIR/<folder>/<file>.json (embedded in the manifests)
 //   --index-dir DIR   seek indexes, library layout: DIR/<folder>/<archive>.esidx (default OUT/idx)
 //   --index-url URL   where --index-dir is served, when it isn't inside OUT
@@ -29,6 +31,8 @@ import { generate, validate } from "./manifest.mjs";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
 import { indexWork, indexState, buildOrMark, markNone, isIndexedArchive } from "./seekindex.mjs";
 import { isMain } from "./ismain.mjs";
+import { fileIwadKind } from "../../data/src/hostprofile.js";
+import { KINDS } from "../../data/src/wadinfo.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -218,6 +222,58 @@ export async function findGames(folderPath, o = {}, prefix = "") {
     return { games, notes };
 }
 
+// Range reads from a local file in the shape of fetch(), for the shared IWAD probe
+function fileFetch(full) {
+    return async (_url, opts = {}) => {
+        const m = /bytes=(\d+)-(\d+)/.exec(opts.headers?.Range ?? "");
+        if (!m) return new Response(fs.readFileSync(full), { status: 200 });
+        const from = +m[1], len = +m[2] - from + 1;
+        const fd = fs.openSync(full, "r");
+        try {
+            const buf = Buffer.alloc(len);
+            const n = fs.readSync(fd, buf, 0, len, from);
+            return new Response(buf.subarray(0, n), { status: 206 });
+        } finally { fs.closeSync(fd); }
+    };
+}
+
+// IWADs among a Doom folder's games (plain IWADs, zips holding one, game folders with one): [{ kind, rel }], first per kind
+export async function findDoomIwads(games) {
+    const files = [];
+    for (const g of games) {
+        if (!g.isDir) { files.push({ rel: g.rel, full: g.full }); continue; }
+        const walk = (d, pre) => {
+            for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => naturalSort(a.name, b.name))) {
+                if (e.isDirectory()) walk(path.join(d, e.name), pre + e.name + "/");
+                else if (/\.(wad|iwad)$/i.test(e.name)) files.push({ rel: pre + e.name, full: path.join(d, e.name) });
+            }
+        };
+        walk(g.full, g.rel + "/");
+    }
+    // Full games first: "Ultimate Doom" before "DOOM V1.2"
+    files.sort((a, b) => (/ultimate/i.test(b.rel) ? 1 : 0) - (/ultimate/i.test(a.rel) ? 1 : 0));
+    const out = [], seen = new Set();
+    for (const f of files) {
+        if (!/\.(wad|iwad|zip)$/i.test(f.rel)) continue;
+        let kind = null;
+        try { kind = await fileIwadKind("file:", path.basename(f.rel), fs.statSync(f.full).size, fileFetch(f.full)); } catch { continue; }
+        if (!kind || !KINDS.includes(kind) || seen.has(kind)) continue;
+        seen.add(kind);
+        out.push({ kind, rel: f.rel });
+    }
+    return out;
+}
+
+export function parseDoomIwads(list = []) {
+    const out = {};
+    for (const s of list) {
+        const m = /^([a-z0-9]+)=(.+)$/i.exec(s);
+        if (!m || !KINDS.includes(m[1].toLowerCase())) throw new Error(`--doom-iwad wants KIND=URL (KIND one of ${KINDS.join(", ")}), got "${s}"`);
+        out[m[1].toLowerCase()] = m[2].trim();
+    }
+    return out;
+}
+
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } }
 
 function writeIfChanged(file, text) {
@@ -328,6 +384,7 @@ export async function build(o) {
         const urls = s.slice(i + 1).split(",").map((u) => u.trim()).filter(Boolean);
         bios[s.slice(0, i)] = urls.length === 1 ? urls[0] : urls;
     }
+    const doomGiven = parseDoomIwads(o.doomIwad);
     const log = o.quiet ? () => {} : (s) => console.log(s);
     const notes = [];
 
@@ -335,7 +392,8 @@ export async function build(o) {
     const oldById = new Map((old?.games ?? []).map((g) => [g.id, g]));
 
     const library = { emulatorstream: LIBRARY_VERSION, title: o.title ?? "Game library", generated: new Date().toISOString(),
-        dataUrl, coiServiceWorker: o.noCoiSw ? null : "coi-sw.js", bios, systems: [], games: [] };
+        dataUrl, coiServiceWorker: o.noCoiSw ? null : "coi-sw.js", bios, doomIwads: {}, systems: [], games: [] };
+    if (Object.keys(doomGiven).length) library.doomIwads.doom = { ...doomGiven };
     const counts = { games: 0, reused: 0, written: 0, hints: 0, indexes: 0, built: 0 };
     const folders = fs.readdirSync(gamesDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !skipName(d.name, true))
         .map((d) => d.name).sort(naturalSort);
@@ -350,6 +408,11 @@ export async function build(o) {
         if (!games.length) continue;
         library.systems.push({ folder, system: sys.system, name: FOLDER_NAMES[folder.toLowerCase()] ?? SYSTEM_NAMES[sys.system] ?? folder, count: games.length });
         log(`${folder}: ${games.length} game(s)`);
+        if (sys.system === "doom") {
+            const found = {};
+            for (const f of await findDoomIwads(games)) found[f.kind] = gamesUrl + encodePath(`${folder}/${f.rel}`);
+            if (Object.keys(found).length || Object.keys(doomGiven).length) library.doomIwads[folder] = { ...found, ...doomGiven };
+        }
 
         for (const g of games) {
             const id = `${folder}/${g.rel}`;
@@ -450,9 +513,9 @@ export async function build(o) {
 
 async function main(argv) {
     const [cmd, ...rest] = argv;
-    const o = { map: [], bios: [] };
+    const o = { map: [], bios: [], doomIwad: [] };
     const valued = new Set(["--games", "--out", "--games-url", "--site-url", "--data-url", "--title", "--systems", "--hints", "--index-dir", "--index-url", "--archive-step"]);
-    const repeat = { "--map": "map", "--bios": "bios" };
+    const repeat = { "--map": "map", "--bios": "bios", "--doom-iwad": "doomIwad" };
     const camel = (a) => a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase());
     for (let i = 0; i < rest.length; i++) {
         const a = rest[i];

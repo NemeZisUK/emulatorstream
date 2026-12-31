@@ -35,6 +35,8 @@ try {
     if (game.options) window.EJS_defaultOptions = game.options;
     const bios = lib.bios?.[game.folder] ?? lib.bios?.[game.system];
     if (bios) window.EJS_biosUrl = bios;
+const iwads = lib.doomIwads?.[game.folder] ?? (game.system === "doom" ? lib.doomIwads?.doom : null);
+if (iwads) window.EJS_doomIwads = iwads;
     if (lib.coiServiceWorker) window.EJS_coiServiceWorker = lib.coiServiceWorker;
 
     const s = document.createElement("script");

@@ -16,6 +16,7 @@ import { createSaveStoreHandler } from "./savestore-server.mjs";
 import { createRaProxyHandler } from "./ra-proxy.mjs";
 import { sendFile, resolveSafe } from "./httpfile.mjs";
 import { parseMap } from "./static-site.mjs";
+import { KINDS } from "../../data/src/wadinfo.js";
 import { parseDosLaunch } from "../../data/src/doslaunch.js";
 import { isMain } from "./ismain.mjs";
 
@@ -38,7 +39,7 @@ if (!isMainThread && workerData && workerData.esSiteBuild) {
 const SECTIONS = {
     listen: { host: "string", port: "port" },
     player: { dir: "path", path: "prefix" },
-    site: { dir: "path", path: "prefix", build: "bool", rebuildMinutes: "number", title: "string", systems: "strings", map: "strings", bios: "bios", hash: "bool" },
+    site: { dir: "path", path: "prefix", build: "bool", rebuildMinutes: "number", title: "string", systems: "strings", map: "strings", bios: "bios", doomIwads: "iwads", hash: "bool" },
     library: { dir: "path", path: "prefix" },
     bios: { dir: "path", path: "prefix" },
     indexes: { dir: "path", path: "prefix", auto: "bool", stepKiB: "number", archiveStepKiB: "number", minSizeMiB: "number" },
@@ -67,13 +68,14 @@ function checkType(type, v) {
     case "urlpath": return typeof v === "string" && /^\/[^?#]*[^/?#]$/.test(v);
     case "strings": return Array.isArray(v) && v.every((s) => typeof s === "string" && s !== "");
     case "bios": return v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((u) => typeof u === "string" || (Array.isArray(u) && u.every((s) => typeof s === "string")));
+    case "iwads": return v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, u]) => KINDS.includes(k) && typeof u === "string" && u !== "");
     case "accounts": return v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((a) => typeof a === "string" && a !== "");
     case "origins": return v === "*" || (Array.isArray(v) && v.every((s) => typeof s === "string"));
     default: return false;
     }
 }
 
-const TYPE_TEXT = { prefix: 'a URL path starting and ending with "/"', urlpath: 'a URL path starting with "/" (no trailing "/")', strings: "a list of strings", bios: "an object of KEY: URL or [URLs]", accounts: "an object of token: account", origins: '"*" or a list of origins', port: "a port number", number: "a number >= 0", path: "a folder/file path" };
+const TYPE_TEXT = { prefix: 'a URL path starting and ending with "/"', urlpath: 'a URL path starting with "/" (no trailing "/")', strings: "a list of strings", bios: "an object of KEY: URL or [URLs]", iwads: `an object of KIND: URL (KIND one of ${KINDS.join(", ")})`, accounts: "an object of token: account", origins: '"*" or a list of origins', port: "a port number", number: "a number >= 0", path: "a folder/file path" };
 
 function readLines(file) {
     return fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
@@ -117,7 +119,7 @@ export function loadConfig(raw, baseDir = process.cwd()) {
         saves: sec.saves ? { dir: sec.saves.dir, path: sec.saves.path ?? "/saves/", accounts: null, open: sec.saves.open === true } : null,
         ra: sec.retroAchievements && sec.retroAchievements.proxy !== false ? { path: sec.retroAchievements.path ?? "/ra" } : null,
         site: sec.site ? { dir: sec.site.dir, path: sec.site.path ?? "/", build: sec.site.build === true, rebuildMinutes: sec.site.rebuildMinutes ?? 0,
-            title: sec.site.title, systems: sec.site.systems, map: sec.site.map ?? [], bios: sec.site.bios ?? {}, hash: sec.site.hash === true } : null,
+            title: sec.site.title, systems: sec.site.systems, map: sec.site.map ?? [], bios: sec.site.bios ?? {}, doomIwads: sec.site.doomIwads ?? {}, hash: sec.site.hash === true } : null,
         tokens: null,
         isolation: { enabled: sec.isolation?.enabled ?? true, coep: sec.isolation?.coep ?? "require-corp" },
         cors: sec.cors?.origins ?? null,
@@ -208,6 +210,7 @@ export function siteBuildOptions(cfg) {
     const o = {
         games: cfg.library.dir, out: s.dir, gamesUrl: cfg.library.path, dataUrl: cfg.player ? cfg.player.path : "data/",
         map: s.map, bios: Object.entries(s.bios).map(([k, v]) => `${k}=${[].concat(v).join(",")}`),
+        doomIwad: Object.entries(s.doomIwads ?? {}).map(([k, v]) => `${k}=${v}`),
         noCoiSw: cfg.isolation.enabled, hash: s.hash, quiet: true
     };
     if (s.title) o.title = s.title;

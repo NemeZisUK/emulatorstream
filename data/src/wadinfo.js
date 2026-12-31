@@ -37,6 +37,13 @@ export const KIND_FILES = {
     chex: ["chex.wad"],
 };
 
+// IWAD file names a host may hold (plain files or zip members) → kind
+export const IWAD_FILES = {
+    "doom.wad": "doom", "doomu.wad": "doom", "doom1.wad": "doom", "doom2.wad": "doom2", "tnt.wad": "tnt",
+    "plutonia.wad": "plutonia", "heretic.wad": "heretic", "heretic1.wad": "heretic", "hexen.wad": "hexen",
+    "strife1.wad": "strife", "strife0.wad": "strife", "chex.wad": "chex", "freedoom1.wad": "doom", "freedoom2.wad": "doom2"
+};
+
 // Which IWADs can run content made for a kind, best first (Doom II maps run on TNT/Plutonia too).
 const FAMILY = {
     doom: ["doom"],

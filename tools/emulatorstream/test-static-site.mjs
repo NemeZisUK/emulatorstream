@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { build, titleOf, systemFor, parseMap, headerFiles, findGames } from "./static-site.mjs";
+import { build, titleOf, systemFor, parseMap, headerFiles, findGames, findDoomIwads, parseDoomIwads } from "./static-site.mjs";
 import { validate } from "./manifest.mjs";
 import { storedZip } from "../../data/src/doslaunch.js";
 
@@ -153,6 +153,32 @@ check("absolute index url", m5.files.some((f) => f.url === "https://site.example
 // --copy-data
 const r6 = await build({ games: lib, out: path.join(tmp, "site6"), quiet: true, systems: "cdi,amigacdtv", copyData: true });
 check("copy data", fs.existsSync(path.join(tmp, "site6", "data", "loader.js")) && !r6.notes.some((n) => n.includes("loader.js")));
+
+// Doom: IWADs found in the folder go into library.doomIwads
+const dlib = path.join(tmp, "doomlib");
+const dw = (p, data) => { const f = path.join(dlib, ...p.split("/")); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+const wad = (type) => { const b = Buffer.alloc(12); b.write(type, 0, "latin1"); b.writeInt32LE(0, 4); b.writeInt32LE(12, 8); return b; };
+dw("doom/Doom II (v1.9).zip", storedZip([{ name: "DOOM2.WAD", data: wad("IWAD") }, { name: "README.TXT", data: new Uint8Array(4) }]));
+dw("doom/DOOM V1.2.WAD", wad("IWAD"));
+dw("doom/The Ultimate Doom.zip", storedZip([{ name: "DOOM.WAD", data: wad("IWAD") }]));
+dw("doom/NERVE.WAD", wad("PWAD"));
+dw("doom/Master Levels.zip", storedZip([{ name: "ATTACK.WAD", data: wad("PWAD") }, { name: "TEETH.WAD", data: wad("PWAD") }]));
+dw("doom/Evilution/TNT.WAD", wad("IWAD"));
+const fd = await findDoomIwads((await findGames(path.join(dlib, "doom"))).games);
+const fk = Object.fromEntries(fd.map((f) => [f.kind, f.rel]));
+check("doom: zip member IWAD", fk.doom2 === "Doom II (v1.9).zip", fd);
+check("doom: Ultimate before v1.2", fk.doom === "The Ultimate Doom.zip", fd);
+check("doom: folder game IWAD", fk.tnt === "Evilution/TNT.WAD", fd);
+check("doom: PWADs not listed", fd.length === 3, fd);
+await throws("doom-iwad bad kind", () => parseDoomIwads(["quake=x.wad"]), /KIND=URL/);
+check("doom-iwad parsed", parseDoomIwads(["Heretic=https://x/HERETIC.WAD"]).heretic === "https://x/HERETIC.WAD");
+const rd = await build({ games: dlib, out: path.join(tmp, "site7"), quiet: true, doomIwad: ["heretic=iwads/HERETIC.WAD"] });
+const di = rd.library.doomIwads.doom;
+check("library doomIwads", di.doom2 === "games/doom/Doom%20II%20(v1.9).zip" && di.tnt === "games/doom/Evilution/TNT.WAD" && di.heretic === "iwads/HERETIC.WAD", di);
+const rd2 = await build({ games: dlib, out: path.join(tmp, "site8"), quiet: true, map: ["doom=doom"], gamesUrl: "https://cdn.example/roms" });
+check("library doomIwads absolute", rd2.library.doomIwads.doom.doom === "https://cdn.example/roms/doom/The%20Ultimate%20Doom.zip", rd2.library.doomIwads);
+check("no doom folder → empty doomIwads", Object.keys(r6.library.doomIwads).length === 0, r6.library.doomIwads);
+check("play page sets EJS_doomIwads", fs.readFileSync(path.join(tmp, "site7", "play.html"), "utf8").includes("window.EJS_doomIwads"));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass}/${pass + fail} passed`);
