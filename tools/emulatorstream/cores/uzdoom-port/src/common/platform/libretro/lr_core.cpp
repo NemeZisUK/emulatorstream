@@ -15,6 +15,8 @@
 #include <string.h>
 #include <locale.h>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <strings.h>
 
 #include <fstream>
 
@@ -284,7 +286,7 @@ static CVarOption cvar_options[] = {
 	  "video", "gl_texture_filter", "sharp_trilinear",
 	  { { "sharp_trilinear", "Sharp pixels, smooth distance", "6" }, { "sharp", "Sharp pixels", "0" },
 	    { "bilinear", "Smooth (bilinear)", "3" }, { "trilinear", "Smooth (trilinear)", "4" } } },
-	{ "uzdoom_music", "Music device", "OPL plays the game's own FM instruments. FluidSynth needs your own .sf2 in system/uzdoom/soundfonts.",
+	{ "uzdoom_music", "Music device", "OPL plays the game's own FM instruments. FluidSynth needs your own .sf2 in system/uzdoom/soundfonts (OPL plays without one).",
 	  "audio", "snd_mididevice", "opl",
 	  { { "opl", "OPL FM synth", "-3" }, { "adl", "libADL (FM, more banks)", "-7" },
 	    { "opn", "libOPN (Mega Drive style FM)", "-8" }, { "fluidsynth", "FluidSynth (own sound font)", "-5" } } },
@@ -303,13 +305,36 @@ static const char *OptionValue(const char *key, const char *def)
 	return def;
 }
 
+// Any .sf2/.sf3 in <system>/uzdoom/soundfonts (FluidSynth takes the first one it finds)
+static bool HaveSoundFont(void)
+{
+	DIR *d = opendir((LR::data_dir + "/soundfonts").c_str());
+	if (!d) return false;
+	bool found = false;
+	while (dirent *e = readdir(d))
+	{
+		size_t n = strlen(e->d_name);
+		if (n > 4 && (strcasecmp(e->d_name + n - 4, ".sf2") == 0 || strcasecmp(e->d_name + n - 4, ".sf3") == 0)) { found = true; break; }
+	}
+	closedir(d);
+	return found;
+}
+
 static const char *CVarValueOf(const CVarOption &o, const char *value)
 {
+	const char *cv = nullptr;
 	for (auto &v : o.values)
-		if (v.value && strcmp(v.value, value) == 0) return v.cvarvalue;
-	for (auto &v : o.values)
-		if (v.value && strcmp(v.value, o.def) == 0) return v.cvarvalue;
-	return nullptr;
+		if (v.value && strcmp(v.value, value) == 0) { cv = v.cvarvalue; break; }
+	if (!cv)
+		for (auto &v : o.values)
+			if (v.value && strcmp(v.value, o.def) == 0) { cv = v.cvarvalue; break; }
+	// FluidSynth without a sound font plays nothing, so use OPL instead
+	if (cv && strcmp(o.cvar, "snd_mididevice") == 0 && strcmp(cv, "-5") == 0 && !HaveSoundFont())
+	{
+		LR::Log(RETRO_LOG_WARN, "FluidSynth needs a sound font in %s/soundfonts; using OPL\n", LR::data_dir.c_str());
+		cv = "-3";
+	}
+	return cv;
 }
 
 static void DeclareOptions(retro_environment_t cb)
@@ -370,6 +395,13 @@ static void DeclareOptions(retro_environment_t cb)
 	cb(RETRO_ENVIRONMENT_SET_VARIABLES, vars);
 }
 
+// "+cvar value" as one argument: the engine ends a + command at the next
+// argument starting with '-', which negative values (snd_mididevice) do.
+static std::string OptionArg(const CVarOption &o, const char *cv)
+{
+	return std::string("+") + o.cvar + " " + cv;
+}
+
 // Start arguments for every cvar option.
 static void PushOptionArgs(void)
 {
@@ -378,8 +410,7 @@ static void PushOptionArgs(void)
 		o.applied = OptionValue(o.key, o.def);
 		const char *cv = CVarValueOf(o, o.applied.c_str());
 		if (!cv) continue;
-		engine_argv.push_back(std::string("+") + o.cvar);
-		engine_argv.push_back(cv);
+		engine_argv.push_back(OptionArg(o, cv));
 	}
 }
 
@@ -396,14 +427,26 @@ static void ApplyChangedOptions(void)
 		if (!cv) continue;
 		LR::SetCVar(o.cvar, cv);
 		if (!Args) continue;
-		std::string flag = std::string("+") + o.cvar;
+		std::string prefix = std::string("+") + o.cvar + " ";
 		std::vector<FString> list;
 		for (int i = 0; i < Args->NumArgs(); i++)
 		{
-			bool value_of_flag = i > 0 && strcmp(Args->GetArg(i - 1), flag.c_str()) == 0;
-			list.push_back(value_of_flag ? FString(cv) : FString(Args->GetArg(i)));
+			bool ours = strncmp(Args->GetArg(i), prefix.c_str(), prefix.size()) == 0;
+			list.push_back(ours ? FString(OptionArg(o, cv).c_str()) : FString(Args->GetArg(i)));
 		}
 		*Args = FArgs((int)list.size(), list.data());
+	}
+}
+
+// Cvars marked CVAR_NOINITCALL (snd_mididevice) don't get their callback for
+// start arguments, so set them again once the engine is up.
+static void ReapplyNoInitCallOptions(void)
+{
+	for (auto &o : cvar_options)
+	{
+		if (strcmp(o.cvar, "snd_mididevice") != 0) continue;
+		const char *cv = CVarValueOf(o, o.applied.c_str());
+		if (cv) LR::SetCVar(o.cvar, cv);
 	}
 }
 
@@ -611,6 +654,7 @@ RETRO_API void retro_run(void)
 		int exitcode = 0;
 		engine_running = D_Libretro_Start(exitcode);
 		if (!engine_running) EngineStopped(exitcode);
+		else ReapplyNoInitCallOptions();
 	}
 	else if (engine_running)
 	{

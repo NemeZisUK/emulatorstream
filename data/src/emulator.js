@@ -3206,9 +3206,33 @@ class EmulatorJS {
         });
         return iwads.find((p) => DOOMBOOT.iwadKind(p, null) === iwad.kind) || iwads[0] || null;
     }
+    // Sound fonts given with the IWADs (EJS_biosUrl, host firmware) go where UZDoom's FluidSynth looks for them
+    placeDoomSoundfonts() {
+        const FS = this.gameManager.FS;
+        const root = this.biosRoot();
+        const paths = new Set([...(this.biosFsPaths || [])]);
+        for (const dir of [root + "prboom/", root, "/prboom/"]) {
+            let names = [];
+            try { names = FS.readdir(dir); } catch (e) { continue; }
+            for (const n of names) if (/\.sf[23]$/i.test(n)) paths.add(dir + n);
+        }
+        const placed = [];
+        for (const p of paths) {
+            if (!/\.sf[23]$/i.test(p) || p.startsWith("/uzdoom/")) continue;
+            try {
+                if (!FS.isFile(FS.lookupPath(p).node.mode)) continue;
+                const to = "/uzdoom/soundfonts/" + p.slice(p.lastIndexOf("/") + 1);
+                this.gameManager.writeFile(to, FS.readFile(p));
+                placed.push(to);
+            } catch (e) {}
+        }
+        if (placed.length) console.log("[EJS DOOM] Sound fonts for FluidSynth: " + placed.join(", "));
+        return placed;
+    }
     // Doom add-ons: find the IWAD the game needs, fetch only that one and boot through a generated playlist
     async prepareDoom() {
         if (!this.isDoomCore() || !this.fileName) return true;
+        if (this.getCore() === "uzdoom") this.placeDoomSoundfonts();
         const FS = this.gameManager.FS;
         const gameFiles = this.romFileNames && this.romFileNames.length ? this.romFileNames
             : this.stream ? this.stream.files.filter((f) => f.role !== "bios" && f.role !== "patch").map((f) => f.path) : [this.fileName];

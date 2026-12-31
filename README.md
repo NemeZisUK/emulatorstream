@@ -109,7 +109,7 @@ matters most. ★ = not in EmulatorJS, added by this project.
 | Other computers | **MSX / MSX2** (C-BIOS included), Amstrad CPC, ZX Spectrum, ZX81¹, **SAM Coupé** ★⁴ (ROM built in, no save states), **Enterprise 64/128** ★⁴ (ROMs built in), **Thomson MO5 / TO7-TO9** ★⁴ (ROMs built in; add `_mo5` or `_to8` etc. to the file name to pick the model, TO8 otherwise) | blueMSX; Caprice32, CrocoDS; Fuse; 81 (EightyOne)¹; SimCoupe ★⁴; ep128emu ★⁴; Theodore ★⁴ |
 | Other consoles | WonderSwan / Color, ColecoVision, Intellivision¹ (your own `exec.bin` + `grom.bin`), Vectrex ★³, Odyssey² / Videopac ★³ (your own `o2rom.bin`), Channel F ★³ (your own `sl31253.bin` + `sl31254.bin`), Watara Supervision ★³, Mega Duck ★³, Uzebox ★³ | Beetle Cygne; Gearcoleco; FreeIntv¹; vecx ★³; O2EM ★³; FreeChaF ★³; Potator ★³; SameDuck ★³; Uzem ★³ |
 | Arcade | Arcade (incl. Neo Geo, CPS1, CPS2) | FBNeo, FB Alpha 2012 CPS1/CPS2, MAME 2003, MAME 2003-Plus |
-| Engine | Doom (your own WAD files), PICO-8 carts ★² (`.p8`, `.p8.png`; not affiliated with Lexaloffle) | PrBoom; FAKE-08 ★² |
+| Engine | **Doom, Heretic, Hexen, Strife** ★⁶ (your own IWADs; add-ons as `.wad`/`.pk3`/zip load the IWAD they need by themselves, incl. ZScript/DECORATE/UDMF mods), PICO-8 carts ★² (`.p8`, `.p8.png`; not affiliated with Lexaloffle) | UZDoom ★⁶ (default), PrBoom; FAKE-08 ★² |
 
 ¹ New in 0.2.0. bsnes has no save states (use Snes9x
 if you need them).
@@ -123,6 +123,11 @@ needs your own `disksys.rom` for Famicom Disk System games).
 
 ⁵ New in 0.7.0. Each needs your own system ROMs (see [bios.md](docs/bios.md)); parts of the PC-98 and PC-88 sound
 code are non-commercial only (`THIRD_PARTY.md`).
+
+⁶ New in 0.8.0. UZDoom (GZDoom's successor) runs as our own libretro core: modern pad/keyboard/mouse controls with
+free look, in-game saves only (no save states), needs threads + WebGL 2 (a cross-origin isolated page). PrBoom stays
+as the lighter core (Settings → Core). MIDI music plays on OPL by default; put your own `.sf2` in
+`uzdoom/soundfonts/` for FluidSynth. See [docs/doom.md](docs/doom.md).
 
 Not built yet: Nintendo 3DS (Azahar). A host can set `EJS_cdnFallback = true` to fetch EmulatorJS's stock core for
 it, without our changes.

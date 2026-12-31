@@ -43,7 +43,8 @@ Defaults: RomM compose folder `/opt/romm`, our files in `/opt/emulatorstream` (`
   `loader.js`.
 - The core table is built from `utils/emulatorjs_cores.py` **in the RomM image** (not the running container), plus
   `tools/emulatorstream/romm/romm-cores.json` of the same release. Cores RomM already lists keep their order; ours are
-  added after them. After a RomM upgrade, run `update` so the table is rebuilt from the new image.
+  added after them, except a core written as `"^name"`, which becomes the platform's default (first) core (Doom:
+  UZDoom first, PrBoom second). After a RomM upgrade, run `update` so the table is rebuilt from the new image.
 - Files are updated in place (the bind mount is pinned to the folder); `data.prev` keeps the previous set as hard links
   for `rollback`.
 - `revert` moves the override to `DEST/backup/` and recreates the romm service. Our files stay in `/opt/emulatorstream`.
@@ -68,11 +69,13 @@ The player detects RomM from the game URL (`/api/roms/<id>/content/…` with `EJ
   syncs. In RomM mode that save file carries every slot file behind an `ESDSG1\n` header (per file: name, size,
   bytes): rebuilt whenever RomM asks for the save, unpacked into the slot folder when RomM writes one. PrBoom reads
   the slots when you open Load Game, so no reset is needed. Unpacking never deletes slots the save doesn't have.
+  UZDoom (the default Doom core) works the same way with its `uzdoom/savegames/*.zds` files.
 - **Doom add-ons:** a PWAD (No Rest for the Living, Sewers, Master Levels...) needs its IWAD. The player loads every
   firmware file RomM has for the Doom platform, so an IWAD added there (for example `DOOM2.WAD`) is found; without one
-  the player stops with "IWAD missing". Full games (a `.wad`, or a zip holding one) need nothing extra.
+  the player stops with "IWAD missing". Full games (a `.wad`, or a zip holding one) need nothing extra. A sound font
+  (`.sf2`) added as Doom firmware is used by UZDoom's FluidSynth music option ([doom.md](doom.md)).
 - **Threads:** RomM passes `EJS_threads = false` for every core except dosbox_pure/ppsspp/azahar. Games that cannot
-  run without threads (Amiga CD32/CDTV, YabaSanshiro) still get them when the page is cross-origin isolated, which
+  run without threads (Amiga CD32/CDTV, YabaSanshiro, UZDoom) still get them when the page is cross-origin isolated, which
   RomM's player page is.
 - Explicit `EJS_saveStorage`, `EJS_storage`, `EJS_storageUrl`, `EJS_saveNotice`, `EJS_autoSaveState` from the page win.
 - **Rom record:** the player reads `/api/roms/<id>` once (same origin) for the platform (Amiga CD32/CDTV need threads

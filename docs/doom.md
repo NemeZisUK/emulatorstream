@@ -1,0 +1,75 @@
+# Doom engine games
+
+The `doom` system runs Doom, Doom II, Final Doom (TNT, Plutonia), Heretic, Hexen, Strife, Chex Quest and their
+add-ons. No game data is shipped: players bring their own IWADs (or use Freedoom).
+
+## Cores
+
+| Core | Default | Runs | Needs |
+|---|---|---|---|
+| `uzdoom` (UZDoom 5.0.5, GZDoom's successor, our own libretro layer) | yes | everything below plus Strife, full Hexen, `.pk3`/`.ipk3`, ZScript, DECORATE, ACS, UDMF and Hexen-format maps, MAPINFO/ZMAPINFO/GAMEINFO, DEHACKED | threads + WebGL 2 (cross-origin isolated page, see [cross-origin-isolation.md](cross-origin-isolation.md)) |
+| `prboom` | no | Doom, Doom II, Final Doom, Heretic, Hexen (as far as PrBoom goes), Boom/MBF add-ons, `.deh` | nothing special, light |
+
+A page picks the core with `EJS_core = "uzdoom"` or `"prboom"`; `EJS_core = "doom"` gives UZDoom. Players can switch
+in Settings → Core.
+
+## Files
+
+- **Full games:** an IWAD (`DOOM2.WAD`, `HEXEN.WAD`, `STRIFE1.WAD`…), a zip holding one, or a disc image.
+- **Add-ons (PWADs):** a `.wad`, `.pk3`, or a zip with the add-on and its `.txt`/`.deh`. The player works out which
+  IWAD it needs (GAMEINFO, the idgames `.txt`, map names, monsters, textures) and loads only that IWAD. Hosts list
+  their IWADs once with `EJS_doomIwads` ([embedding.md](embedding.md) §3.21) or give one through `EJS_biosUrl`.
+  Without the right IWAD the player stops with "IWAD missing".
+- **Load order:** files in a zip load in archive order; a `.m3u` (IWAD first, then PWADs and `.deh`) sets it by hand.
+
+## Controls (UZDoom)
+
+UZDoom's own default binds, all rebindable in its Options → Customize Controls menu:
+
+| Pad | Action | Keyboard / mouse |
+|---|---|---|
+| Left stick | move / strafe | W A S D |
+| Right stick | turn / look up and down | mouse |
+| RT | fire | left mouse button |
+| LT | alt fire | right mouse button |
+| A (bottom) | use / OK | E |
+| B (right) | crouch (toggle) / back | X (toggle), Ctrl (hold) |
+| X (left) | reload | R |
+| Y (top) | jump | Space |
+| LB / RB | previous / next weapon | mouse wheel, 1-9 / 0 slots |
+| R3 | zoom | middle mouse button |
+| D-pad up / down | weapon slot 1 / use item | 1 / Enter |
+| D-pad left / right | previous / next item | [ / ] |
+| Start / Back | menu / map | Esc / Tab |
+| | run (always run is on) / toggle always run | Shift / Caps Lock |
+| | console, quick save, quick load | ` / F6 / F9 |
+
+Free look is on, and always run is on (core option). The keyboard and mouse go straight to the core, so the
+player's own keyboard-to-pad mapping is off for UZDoom. PrBoom's modern controls (no vertical look) are in
+[controls.md](controls.md).
+
+## Core options (UZDoom)
+
+Resolution (640×360 to 1920×1200, default 1280×720), renderer (hardware or classic software), texture filtering,
+music device (OPL default, libADL, libOPN, FluidSynth), OPL emulator, always run. All apply while playing. UZDoom's
+own menu settings are kept in its `uzdoom.ini`, saved when a menu closes.
+
+## Music
+
+MIDI music plays through OPL FM synthesis with the game's own GENMIDI instruments. For FluidSynth, give a sound font
+(`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or host firmware): the player copies it to
+`uzdoom/soundfonts/`, and FluidSynth uses the first one it finds. UZDoom's own `uzdoom.sf2` is not shipped (unclear
+licence). OGG/MP3/MOD music in add-ons plays as normal.
+
+## Saves
+
+UZDoom saves in-game only (no save states): `UZDoom/uzdoom/savegames/*.zds` in the game's save folder, with its
+config in `UZDoom/uzdoom/`. Hosts that sync one save file (RomM) get every `.zds` bundled into it, the same way as
+PrBoom's `.dsg` slots ([saves.md](saves.md), [romm.md](romm.md)).
+
+## Limits
+
+- UZDoom needs WebGL 2 and threads; on a page without cross-origin isolation, use PrBoom.
+- No save states, no rewind, no netplay.
+- Vanilla demos don't play back in UZDoom (use PrBoom for those).
+- Speed depends on the GPU: the hardware renderer is the fast one; the software renderer at high resolutions is slow.

@@ -208,16 +208,29 @@ export function unpackDsgSaves(bytes) {
     return files;
 }
 
+// UZDoom keeps its savegames in <save dir>/uzdoom/savegames/*.zds
+export function zdsFolderPath(savePath) {
+    if (typeof savePath !== "string" || !savePath) return null;
+    const cut = savePath.lastIndexOf("/");
+    return (cut > 0 ? savePath.slice(0, cut) : "") + "/uzdoom/savegames";
+}
+
+const SAVE_BUNDLES = {
+    prboom: { folder: dsgFolderPath, ext: /\.dsg$/i },
+    uzdoom: { folder: zdsFolderPath, ext: /\.zds$/i }
+};
+
 /**
- * Packs PrBoom's slot files into the host's save file (direction "out") or unpacks them (direction "in").
- * Unpacking never removes slot files the bundle doesn't have. Returns true when a file was written.
+ * Packs a Doom core's savegame files (PrBoom .dsg, UZDoom .zds) into the host's save file (direction "out") or
+ * unpacks them (direction "in"). Unpacking never removes files the bundle doesn't have. Returns true when a file was written.
  */
-export function syncDsgSaves(FS, savePath, direction, writeFile) {
-    const dir = dsgFolderPath(savePath);
+export function syncDsgSaves(FS, savePath, direction, writeFile, core = "prboom") {
+    const kind = SAVE_BUNDLES[core];
+    const dir = kind && kind.folder(savePath);
     if (!dir) return false;
     if (direction === "out") {
         if (!FS.analyzePath(dir).exists) return false;
-        const names = FS.readdir(dir).filter((n) => /\.dsg$/i.test(n) && DSG_NAME.test(n) && FS.isFile(FS.stat(dir + "/" + n).mode)).sort();
+        const names = FS.readdir(dir).filter((n) => kind.ext.test(n) && DSG_NAME.test(n) && FS.isFile(FS.stat(dir + "/" + n).mode)).sort();
         if (!names.length) return false;
         const bundle = packDsgSaves(names.map((n) => ({ name: n, data: FS.readFile(dir + "/" + n) })));
         if (sameBytes(readIfExists(FS, savePath), bundle)) return false;
@@ -228,6 +241,7 @@ export function syncDsgSaves(FS, savePath, direction, writeFile) {
     if (!files) return false;
     let wrote = false;
     for (const f of files) {
+        if (!kind.ext.test(f.name)) continue;
         const path = dir + "/" + f.name;
         if (sameBytes(readIfExists(FS, path), f.data)) continue;
         writeFile(path, f.data.slice());

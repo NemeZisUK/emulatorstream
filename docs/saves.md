@@ -130,6 +130,7 @@ file written listed):
 | virtualjaguar | `Virtual Jaguar/<name>.srm` | none |
 | genesis_plus_gx (MD, Mega CD), opera, dosbox_pure, puae, hatari | folder ready; nothing written until the game saves | none |
 | prboom (Doom, Heretic, Hexen) | `PrBoom/<name>/prbmsav0.dsg` … `prbmsav7.dsg` (the game's own save slots, about 40 KiB each); hosts that sync one save file get them all in `PrBoom/<name>.dsg` ([romm.md](romm.md)) | none |
+| uzdoom (Doom, Heretic, Hexen, Strife, add-ons) | `UZDoom/uzdoom/savegames/*.zds` (in-game saves, autosaves, quick saves; no save states) + `UZDoom/uzdoom/uzdoom.ini` (settings); hosts that sync one save file get every `.zds` in `UZDoom/<name>.srm` ([romm.md](romm.md)) | `uzdoom-assets.zip` unpacked to `/uzdoom` (not saves) |
 | px68k | `PX68K/<name>.srm` (X68000 SRAM, 16 KiB, exposed as save RAM by core patch `px68k/0002`) | none (`/keropi/sram.dat` is only read at boot) |
 
 Floppy disk writes are kept separately, see below.

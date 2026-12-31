@@ -506,13 +506,13 @@ Needed: no. Without a BIOS: built-in compatible BIOS (real bios.rom + font.rom r
 | `np2kai/font.bmp` | PC-98 font (bitmap) `7da1e5b7c482d4108d22a5b09631d967` |
 | `np2kai/itf.rom` | PC-98 ITF ROM `e9fc3890963b12cf15d0a2eea5815b72` |
 | `np2kai/sound.rom` | PC-98 sound board BIOS `caf90f22197aed6f14c471c21e64658d` |
-| `np2kai/d8000.rom` | PC-98 IDE BIOS `dc8e3222c6cfe24950a162467ad1a608` |
 | `np2kai/2608_bd.wav` | YM2608 rhythm: bass drum `d94546e70f17fd899be8df3544ab6cbb` |
 | `np2kai/2608_sd.wav` | YM2608 rhythm: snare drum `d71004351c8bbfdad53b18222c061d49` |
 | `np2kai/2608_top.wav` | YM2608 rhythm: top cymbal `593cff6597ab9380d822b8f824fd2c28` |
 | `np2kai/2608_hh.wav` | YM2608 rhythm: hi-hat `08c54a0c1f774a5538a848a6665a34b4` |
 | `np2kai/2608_tom.wav` | YM2608 rhythm: tom `96a4ead13f364734f79b0c58af2f0e1f` |
 | `np2kai/2608_rim.wav` | YM2608 rhythm: rim shot `465ea0768b27da404aec45dfc501404b` |
+| `np2kai/d8000.rom` | PC-98 IDE BIOS `dc8e3222c6cfe24950a162467ad1a608` |
 
 ### NEC PC-88 (`quasi88`)
 
@@ -556,5 +556,28 @@ Needed: no. Without a BIOS: none needed for full games (add-on WADs need their I
 | `prboom/doomu.wad` | any (no hash listed) |
 | `prboom/doom1.wad` | any (no hash listed) |
 | `prboom/heretic1.wad` | any (no hash listed) |
+| `prboom/freedoom1.wad` | any (no hash listed) |
+| `prboom/freedoom2.wad` | any (no hash listed) |
+
+### Doom engine (`uzdoom`)
+
+Needed: no. Without a BIOS: none needed for full games (add-ons need their IWAD here).
+
+| File name the core reads | Accepted dumps (md5) |
+|---|---|
+| `prboom/doom2.wad` | any (no hash listed) |
+| `prboom/doom.wad` | any (no hash listed) |
+| `prboom/heretic.wad` | any (no hash listed) |
+| `prboom/hexen.wad` | any (no hash listed) |
+| `prboom/strife1.wad` | any (no hash listed) |
+| `prboom/plutonia.wad` | any (no hash listed) |
+| `prboom/tnt.wad` | any (no hash listed) |
+| `prboom/doom2f.wad` | any (no hash listed) |
+| `prboom/doomu.wad` | any (no hash listed) |
+| `prboom/doom1.wad` | any (no hash listed) |
+| `prboom/heretic1.wad` | any (no hash listed) |
+| `prboom/hexdd.wad` | any (no hash listed) |
+| `prboom/chex.wad` | any (no hash listed) |
+| `prboom/chex3.wad` | any (no hash listed) |
 | `prboom/freedoom1.wad` | any (no hash listed) |
 | `prboom/freedoom2.wad` | any (no hash listed) |

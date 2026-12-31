@@ -908,6 +908,34 @@ Systems without a layout here (ColecoVision) keep upstream's map.
 | TURN LEFT (STICK) | `j` | Right stick left |
 | TURN RIGHT (STICK) | `l` | Right stick right |
 
+## doom (uzdoom core)
+
+| Button | Keyboard | Gamepad |
+|---|---|---|
+| FIRE | `ctrl` | RT / R2 |
+| ALT FIRE | `z` | LT / L2 |
+| USE / OK | `space` | A / ✕ (bottom) |
+| CROUCH / BACK | `c` | B / ○ (right) |
+| RELOAD | `r` | X / □ (left) |
+| JUMP | `x` | Y / △ (top) |
+| PREVIOUS WEAPON | `q` | LB / L1 |
+| NEXT WEAPON | `e` | RB / R1 |
+| ZOOM |  | R3 |
+| MAP | `tab` | Back / View / Share |
+| MENU | `enter` | Start / Menu |
+| WEAPON SLOT 1 | `up arrow` | D-pad up |
+| USE ITEM | `down arrow` | D-pad down |
+| PREVIOUS ITEM | `left arrow` | D-pad left |
+| NEXT ITEM | `right arrow` | D-pad right |
+| MOVE FORWARD | `w` | Left stick up |
+| MOVE BACK | `s` | Left stick down |
+| STRAFE LEFT | `a` | Left stick left |
+| STRAFE RIGHT | `d` | Left stick right |
+| TURN LEFT | `j` | Right stick left |
+| TURN RIGHT | `l` | Right stick right |
+| LOOK UP | `i` | Right stick up |
+| LOOK DOWN | `k` | Right stick down |
+
 ## atari800
 
 | Button | Keyboard | Gamepad |

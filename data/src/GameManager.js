@@ -583,14 +583,15 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
             return false;
         }
     }
-    // Hosts that sync one save file get PrBoom's per-slot .dsg files through it (hostprofile.js)
+    // Hosts that sync one save file get the Doom cores' savegame files (.dsg / .zds) through it (hostprofile.js)
     syncDsgSaves(direction) {
         const host = this.EJS.hostProfile;
-        if (!host || !host.singleSaveFile || this.EJS.getCore() !== "prboom") return false;
+        const core = this.EJS.getCore();
+        if (!host || !host.singleSaveFile || (core !== "prboom" && core !== "uzdoom")) return false;
         try {
-            return syncDsgSaves(this.FS, this.getSaveFilePath(), direction, (path, data) => this.writeFile(path, data));
+            return syncDsgSaves(this.FS, this.getSaveFilePath(), direction, (path, data) => this.writeFile(path, data), core);
         } catch (e) {
-            console.warn("[EJS SAVES] PrBoom save copy failed", e);
+            console.warn("[EJS SAVES] Doom save copy failed", e);
             return false;
         }
     }

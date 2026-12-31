@@ -99,6 +99,7 @@ Build recipe: https://github.com/EmulatorJS/build (`cores.json`). Source repos a
 | crocods | Amstrad CPC | libretro-crocods | MIT | |
 | bluemsx | MSX | blueMSX-libretro | blueMSX licence (BSD-style, some files GPL/freeware) | |
 | prboom | Doom engine (Doom, Heretic, Hexen, Chex, HacX) | *libretro/libretro-prboom*, pinned commit (not the EmulatorJS fork; see `tools/emulatorstream/cores/extra-cores.json`) | GPL-2.0-or-later; its SC-55 emulation `src/sc55.c` is from Nuked-SC55 (GPL-2.0-or-later); bundled FluidLite `deps/fluidlite/` is LGPL-2.1; archive readers are libretro-common (MIT) | licence at `COPYING`; `prboom.wad` (its own data, GPL) is built into the core; no game WADs shipped, SC-55 ROMs are the player's own |
+| uzdoom | Doom engine (Doom, Heretic, Hexen, Strife, Chex, add-ons incl. pk3/ZScript/UDMF) | *UZDoom/UZDoom*, release tag 5.0.5 (`ae1f588`), plus our own libretro platform layer (`patches/uzdoom/0001-libretro-platform-layer.patch`) | GPL-3.0-or-later; in-tree libraries keep their own licences (`docs/licenses/` upstream: ZMusic, bzip2, LZMA SDK, miniz, libwebp, asmjit, gdtoa…) | `uzdoom-assets.zip` = `uzdoom.pk3`, `lights.pk3` and the free part of `game_support.pk3` (built with `BUILD_NONFREE=OFF`). **Not shipped:** `soundfont/uzdoom.sf2` (Roland SC-55 preset set, no clear licence) and `fm_banks/` (some banks are taken from Sega programs with no stated licence); OPL music uses the IWAD's GENMIDI, libADL uses libADLMIDI's built-in banks, libOPN uses `xg.wopn` inside `uzdoom.pk3` (Wohlstand, MIT), FluidSynth needs the player's own `.sf2`. No game data shipped |
 | dosbox_pure | DOS | dosbox-pure | GPL-2.0 | |
 | azahar | 3DS | azahar | GPL-2.0 | |
 
@@ -124,6 +125,14 @@ Kept in `tools/emulatorstream/cores/patches/` (same licence as the code they pat
   clash with RetroArch's 7-Zip code.
 - `mednafen_psx_hw/0001-emscripten-cd-access-option.patch`: the web build uses the desktop CD access default
   (synchronous reads) and honours the CD Access Method option, so discs stream instead of being pre-cached whole.
+- `prboom/0002-modern-controls.patch`: modern twin-stick pad device (default), keyboard read alongside the pad.
+- `uzdoom/0001-libretro-platform-layer.patch`: our libretro platform layer for UZDoom (`src/common/platform/libretro/`:
+  video on the frontend's GL/GLES framebuffer, RetroPad/keyboard/mouse input, a software sound mixer, core options)
+  and the engine changes it needs (one main-loop iteration per frame, virtual clock, stepped screen wipes, WebGL 2
+  fixes in the GLES backend, wasm build). `uzdoom/deps.sh` builds the native tools and packs the assets zip.
+  Never sent upstream (UZDoom does not take AI-assisted code).
+- `RetroArch/0006-core-shutdown-hook.patch`: tells the page when a core quits, so the player can leave the game.
+- `RetroArch/0007-uzdoom-link.patch`: link settings for UZDoom (threads, WebGL 2, larger stack and heap, wasm exceptions).
 
 ## BIOS files
 Only free, open-source BIOS replacements are shipped (in `data/bios/`, details + hashes in `data/bios/README.md`).

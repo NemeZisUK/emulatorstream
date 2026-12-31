@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for host profiles (data/src/hostprofile.js).
 // node tools/emulatorstream/test-hostprofile.mjs
-import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit } from "../../data/src/hostprofile.js";
+import { detectHost, applyHostProfile, HOST_PROFILES, romHints, rommRomInfo, rommFirmware, pureZipPath, wrapPureSave, unwrapPureSave, syncPureSave, PURE_SAVE_MAGIC, dsgFolderPath, packDsgSaves, unpackDsgSaves, syncDsgSaves, zdsFolderPath, DSG_SAVE_MAGIC, newestCoreSave, rommPureSave, reloadForIsolation, clearIsolationReload, pickHostRestoredSave, prepareLegacyPage, findRommQuitButton, rommExitUrl, rommQuit } from "../../data/src/hostprofile.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -309,6 +309,24 @@ check("EJS_host none beats linuxserver url", detectHost({ host: "none", gameUrl:
     check("dsg in unchanged skips write", syncDsgSaves(FS, save, "in", write) === false && writes === w0);
     files.set(save, new Uint8Array([9, 9, 9]));
     check("dsg in ignores a foreign save", syncDsgSaves(FS, save, "in", write) === false);
+
+    check("zds folder", zdsFolderPath("/data/saves/g/UZDoom/DOOM2.srm") === "/data/saves/g/UZDoom/uzdoom/savegames" && zdsFolderPath("") === null);
+    const zsave = "/s/UZDoom/DOOM2.srm";
+    const zdir = "/s/UZDoom/uzdoom/savegames";
+    dirs.add(zdir);
+    check("zds out with no saves does nothing", syncDsgSaves(FS, zsave, "out", write, "uzdoom") === false);
+    files.set(zdir + "/save1.zds", b);
+    files.set(zdir + "/auto0.zds", a);
+    files.set("/s/UZDoom/uzdoom/uzdoom.ini", a);
+    const zbundle = packDsgSaves([{ name: "auto0.zds", data: a }, { name: "save1.zds", data: b }]);
+    check("zds out packs savegames only", syncDsgSaves(FS, zsave, "out", write, "uzdoom") === true && Buffer.from(files.get(zsave)).equals(Buffer.from(zbundle)));
+    files.delete(zdir + "/auto0.zds");
+    files.set(zdir + "/save1.zds", a);
+    check("zds in restores", syncDsgSaves(FS, zsave, "in", write, "uzdoom") === true && Buffer.from(files.get(zdir + "/auto0.zds")).equals(Buffer.from(a)) && Buffer.from(files.get(zdir + "/save1.zds")).equals(Buffer.from(b)));
+    files.set(zsave, packDsgSaves([{ name: "prbmsav0.dsg", data: a }]));
+    const w1 = writes;
+    check("zds in skips other extensions", syncDsgSaves(FS, zsave, "in", write, "uzdoom") === false && writes === w1 && !files.has(zdir + "/prbmsav0.dsg"));
+    check("unknown core does nothing", syncDsgSaves(FS, zsave, "out", write, "fceumm") === false);
 }
 
 {

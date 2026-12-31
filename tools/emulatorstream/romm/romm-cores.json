@@ -35,5 +35,5 @@
     "enterprise": ["ep128emu"],
     "thomson-mo5": ["theodore"],
     "thomson-to": ["theodore"],
-    "doom": ["uzdoom", "prboom"]
+    "doom": ["^uzdoom", "prboom"]
 }
