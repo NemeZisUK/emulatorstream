@@ -426,6 +426,151 @@ s = sub1(s, '''	mAnimations.Clear();
 ''', 'anim index clear')
 wr(p, s)
 
+# ---------------------------------------------------------------- VPX movies optional (no libvpx in wasm)
+p = 'src/common/cutscenes/movieplayer.cpp'
+s = rd(p)
+s = sub1(s, '#include <vpx/vpx_decoder.h>\n#include <vpx/vp8dx.h>\n',
+         '#ifndef ES_NO_VPX\n#include <vpx/vpx_decoder.h>\n#include <vpx/vp8dx.h>\n#endif\n', 'vpx includes')
+s = sub1(s, 'class VpxPlayer : public MoviePlayer\n', '#ifndef ES_NO_VPX\nclass VpxPlayer : public MoviePlayer\n', 'vpx class start')
+s = sub1(s, '''		vpx_codec_destroy(&codec);
+		animtex.Clean();
+	}
+
+	FTextureID GetTexture() override
+	{
+		return animtex.GetFrameID();
+	}
+};
+''', '''		vpx_codec_destroy(&codec);
+		animtex.Clean();
+	}
+
+	FTextureID GetTexture() override
+	{
+		return animtex.GetFrameID();
+	}
+};
+#endif
+''', 'vpx class end')
+s = sub1(s, r'''	else if (!memcmp(id, "DKIF\0\0 \0VP80", 12)''', r'''#ifndef ES_NO_VPX
+	else if (!memcmp(id, "DKIF\0\0 \0VP80", 12)''', 'vpx create start')
+s = sub1(s, '''		return anm;
+	}
+	// add more formats here.''', '''		return anm;
+	}
+#endif
+	// add more formats here.''', 'vpx create end')
+wr(p, s)
+
+p = 'src/common/textures/animtexture.cpp'
+s = rd(p)
+s = sub1(s, '#include "vpx/vpx_image.h"\n', '#ifndef ES_NO_VPX\n#include "vpx/vpx_image.h"\n#endif\n', 'animtex vpx include')
+s = sub1(s, '\t\telse if(pixelformat == VPX)\n', '#ifndef ES_NO_VPX\n\t\telse if(pixelformat == VPX)\n', 'animtex vpx start')
+s = sub1(s, '\t\t}\n\t\telse if(pixelformat == RGB)', '\t\t}\n#endif\n\t\telse if(pixelformat == RGB)', 'animtex vpx end')
+wr(p, s)
+
+# ---------------------------------------------------------------- GLES backend on WebGL 2
+p = 'src/common/rendering/gles/gles_system.h'
+s = rd(p)
+s = sub1(s, '\t\tbool anistropicFilterAvailable;\n', '\t\tbool anistropicFilterAvailable;\n\t\tbool webgl2;\n', 'gles webgl2 field')
+wr(p, s)
+
+p = 'src/common/rendering/gles/gles_system.cpp'
+s = rd(p)
+s = sub1(s, '\t\tsetGlVersion(glVersion);\n', '''#ifdef __EMSCRIPTEN__
+		// WebGL 2 is GLES 3.0 core (packed depth/stencil, NPOT) but has no BGRA uploads, no buffer
+		// mapping, and ANGLE rejects GLSL ES 1.00 loops with non-constant indices
+		gles.depthStencilAvailable = true;
+		gles.npotAvailable = true;
+		gles.useMappedBuffers = false;
+		gles.webgl2 = true;
+		gles.forceGLSLv100 = false;
+		gles.shaderVersionString = "300 es";
+#endif
+		setGlVersion(glVersion);
+''', 'webgl caps')
+wr(p, s)
+
+p = 'src/common/rendering/gles/gles_shader.cpp'
+s = rd(p)
+s = sub1(s, 'FString GetGLSLPrecision()\n{', '''#ifdef __EMSCRIPTEN__
+// GLSL ES 3.00 spellings for the GLSL 1.x style shaders
+const char *ES3_VERT_COMPAT = "precision highp float;\\nprecision highp int;\\n#define attribute in\\n#define varying out\\n#define texture2D texture\\n";
+const char *ES3_FRAG_COMPAT = "precision highp float;\\nprecision highp int;\\n#define varying in\\n#define texture2D texture\\nout vec4 es_FragColor;\\n#define gl_FragColor es_FragColor\\n";
+#endif
+
+FString GetGLSLPrecision()
+{''', 'es3 compat strings')
+s = sub1(s, '''	vp_comb << defines << i_data.GetChars();
+	fp_comb << "$placeholder$\\n" << defines << i_data.GetChars();''', '''#ifdef __EMSCRIPTEN__
+	vp_comb << ES3_VERT_COMPAT << defines << i_data.GetChars();
+	fp_comb << "$placeholder$\\n" << ES3_FRAG_COMPAT << defines << i_data.GetChars();
+#else
+	vp_comb << defines << i_data.GetChars();
+	fp_comb << "$placeholder$\\n" << defines << i_data.GetChars();
+#endif''', 'es3 compat main')
+wr(p, s)
+
+p = 'src/common/rendering/gles/gles_buffers.cpp'
+s = rd(p)
+s = sub1(s, '''		if (attrinf.size == 0)
+		{
+			glDisableVertexAttribArray(i);
+		}''', '''		if (attrinf.size == 0)
+		{
+			glDisableVertexAttribArray(i);
+#ifdef __EMSCRIPTEN__
+			// WebGL checks the generic value's type against the shader's uvec4 input
+			if (i == VATTR_BONESELECTOR) glVertexAttribI4ui(i, 0, 0, 0, 0);
+#endif
+		}''', 'webgl bone selector default')
+s = sub1(s, '\t\t\t\tif (gles.glesMode >= GLES_MODE_OGL3)\n\t\t\t\t\tglVertexAttribIPointer', '\t\t\t\tif (gles.glesMode >= GLES_MODE_OGL3 || gles.webgl2)\n\t\t\t\t\tglVertexAttribIPointer', 'webgl int attribs')
+wr(p, s)
+
+p = 'src/common/rendering/gles/gles_shaderprogram.cpp'
+s = rd(p)
+s = sub1(s, 'FString GetGLSLPrecision();\n', 'FString GetGLSLPrecision();\n#ifdef __EMSCRIPTEN__\nextern const char *ES3_VERT_COMPAT, *ES3_FRAG_COMPAT;\n#endif\n', 'es3 extern')
+s = sub1(s, '\tpatchedCode += GetGLSLPrecision();\n', '\tpatchedCode += GetGLSLPrecision();\n#ifdef __EMSCRIPTEN__\n\tpatchedCode += type == Vertex ? ES3_VERT_COMPAT : ES3_FRAG_COMPAT;\n#endif\n', 'es3 compat pp')
+wr(p, s)
+
+p = 'src/common/rendering/gles/gles_hwtexture.cpp'
+s = rd(p)
+s = sub1(s, '''		else
+		{
+			sourcetype = GL_BGRA; // These two must be the same
+			texformat = GL_BGRA;
+		}''', '''		else if (gles.webgl2)
+		{
+			unsigned char *rgba = (unsigned char *)malloc(4 * rw * rh);
+			if (rgba)
+			{
+				for (int i = 0; i < rw * rh; i++)
+				{
+					rgba[i * 4 + 0] = buffer[i * 4 + 2];
+					rgba[i * 4 + 1] = buffer[i * 4 + 1];
+					rgba[i * 4 + 2] = buffer[i * 4 + 0];
+					rgba[i * 4 + 3] = buffer[i * 4 + 3];
+				}
+				if (deletebuffer) free(buffer);
+				buffer = rgba;
+				deletebuffer = true;
+			}
+			sourcetype = GL_RGBA;
+			texformat = GL_RGBA;
+		}
+		else
+		{
+			sourcetype = GL_BGRA; // These two must be the same
+			texformat = GL_BGRA;
+		}''', 'rgba upload')
+wr(p, s)
+
+# ---------------------------------------------------------------- wasm32 (IEEE floats, no x87)
+p = 'src/common/engine/i_interface.cpp'
+s = rd(p)
+s = sub1(s, 'static_assert(sizeof(void*) == 8,', '#ifdef __EMSCRIPTEN__\nstatic_assert(sizeof(void*) == 4,\n#else\nstatic_assert(sizeof(void*) == 8,\n#endif', 'lp64 assert')
+wr(p, s)
+
 # ---------------------------------------------------------------- CMake (top)
 p = 'CMakeLists.txt'
 s = rd(p)
@@ -437,10 +582,22 @@ if( ENABLE_LIBRETRO )
 	set( CMAKE_POSITION_INDEPENDENT_CODE ON )
 	set( CMAKE_DISABLE_FIND_PACKAGE_SDL2 ON )
 	add_definitions( -D__LIBRETRO__ )
+	if( EMSCRIPTEN )
+		# Native wasm exceptions (the engine throws), threads for RetroArch's threaded build
+		add_compile_options( -fwasm-exceptions -pthread )
+		set( HAVE_VM_JIT OFF CACHE BOOL "" FORCE )
+	endif()
 endif()
 
 option( NO_OPENAL "Disable OpenAL sound support" OFF )
 ''', 'top option')
+s = sub1(s, '\tinclude(${IMPORT_EXECUTABLES})\n', '''	if( NOT IS_ABSOLUTE "${IMPORT_EXECUTABLES}" )
+		set( IMPORT_EXECUTABLES "${CMAKE_SOURCE_DIR}/${IMPORT_EXECUTABLES}" )
+	endif()
+	include(${IMPORT_EXECUTABLES})
+''', 'import path')
+# Makefile generators don't see the cross-directory gitinfo.h rule
+s = sub1(s, '\t\tSOURCES ${PK3_SRCS})\n', '\t\tSOURCES ${PK3_SRCS})\n\tadd_dependencies( ${PK3_TARGET} revision_check )\n', 'pk3 after gitinfo')
 s = sub1(s, '''	elseif( NOT MINGW AND NOT HAIKU AND NOT "${CMAKE_SYSTEM_NAME}" STREQUAL "SunOS" )
 		# Generic GCC/Clang requires position independent executable''', '''	elseif( NOT MINGW AND NOT HAIKU AND NOT "${CMAKE_SYSTEM_NAME}" STREQUAL "SunOS" AND NOT ENABLE_LIBRETRO )
 		# Generic GCC/Clang requires position independent executable''', 'no PIE for the core')
@@ -464,7 +621,18 @@ if( ENABLE_LIBRETRO )
 	set( OTHER_SYSTEM_SOURCES ${PLAT_WIN32_SOURCES} ${PLAT_POSIX_SOURCES} ${PLAT_SDL_SOURCES} ${PLAT_OSX_SOURCES} ${PLAT_COCOA_SOURCES} ${PLAT_UNIX_SOURCES} )
 elseif( WIN32 )
 	set( SYSTEM_SOURCES_DIR common/platform/win32 )''', 'platform select')
-s = sub1(s, 'add_executable( zdoom MACOSX_BUNDLE ${GAME_SOURCES} )', '''if( ENABLE_LIBRETRO )
+s = sub1(s, 'add_executable( zdoom MACOSX_BUNDLE ${GAME_SOURCES} )', '''if( ENABLE_LIBRETRO AND EMSCRIPTEN )
+	# RetroArch links the core statically into the wasm. Native functions, CVARs and CCMDs register
+	# from objects nothing references, so the archive becomes one partially linked object.
+	add_library( zdoom STATIC ${GAME_SOURCES} )
+	add_custom_command( TARGET zdoom POST_BUILD
+		COMMAND ${CMAKE_C_COMPILER} -r -pthread -Wl,--whole-archive $<TARGET_FILE:zdoom> -Wl,--no-whole-archive -o ${CMAKE_CURRENT_BINARY_DIR}/zdoom_whole.o
+		COMMAND ${CMAKE_COMMAND} -E remove $<TARGET_FILE:zdoom>
+		COMMAND ${CMAKE_AR} rcs $<TARGET_FILE:zdoom> ${CMAKE_CURRENT_BINARY_DIR}/zdoom_whole.o
+		# ZMusic's own miniz copy would clash with the engine's, now always linked
+		COMMAND ${CMAKE_AR} d $<TARGET_FILE:zmusic> miniz.c.o
+		VERBATIM )
+elseif( ENABLE_LIBRETRO )
 	add_library( zdoom SHARED ${GAME_SOURCES} )
 	if( NOT EMSCRIPTEN AND NOT APPLE )
 		# Export only the libretro API: engine globals such as glMapBufferRange
@@ -481,6 +649,10 @@ if( ENABLE_LIBRETRO )
 endif()
 ''', 'output name')
 s = sub1(s, 'if (WIN32)\n\t# nothing\nelseif (APPLE)', 'if (WIN32 OR ENABLE_LIBRETRO)\n\t# nothing\nelseif (APPLE)', 'link-make')
+s = sub1(s, 'else()\n\tmessage( SEND_ERROR "Could not find libvpx" )', '''elseif( ENABLE_LIBRETRO AND EMSCRIPTEN )
+	add_definitions( -DES_NO_VPX )
+else()
+	message( SEND_ERROR "Could not find libvpx" )''', 'vpx optional')
 wr(p, s)
 
 print('applied OK')

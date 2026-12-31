@@ -318,6 +318,36 @@
         "commit": "a9eee3cf7f2a2223d35cc7c31a45d1e3a8a30849"
     },
     {
+        "name": "uzdoom",
+        "extensions": ["wad", "iwad", "pwad", "pk3", "ipk3", "pk7", "zip", "m3u"],
+        "makeoptions": {
+            "builder": "cmake",
+            "cmake_build_dir": "build-emscripten",
+            "cmake_args": [
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_C_FLAGS=-pthread -fwasm-exceptions",
+                "-DCMAKE_CXX_FLAGS=-pthread -fwasm-exceptions",
+                "-DENABLE_LIBRETRO=ON",
+                "-DBUILD_NONFREE=OFF",
+                "-DFORCE_NO_LTO=ON",
+                "-DIMPORT_EXECUTABLES=../build-native-tools/ImportExecutables.cmake"
+            ],
+            "output_archive": "uzdoom_libretro_emscripten.a",
+            "archives_exclude": ["libzmusiclite.a"],
+            "arguments": []
+        },
+        "options": {
+            "requireThreads": true,
+            "requiresWebgl2": true,
+            "supportsMouse": true,
+            "useKeyboard": true
+        },
+        "save": false,
+        "license": "LICENSE",
+        "repo": "https://github.com/UZDoom/UZDoom",
+        "commit": "ae1f58895484f9ffa302e037b446a4b3a82a8b10"
+    },
+    {
         "name": "81",
         "override": true,
         "options": {

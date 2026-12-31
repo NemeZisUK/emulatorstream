@@ -377,6 +377,17 @@ export const CORES = {
             slot("prboom/doom2.wad", "doom2-iwad"), slot("prboom/doom.wad", "doom-iwad"), slot("prboom/heretic.wad", "heretic-iwad"),
             ...names(["plutonia.wad", "tnt.wad", "doom2f.wad", "doomu.wad", "doom1.wad", "heretic1.wad", "freedoom1.wad", "freedoom2.wad"], "prboom/")
         ]
+    },
+    // Same IWAD folder as prboom, plus the games only UZDoom runs
+    uzdoom: {
+        system: "Doom engine",
+        builtin: "none needed for full games (add-ons need their IWAD here)",
+        slots: [
+            slot("prboom/doom2.wad", "doom2-iwad"), slot("prboom/doom.wad", "doom-iwad"), slot("prboom/heretic.wad", "heretic-iwad"),
+            slot("prboom/hexen.wad", "hexen-iwad"), slot("prboom/strife1.wad", "strife-iwad"),
+            ...names(["plutonia.wad", "tnt.wad", "doom2f.wad", "doomu.wad", "doom1.wad", "heretic1.wad", "hexdd.wad", "chex.wad",
+                "chex3.wad", "freedoom1.wad", "freedoom2.wad"], "prboom/")
+        ]
     }
 };
 
@@ -415,6 +426,8 @@ export function sniffIwad(bytes) {
     if (lumps.has("MAP01") && lumps.has("D_RUNNIN")) return { name: "doom2.wad", kind: "doom2-iwad", region: "", desc: "Doom II IWAD (not in the list)", sniffed: true };
     if (lumps.has("E1M1") && lumps.has("MUS_E1M1")) return { name: "heretic.wad", kind: "heretic-iwad", region: "", desc: "Heretic IWAD (not in the list)", sniffed: true };
     if (lumps.has("E1M1") && lumps.has("D_E1M1")) return { name: "doom.wad", kind: "doom-iwad", region: "", desc: "Doom IWAD (not in the list)", sniffed: true };
+    if (lumps.has("MAP01") && (lumps.has("ENDSTRF") || lumps.has("SCRIPT00"))) return { name: "strife1.wad", kind: "strife-iwad", region: "", desc: "Strife IWAD (not in the list)", sniffed: true };
+    if (lumps.has("MAP01") && lumps.has("BEHAVIOR")) return { name: "hexen.wad", kind: "hexen-iwad", region: "", desc: "Hexen IWAD (not in the list)", sniffed: true };
     return null;
 }
 

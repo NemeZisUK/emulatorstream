@@ -219,6 +219,20 @@ export const LAYOUTS = {
         [17, "STRAFE LEFT", "a", "LEFT_STICK_X:-1"], [16, "STRAFE RIGHT", "d", "LEFT_STICK_X:+1"],
         [21, "TURN LEFT (STICK)", "j", "RIGHT_STICK_X:-1"], [20, "TURN RIGHT (STICK)", "l", "RIGHT_STICK_X:+1"]
     ],
+    // UZDoom's own default pad binds (rebindable in its menu); keyboard and mouse go straight to the core
+    "doom:uzdoom": [
+        [13, "FIRE", "ctrl", RT], [12, "ALT FIRE", "z", LT],
+        [0, "USE / OK", "space", BOTTOM], [8, "CROUCH / BACK", "c", RIGHT],
+        [1, "RELOAD", "r", LEFT], [9, "JUMP", "x", TOP],
+        [10, "PREVIOUS WEAPON", "q", LB], [11, "NEXT WEAPON", "e", RB],
+        [15, "ZOOM", "", R3], [2, "MAP", "tab", SELECT], [3, "MENU", "enter", START],
+        [4, "WEAPON SLOT 1", "up arrow", "DPAD_UP"], [5, "USE ITEM", "down arrow", "DPAD_DOWN"],
+        [6, "PREVIOUS ITEM", "left arrow", "DPAD_LEFT"], [7, "NEXT ITEM", "right arrow", "DPAD_RIGHT"],
+        [19, "MOVE FORWARD", "w", "LEFT_STICK_Y:-1"], [18, "MOVE BACK", "s", "LEFT_STICK_Y:+1"],
+        [17, "STRAFE LEFT", "a", "LEFT_STICK_X:-1"], [16, "STRAFE RIGHT", "d", "LEFT_STICK_X:+1"],
+        [21, "TURN LEFT", "j", "RIGHT_STICK_X:-1"], [20, "TURN RIGHT", "l", "RIGHT_STICK_X:+1"],
+        [23, "LOOK UP", "i", "RIGHT_STICK_Y:-1"], [22, "LOOK DOWN", "k", "RIGHT_STICK_Y:+1"]
+    ],
     // atari800 core defaults (computer mode, and its 5200 mode)
     "atari800": retropad({ 0: "FIRE", 8: "FIRE 2", 1: "SPACE", 9: "RETURN", 2: "SELECT", 3: "START", 10: "OPTION", 12: "ESC", 13: "HELP", 14: "KEYBOARD" }),
     "atari5200:atari800": retropad({ 0: "FIRE 1", 8: "FIRE 2", 1: "#", 9: "*", 2: "PAUSE", 3: "START", 10: "0", 11: "1", 12: "2", 13: "3", 14: "7", 15: "KEYBOARD" }),

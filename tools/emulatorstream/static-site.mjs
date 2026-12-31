@@ -93,7 +93,7 @@ export const FOLDER_SYSTEMS = {
     pc98: S("pc98"), "pc-98": S("pc98"), "pc-9800-series": S("pc98"),
     pc88: S("pc88"), "pc-88": S("pc88"), "pc-8800-series": S("pc88"),
     "3ds": S("3ds"),
-    doom: S("doom"), prboom: S("doom"),
+    doom: S("doom"), prboom: S("doom"), uzdoom: S("doom"),
     fbneo: S("arcade"), arcade: S("arcade"),
     mame: S("mame")
 };

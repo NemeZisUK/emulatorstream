@@ -265,6 +265,11 @@ check("isDiscName", B.isDiscName("x.CHD?sig=1") && !B.isDiscName("x.zip"));
     p = B.planBios("prboom", [f("prboom/DOOM.WAD", wad("IWAD", ["E1M1", "D_E1M1"]))], {});
     check("prboom DOOM.WAD in place", p.moves.length === 0 && slotOf(p, "prboom/doom.wad"), p);
     check("prboom nothing = builtin, nothing missing", B.planBios("prboom", [], {}).status === "builtin" && !B.planBios("prboom", [], {}).missing);
+    p = B.planBios("uzdoom", [f("prboom/MyHexen.WAD", wad("IWAD", ["MAP01", "BEHAVIOR"]))], {});
+    check("uzdoom sniffed hexen renamed", moved(p, "prboom/MyHexen.WAD", "prboom/hexen.wad") && slotOf(p, "prboom/hexen.wad").how === "recognised", p);
+    p = B.planBios("uzdoom", [f("prboom/s.wad", wad("IWAD", ["MAP01", "SCRIPT00", "ENDSTRF"]))], {});
+    check("uzdoom sniffed strife renamed", moved(p, "prboom/s.wad", "prboom/strife1.wad"), p);
+    check("uzdoom nothing = builtin", B.planBios("uzdoom", [], {}).status === "builtin");
 }
 
 console.log((fail ? "FAILED " : "OK ") + pass + "/" + (pass + fail));

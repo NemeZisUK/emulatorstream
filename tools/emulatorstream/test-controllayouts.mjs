@@ -138,6 +138,10 @@ check("doom map tab", keyOf("doom", "prboom", "MAP") === "tab" && keyOf("doom", 
 check("doom left stick wasd", keyOf("doom", "prboom", "MOVE FORWARD") === "w" && pad("doom", "prboom", "MOVE FORWARD") === "LEFT_STICK_Y:-1");
 check("doom no vertical look", !layoutFor("doom", "prboom").buttons.some(b => /^RIGHT_STICK_Y/.test(b.pad || "") || b.id === 22 || b.id === 23));
 check("doom right stick turns", pad("doom", "prboom", "TURN RIGHT (STICK)") === "RIGHT_STICK_X:+1");
+check("uzdoom own layout", layoutFor("doom", "uzdoom").key === "doom:uzdoom");
+check("uzdoom fire RT, alt fire LT", pad("doom", "uzdoom", "FIRE") === "RIGHT_BOTTOM_SHOULDER" && pad("doom", "uzdoom", "ALT FIRE") === "LEFT_BOTTOM_SHOULDER");
+check("uzdoom looks up and down", pad("doom", "uzdoom", "LOOK UP") === "RIGHT_STICK_Y:-1" && id("doom", "uzdoom", "LOOK DOWN") === 22);
+check("uzdoom jump top, crouch right", pad("doom", "uzdoom", "JUMP") === "BUTTON_4" && pad("doom", "uzdoom", "CROUCH / BACK") === "BUTTON_2");
 {
     // A saved map equal to the first doom default moves to the new layout; a remapped one stays
     const docs = buildDefaults(layoutFor("doom", "prboom"));
@@ -158,7 +162,7 @@ check("doom right stick turns", pad("doom", "prboom", "TURN RIGHT (STICK)") === 
     check("doom v2 saved kept", !r3.migrated);
     check("doom version 2", layoutVersion("doom") === 2 && layoutVersion("segaMD") === LAYOUT_VERSION);
 }
-check("select shift everywhere", Object.keys(LAYOUTS).filter(n => n !== "doom").every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift" || b.key === ""; }));
+check("select shift everywhere", Object.keys(LAYOUTS).filter(n => !n.startsWith("doom")).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "SELECT"); return !b || b.key === "shift" || b.key === ""; }));
 check("start enter everywhere", Object.keys(LAYOUTS).every(n => { const b = layoutFor(...n.split(":")).buttons.find(x => x.pad === "START"); return !b || b.key === "enter"; }));
 
 // buildDefaults

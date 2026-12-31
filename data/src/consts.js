@@ -67,13 +67,14 @@ export const cores = {
     "pc98": ["np2kai"],
     "pc88": ["quasi88"],
     "x1": ["xmil"],
-    "doom": ["prboom"],
+    // UZDoom first (runs everything incl. pk3/ZScript/Hexen/Strife); PrBoom stays as the light alternative
+    "doom": ["uzdoom", "prboom"],
     "3ds": ["azahar"]
 };
 
-export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro"];
+export const requiresThreads = ["ppsspp", "dosbox_pure", "azahar", "yabasanshiro", "uzdoom"];
 
-export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro"];
+export const requiresWebGL2 = ["ppsspp", "azahar", "yabasanshiro", "uzdoom"];
 
 // Cores whose licence forbids commercial use (THIRD_PARTY.md)
 export const nonCommercialCores = [
@@ -82,8 +83,9 @@ export const nonCommercialCores = [
 ];
 
 // Cores whose save states can't be taken from the page (bsnes switches its threads while serializing, which needs
-// the core's own frame loop on emscripten; simcp has no save states): state buttons are hidden and getState() refuses
-export const noStateCores = ["bsnes", "simcp"];
+// the core's own frame loop on emscripten; simcp and uzdoom have no save states, uzdoom saves in-game): state buttons
+// are hidden and getState() refuses
+export const noStateCores = ["bsnes", "simcp", "uzdoom"];
 
 // Cores that mount a game zip themselves: a big zip is streamed even without a manifest, and its seek index is used
 export const zipStreamCores = ["dosbox_pure"];
@@ -108,5 +110,7 @@ export const biosSubdir = {
     "np2kai": "np2kai",
     "quasi88": "quasi88",
     "xmil": "xmil",
-    "prboom": "prboom"
+    "prboom": "prboom",
+    // IWAD slots shared with prboom; the player hands the IWAD to the core through a playlist
+    "uzdoom": "prboom"
 };

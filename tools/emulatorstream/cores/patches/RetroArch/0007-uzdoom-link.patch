@@ -1,0 +1,46 @@
+diff --git a/emulatorjs/build-emulatorjs.sh b/emulatorjs/build-emulatorjs.sh
+--- a/emulatorjs/build-emulatorjs.sh
++++ b/emulatorjs/build-emulatorjs.sh
+@@ -63,10 +63,10 @@
+ 
+ largeStack=("mupen64plus_next" "azahar")
+ useOpenAL=()
+-largeHeap=("mupen64plus_next" "picodrive" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "mednafen_psx" "mednafen_psx_hw" "parallel_n64" "ppsspp" "azahar" "yabasanshiro")
+-needsGles3=("ppsspp" "azahar" "yabasanshiro")
+-needsThreads=("ppsspp" "azahar" "yabasanshiro")
++largeHeap=("mupen64plus_next" "picodrive" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "mednafen_psx" "mednafen_psx_hw" "parallel_n64" "ppsspp" "azahar" "yabasanshiro" "uzdoom")
++needsGles3=("ppsspp" "azahar" "yabasanshiro" "uzdoom")
++needsThreads=("ppsspp" "azahar" "yabasanshiro" "uzdoom")
+ largeThreads=("ppsspp" "azahar" "yabasanshiro")
+ noCHD=("mame2003" "mame2003_plus" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "azahar" "puae" "mednafen_psx_hw" "picodrive" "mednafen_pce" "mednafen_pcfx" "yabause" "yabasanshiro" "opera" "ppsspp" "neocd")
+-no7Zip=("bsnes")
++no7Zip=("bsnes" "uzdoom")
+ needsAsync=("mupen64plus_next" "dosbox_pure" "ppsspp" "azahar" "bsnes" "bluemsx" "scummvm")
+@@ -97,6 +97,9 @@
+   if [[ $(containsElement $name "${largeStack[@]}") = 1 ]]; then
+     stack_mem=134217728 # 128mb
+   fi
++  if [[ "$name" = "uzdoom" ]]; then
++    stack_mem=16777216 # 16mb
++  fi
+   if [[ $(containsElement $name "${largeHeap[@]}") = 1 ]]; then
+     heap_mem=536870912 # 512mb
+   fi
+diff --git a/Makefile.emulatorjs b/Makefile.emulatorjs
+--- a/Makefile.emulatorjs
++++ b/Makefile.emulatorjs
+@@ -191,6 +191,14 @@
+    LDFLAGS += -fwasm-exceptions
+ endif
+ 
++# uzdoom throws C++ exceptions and runs one frame per retro_run, so no Asyncify
++ifneq (,$(findstring uzdoom,$(TARGET)))
++   override ASYNC = 0
++   CFLAGS += -fwasm-exceptions
++   CXXFLAGS += -fwasm-exceptions
++   LDFLAGS += -fwasm-exceptions
++endif
++
+ ifeq ($(HAVE_OPENGLES), 1)
+    ifeq ($(HAVE_OPENGLES3), 1)
+       LDFLAGS += -s FULL_ES3=1 -s MIN_WEBGL_VERSION=2 -s MAX_WEBGL_VERSION=2

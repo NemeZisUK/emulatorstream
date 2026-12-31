@@ -1198,8 +1198,13 @@ class EmulatorJS {
         this.writeCoreSystemFiles();
         this.callEvent("saveDatabaseLoaded", this.gameManager.FS);
         if (this.getCore() === "ppsspp") {
-            await this.gameManager.loadPpssppAssets();
+            await this.gameManager.loadCoreAssets("ppsspp-assets.zip", "/PPSSPP");
+        } else if (this.getCore() === "uzdoom") {
+            await this.gameManager.loadCoreAssets("uzdoom-assets.zip", "/uzdoom");
         }
+    }
+    isDoomCore() {
+        return ["prboom", "uzdoom"].includes(this.getCore());
     }
 
     // Support files packed in the core archive, written under "/" before any BIOS (a real BIOS may replace them)
@@ -1315,7 +1320,7 @@ class EmulatorJS {
         });
 
         // Doom engines: of several WADs (an IWAD with its add-ons), boot the IWAD
-        if (this.getCore() === "prboom") {
+        if (this.isDoomCore()) {
             const iwad = this.firstIwad(fileNames);
             if (iwad !== null) supportedFile = iwad;
         }
@@ -3203,7 +3208,7 @@ class EmulatorJS {
     }
     // Doom add-ons: find the IWAD the game needs, fetch only that one and boot through a generated playlist
     async prepareDoom() {
-        if (this.getCore() !== "prboom" || !this.fileName) return true;
+        if (!this.isDoomCore() || !this.fileName) return true;
         const FS = this.gameManager.FS;
         const gameFiles = this.romFileNames && this.romFileNames.length ? this.romFileNames
             : this.stream ? this.stream.files.filter((f) => f.role !== "bios" && f.role !== "patch").map((f) => f.path) : [this.fileName];

@@ -547,6 +547,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 	const char *dir = nullptr;
 	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) && dir) LR::system_dir = dir;
 	else LR::system_dir = DirOf(game->path);
+	// Some frontends report the content file itself when no system dir is set
+	struct stat st;
+	if (stat(LR::system_dir.c_str(), &st) == 0 && !S_ISDIR(st.st_mode)) LR::system_dir = DirOf(LR::system_dir.c_str());
 	dir = nullptr;
 	if (LR::environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir) LR::save_dir = dir;
 	else LR::save_dir = LR::system_dir;

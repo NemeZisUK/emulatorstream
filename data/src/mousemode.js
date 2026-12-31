@@ -10,7 +10,8 @@ export const MOUSE_CORES = {
     px68k: { system: "x68000" },
     dosbox_pure: { system: "dos" },
     np2kai: { system: "pc98" },
-    prboom: { system: "doom" }
+    prboom: { system: "doom" },
+    uzdoom: { system: "doom" }
 };
 
 /** Mouse info for a core, or null when the core has no mouse to drive */

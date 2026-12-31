@@ -22,8 +22,9 @@ for (const c of ["snes9x", "melonds", "desmume", "bluemsx", "pcsx_rearmed", "", 
     check("not a mouse core " + String(c), mouseSupport(c) === null);
 }
 check("amiga system", mouseSupport("puae").system === "amiga");
-check("6 mouse cores", Object.keys(MOUSE_CORES).length === 6);
+check("7 mouse cores", Object.keys(MOUSE_CORES).length === 7);
 check("doom system", mouseSupport("prboom").system === "doom");
+check("uzdoom doom system", mouseSupport("uzdoom").system === "doom");
 check("pc98 system", mouseSupport("np2kai").system === "pc98");
 
 // Settings

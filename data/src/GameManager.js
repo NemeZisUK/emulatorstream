@@ -489,20 +489,21 @@ IF EXIST AUTORUN.BAT CALL AUTORUN.BAT
         }
         return (fileNames.length === 1) ? baseFileName + "-0.cue" : baseFileName + ".m3u";
     }
-    loadPpssppAssets() {
+    // A core's data files (cores/<zipName>), unpacked into dir in the system folder
+    loadCoreAssets(zipName, dir) {
         return new Promise(async (resolve, reject) => {
             try {
-                const res = await this.EJS.downloadFile("cores/ppsspp-assets.zip", this.EJS.downloadType.core.name, null, false, { responseType: "arraybuffer", method: "GET" }, true, this.EJS.downloadType.core.dontCache);
+                const res = await this.EJS.downloadFile("cores/" + zipName, this.EJS.downloadType.core.name, null, false, { responseType: "arraybuffer", method: "GET" }, true, this.EJS.downloadType.core.dontCache);
                 if (res === -1) {
-                    throw new Error("Failed to download PPSSPP assets");
+                    throw new Error("Failed to download " + zipName);
                 }
                 const cacheItem = res.data;
 
-                this.mkdir("/PPSSPP");
+                this.mkdir(dir);
 
                 for (let i = 0; i < cacheItem.files.length; i++) {
                     const file = cacheItem.files[i];
-                    const path = "/PPSSPP/" + file.filename;
+                    const path = dir + "/" + file.filename;
                     const paths = path.split("/");
                     let cp = "";
                     for (let j = 0; j < paths.length - 1; j++) {
