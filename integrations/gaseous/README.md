@@ -117,3 +117,8 @@ the platform → web emulator core (core name as in our `data/cores/`, e.g. `px6
 - Gaseous 2.0.1's platform map offers 50 EmulatorJS cores; our release has 48 of them. The other two,
   `mednafen_psx` (PlayStation) and `genesis_plus_gx_wide` (Mega Drive, Sega CD, Game Gear), aren't in upstream
   EmulatorJS's builds either: pick `pcsx_rearmed`, `mednafen_psx_hw` or `genesis_plus_gx` for those platforms.
+- **Doom add-ons** (PWADs such as No Rest for the Living) don't find their IWAD by themselves here. Gaseous's game
+  files have no `Range`, so the player can't look inside the other games, and Gaseous has no Doom platform (map one to
+  the `doom` core under Platform Mapping, as in "Extra cores"). What works: full games (an IWAD, or a zip holding
+  one), and an add-on zipped together with its IWAD. Gaseous's firmware for the platform reaches the player as its
+  BIOS, which is where the player also looks for an IWAD; whether Gaseous accepts an IWAD as firmware is untested.

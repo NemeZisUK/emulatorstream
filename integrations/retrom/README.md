@@ -122,6 +122,9 @@ nginx, Traefik) and they work. Everything else plays over plain HTTP.
   (YabaSanshiro), Intellivision, PICO-8 and more) are in the files but Retrom doesn't offer them.
 - Retrom has no BIOS setting for in-browser play, so cores that need a real BIOS (Mega CD, PC Engine CD, 3DO, Saturn,
   Neo Geo CD) say "BIOS missing".
+- **Doom add-ons** (PWADs such as No Rest for the Living) can't get their IWAD here: Retrom's files have no `Range`
+  and no BIOS setting, so the player has nowhere to find Doom II. Full games (an IWAD, or a zip holding one) work, and
+  so does an add-on zipped together with its IWAD.
 
 ## Why some of this was needed
 
