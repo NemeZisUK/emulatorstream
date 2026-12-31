@@ -22,7 +22,7 @@ one use the tag `1.9.2-ls173`.
 | Zips, cartridges | whole file | whole file (small), no copy kept |
 | Saves and states | in the browser | in the browser, per game; save state slots with thumbnails |
 | BIOS | the file the game list names (`user/<system>/bios/...`) | the same file when it's there; skipped when it's missing (the stock lists name one for every system), "BIOS missing" only where a core really needs one |
-| Cores | RetroArch web builds from 2023-24 | current builds of 72 cores, no CDN calls |
+| Cores | RetroArch web builds from 2023-24 | current builds of 73 cores, no CDN calls |
 | Gamepads, touch | its own touch pad for the RetroArch player | our pad layouts per system, touch pads for every system, keyboard/gamepad menu |
 
 What doesn't change: the manager (port 3000), scanning, artwork, videos, the menu on port 80, ROM folders, profiles.
