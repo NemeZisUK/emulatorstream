@@ -72,6 +72,10 @@ sudo bash install.sh status
 **After upgrading RomM**, run `update`: the core table is built from RomM's image, so a new RomM may list new
 platforms. `status` warns when RomM's image changed since the table was built.
 
+**Your own files** go in `/opt/emulatorstream/data/local/` (RomM serves them at `/assets/emulatorjs/data/local/`):
+`update` and `rollback` never remove anything there. Doom music packs live in `data/local/doom-music/` with a
+`packs.json` ([docs/doom.md](../../docs/doom.md#music-packs)).
+
 `revert` moves the override to `/opt/emulatorstream/backup/` and recreates `romm`. Every override the script replaces
 is backed up there first. To remove everything afterwards: `sudo rm -rf /opt/emulatorstream`.
 

@@ -4,7 +4,7 @@
 export const RESTART_IDS = new Set([
     "retroarch_core", "ejs_threads", "webgl2Enabled", "rewindEnabled",
     "ejs_stream_mode", "ejs_stream_cache",
-    "pcsx_rearmed_bios", "yabause_force_hle_bios", "mgba_use_bios", "ejs_patch"
+    "pcsx_rearmed_bios", "yabause_force_hle_bios", "mgba_use_bios", "ejs_patch", "ejs_doom_music"
 ]);
 
 const RESTART_TEXT = /\((?:(?:requires|needs) )?restart\)/i;

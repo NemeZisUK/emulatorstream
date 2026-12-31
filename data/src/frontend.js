@@ -3776,6 +3776,17 @@ class EJS_Frontend {
         p.addButton("Close", close);
         return true;
     }
+    // "Music pack" settings (UZDoom): replacement soundtracks from the host's pack list
+    addDoomMusicMenu(createSettingParent, addToMenu, home) {
+        const info = this.ejs.doomMusicInfo();
+        if (!info) return;
+        const loc = (t) => this.localization(t);
+        const menu = createSettingParent(true, "Music Pack", home);
+        const opts = { off: loc("Off (game's own music)") };
+        for (const p of info.packs) opts[p.id] = p.name;
+        addToMenu(loc("Music pack") + " (" + loc("Requires restart") + ")", "ejs_doom_music", opts, info.choice, menu, true,
+            loc("Replaces the game's music with recorded tracks. Used for every Doom game the pack covers."));
+    }
     // "Patches" settings: the patch in use, the choice for the next start and patches that can't be used yet
     addPatchMenu(createSettingParent, addToMenu, home) {
         const info = this.ejs.patchesInfo();
@@ -4803,6 +4814,7 @@ class EJS_Frontend {
         this.addCheevosMenu(createSettingParent, home);
         this.addBiosMenu(createSettingParent, addToMenu, home);
         this.addPatchMenu(createSettingParent, addToMenu, home);
+        this.addDoomMusicMenu(createSettingParent, addToMenu, home);
         this.addAccessibilityMenu(createSettingParent, addToMenu, home);
 
         const graphicsOptions = createSettingParent(true, "Graphics Settings", home);

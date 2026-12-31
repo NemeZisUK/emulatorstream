@@ -76,8 +76,40 @@ The built-in sound font is **TimGM6mb** (GPL-2, Tim Brechbill, about 6 MB, insid
 sound font is shipped: for the real AWE32 sound, use the GM sound font from your own AWE32 / Sound Blaster driver
 disks. Give a sound font (`.sf2`/`.sf3`) the same way as an IWAD (`EJS_biosUrl` or host firmware): the player copies
 it to `uzdoom/soundfonts/`. A sound font option with no font at all plays the Sound Blaster 16 instead. UZDoom's own
-`uzdoom.sf2` is not shipped (unclear licence). OGG/MP3/MOD music in add-ons (such as music replacement packs) plays
-as normal.
+`uzdoom.sf2` is not shipped (unclear licence). OGG/MP3/MOD music in add-ons plays as normal.
+
+## Music packs
+
+Fan-made replacement soundtracks (recorded OGG/MP3 tracks in a `.pk3` or `.wad`) work with UZDoom, for example
+from ModDB: *DOOM (2016) and DOOM Eternal OST for Classic DOOM*, *Ultimate Music Pack* (Doom Metal), *DOOM Ultimate
+Music Pack* and *Doom Metal Soundtrack – Smoosh Edition* (its "Main" pk3). None are shipped: the music belongs to its
+artists, so download the packs yourself for your own site.
+
+The site lists its packs once and the player offers them for every Doom game (**Settings → Music Pack**, applies at
+the next start; the choice is kept for all games). The chosen pack's file for the game is streamed by Range, so only
+the tracks that play are fetched, and loaded after the game's own files. TNT and Plutonia use the pack's Doom II
+file when it has none of their own. Packs are skipped on PrBoom.
+
+Put the packs and a `packs.json` in `data/local/doom-music/` (updates of the player never touch `data/local/`), or
+give the list with `EJS_doomMusicPacks` (the same object, or its URL). File paths are relative to the list:
+
+```json
+{
+  "default": "eternal",
+  "packs": [
+    { "id": "eternal", "name": "DOOM (2016) + Eternal OST",
+      "files": { "doom": "eternal/TheUltimateDoom_DOOM(2016)_OST.pk3",
+                 "doom2": "eternal/DOOMIIHellOnEarth_DOOMEternal_OST.pk3" } },
+    { "id": "metal", "name": "Doom Metal (Ultimate Music Pack)",
+      "files": { "doom": "metal/DOOMMETALMODIFIED.wad", "doom2": "metal/DOOMMETALMODIFIED.wad",
+                 "tnt": "metal/TNTMETAL.pk3", "plutonia": "metal/PLUTONIAMETAL.pk3" } }
+  ]
+}
+```
+
+`default` is the pack used until the player picks another (leave it out for "off"). Game kinds: `doom`, `doom2`,
+`tnt`, `plutonia`. The server must answer Range requests for the pack files (RomM, the reference server and any
+static web server do); `EJS_doomMusicPacks = false` turns the list off.
 
 ## Saves
 

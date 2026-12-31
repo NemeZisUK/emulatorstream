@@ -26,6 +26,7 @@ import { EJS_DiskOverlays } from "./diskoverlay.js";
 import * as BIOS from "./bios.js";
 import * as WADINFO from "./wadinfo.js";
 import * as DOOMBOOT from "./doomboot.js";
+import * as DOOMMUSIC from "./doommusic.js";
 import { hleSwitch, forceBuiltin, gameRegions, regionCheck, biosSummary } from "./biospanel.js";
 import { buildPatchList, pickPatch, patchSupport, matchState, patchPath, patchSourceCrc, crc32, formatOf, pickerRows, patchSummary, NONE_ID as PATCH_NONE, REASON_TEXT as PATCH_REASON } from "./patches.js";
 import * as CONSTS from "./consts.js";
@@ -3229,10 +3230,94 @@ class EmulatorJS {
         if (placed.length) console.log("[EJS DOOM] Sound fonts for FluidSynth: " + placed.join(", "));
         return placed;
     }
+    // Music packs for UZDoom: EJS_doomMusicPacks (object or URL), else data/local/doom-music/packs.json
+    async loadDoomMusicPacks() {
+        if (this.doomMusic) return this.doomMusic;
+        const empty = { packs: [], default: null };
+        if (this.getCore() !== "uzdoom" || this.config.doomMusicPacks === false) return (this.doomMusic = empty);
+        let src = this.config.doomMusicPacks;
+        let base = document.baseURI;
+        try {
+            if (!src || typeof src === "string") {
+                const url = new URL(src || this.config.dataPath + DOOMMUSIC.DEFAULT_LIST, document.baseURI).href;
+                const r = await fetch(url, { cache: "no-cache" });
+                if (!r.ok) return (this.doomMusic = empty);
+                src = await r.json();
+                base = url;
+            }
+            this.doomMusic = DOOMMUSIC.parsePackList(src, base);
+        } catch (e) {
+            if (this.debug) console.warn("[EJS DOOM] No music pack list:", e.message);
+            this.doomMusic = empty;
+        }
+        return this.doomMusic;
+    }
+    // For the Settings menu: { packs, choice, inUse } or null when there are no packs
+    doomMusicInfo() {
+        const list = this.doomMusic;
+        if (!list || !list.packs.length || this.getCore() !== "uzdoom") return null;
+        const inUse = this.doomMusicFile && this.doomBoot ? this.doomMusicChoice() : DOOMMUSIC.OFF;
+        return { packs: list.packs, choice: this.doomMusicChoice(), inUse };
+    }
+    // Music pack id in use (or "off"); the choice is kept for every game
+    doomMusicChoice() {
+        let saved = null;
+        try { saved = localStorage.getItem(DOOMMUSIC.CHOICE_KEY); } catch (e) {}
+        return DOOMMUSIC.chosenPack(this.doomMusic || { packs: [], default: null }, saved);
+    }
+    // Stream the chosen pack's file for this game kind; returns its file system path or null
+    async mountDoomMusic(kind) {
+        const list = await this.loadDoomMusicPacks();
+        const pack = list.packs.find((p) => p.id === this.doomMusicChoice());
+        const url = DOOMMUSIC.packFileFor(pack, kind);
+        if (!url) return null;
+        const path = DOOMMUSIC.packFsPath(url);
+        try {
+            const s = await EJS_Stream.fromUrl(url, this.config.streamAuth, this.debug);
+            if (!s) throw new Error("the server doesn't answer Range requests for it");
+            this.doomMusicCache = this.doomMusicCache || new EJS_BlockCache(64 * 1024 * 1024);
+            const sf = await EJS_StreamFile.open(s, s.files[0], this.doomMusicCache, { debug: this.debug });
+            if (!sf) throw new Error("the server doesn't answer Range requests for it");
+            this.makeStreamDirs(path.slice(1));
+            mountStreamFile(this.gameManager.FS, path, sf, (e) => this.onStreamError(e));
+            this.doomMusicFile = sf;
+            console.log("[EJS DOOM] Music pack: " + pack.name + " (" + path + ", streamed)");
+            return path;
+        } catch (e) {
+            console.warn("[EJS DOOM] Music pack " + pack.name + " not used: " + e.message);
+            return null;
+        }
+    }
+    // A plain IWAD boot with a music pack: boot "IWAD + pack" through a generated playlist
+    async addDoomMusicToIwadBoot() {
+        const boot = String(this.fileName);
+        if (!/\.(wad|iwad)$/i.test(boot)) return;
+        const FS = this.gameManager.FS;
+        let kind = DOOMBOOT.iwadKind(boot, null);
+        if (!kind) {
+            try {
+                const bytes = FS.readFile("/" + boot.replace(/^\/+/, ""));
+                if (String.fromCharCode(...bytes.subarray(0, 4)) !== "IWAD") return;
+                kind = DOOMBOOT.iwadKind(boot, bytes);
+            } catch (e) { return; }
+        }
+        const music = await this.mountDoomMusic(kind);
+        if (!music) return;
+        const stem = boot.replace(/^\/+/, "").replace(/\.[^./]*$/, "");
+        const m3u = FS.analyzePath("/" + stem + ".m3u").exists ? stem + ".es.m3u" : stem + ".m3u";
+        this.writeStreamFile(m3u, WADINFO.buildM3u("/" + boot.replace(/^\/+/, ""), [music], []));
+        console.log("[EJS DOOM] Boot " + m3u + ": " + boot + " + " + music);
+        this.doomBoot = { kind, iwad: boot, loads: [music], dehs: [], playlist: m3u, reasons: ["music pack"] };
+        this.fileName = m3u;
+    }
     // Doom add-ons: find the IWAD the game needs, fetch only that one and boot through a generated playlist
     async prepareDoom() {
         if (!this.isDoomCore() || !this.fileName) return true;
-        if (this.getCore() === "uzdoom") this.placeDoomSoundfonts();
+        const uz = this.getCore() === "uzdoom";
+        if (uz) {
+            this.placeDoomSoundfonts();
+            await this.loadDoomMusicPacks();
+        }
         const FS = this.gameManager.FS;
         const gameFiles = this.romFileNames && this.romFileNames.length ? this.romFileNames
             : this.stream ? this.stream.files.filter((f) => f.role !== "bios" && f.role !== "patch").map((f) => f.path) : [this.fileName];
@@ -3266,7 +3351,10 @@ class EmulatorJS {
             plan = DOOMBOOT.planDoomBoot(opts);
         }
         if (plan.detect) console.log("[EJS DOOM] " + this.fileName + ": " + (plan.kind || plan.detect.kind || "unknown") + " (" + plan.detect.confidence + ") — " + plan.detect.reasons.join("; "));
-        if (plan.action === "none") return true;
+        if (plan.action === "none") {
+            if (uz) await this.addDoomMusicToIwadBoot();
+            return true;
+        }
         if (plan.action !== "boot") {
             const title = plan.title || "a Doom IWAD";
             console.warn("[EmulatorStream] " + this.fileName + " is a Doom add-on for " + title + " and that IWAD wasn't given. List the host's " +
@@ -3282,6 +3370,8 @@ class EmulatorJS {
                 return false;
             }
         }
+        const music = uz ? await this.mountDoomMusic(plan.kind) : null;
+        if (music) plan = Object.assign({}, plan, { loads: [...plan.loads, music] });
         const m3u = FS.analyzePath("/" + plan.m3u).exists ? plan.m3u.replace(/\.m3u$/, ".es.m3u") : plan.m3u;
         this.writeStreamFile(m3u, DOOMBOOT.playlistText("/" + iwadPath.replace(/^\/+/, ""), plan));
         console.log("[EJS DOOM] Boot " + m3u + ": " + iwadPath + (plan.loads.length ? " + " + plan.loads.join(", ") : "") + (plan.dehs.length ? " + " + plan.dehs.join(", ") : ""));
@@ -4632,6 +4722,9 @@ class EmulatorJS {
         this.saveSettings();
         this.allSettings[option] = value;
         if (this.debug) console.log(option, value);
+        if (option === "ejs_doom_music") {
+            try { localStorage.setItem(DOOMMUSIC.CHOICE_KEY, value); } catch (e) {}
+        }
         if (option === "ejs_patch" && this.patchState) {
             this.patchState.next = value === this.patchState.selected ? null : value;
             this.callEvent("patch", this.patchesInfo());

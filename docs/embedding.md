@@ -498,6 +498,7 @@ fetches only that one.
 | Setting | Default | What it does |
 |---|---|---|
 | `EJS_doomIwads` | none | The host's IWADs: `{ doom2: url, doom: url, tnt: url, plutonia: url, heretic: url, hexen: url }`. Keys are kinds or IWAD file names (`"DOOM2.WAD"`). A URL can be a `.wad` or a zip holding one. Nothing is downloaded until an add-on needs it. A manifest can carry the same object as `doomIwads`. |
+| `EJS_doomMusicPacks` | `data/local/doom-music/packs.json` | Music packs for UZDoom (replacement soundtracks): `{ default, packs: [{ id, name, files: { doom, doom2, tnt, plutonia } }] }` or the URL of that JSON; `false` = none. The player picks one in Settings → Music Pack; the file is streamed by Range. See [doom.md](doom.md#music-packs). |
 | `EJS_doomIwad` | none | Forces the IWAD for this game (`"tnt"`, `"PLUTONIA.WAD"`), when the host already knows. A manifest can say `doomIwad`. |
 
 How the IWAD is chosen, strongest clue first: `EJS_doomIwad`; a ZDoom `GAMEINFO` `IWAD =` line; the idgames `.txt`

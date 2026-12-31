@@ -249,10 +249,11 @@ apply_player() {
     while IFS= read -r -d '' f; do
         cmp -s "$STAGE/$f" "$DEST/data/$f" 2>/dev/null && continue
         rm -f "$DEST/data/$f"; cp -a "$STAGE/$f" "$DEST/data/$f"; changed=$((changed + 1))
-    done < <(cd "$STAGE" && find . -type f -print0)
+    done < <(cd "$STAGE" && find . -path ./local -prune -o -type f -print0)
+    # data/local/ is the site's own (music packs, sound fonts): never removed by an update
     while IFS= read -r -d '' f; do
         [ -e "$STAGE/$f" ] || { rm -f "$DEST/data/$f"; changed=$((changed + 1)); }
-    done < <(cd "$DEST/data" && find . -type f -print0)
+    done < <(cd "$DEST/data" && find . -path ./local -prune -o -type f -print0)
     say "files changed: $changed"
     (cd "$DEST/data" && find . -mindepth 1 -type d -empty -delete)
     rm -rf "$STAGE"

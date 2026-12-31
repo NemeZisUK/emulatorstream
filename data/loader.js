@@ -173,6 +173,7 @@ function readConfig() { return {
     biosCheck: window.EJS_biosCheck,
     freeBios: window.EJS_freeBios,
     doomIwads: window.EJS_doomIwads,
+    doomMusicPacks: window.EJS_doomMusicPacks,
     doomIwad: window.EJS_doomIwad,
     exitUrl: window.EJS_exitUrl,
     gameName: window.EJS_gameName,
